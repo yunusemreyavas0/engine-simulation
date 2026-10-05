@@ -22,7 +22,7 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
 - `src/render/` — Canvas çizimleri (kesit, dişliler, grafikler)
 - `src/ui/` — sayfalar ve arayüz bileşenleri
 - `data/` — motor, şanzıman, araç ve sözlük verileri (JS modülü; JSON değil, file:// için)
-- `tests/` — `node --test tests/` ile birim testleri; `tests/e2e.mjs` Playwright ile ekran görüntüsü
+- `tests/` — `node --test tests/*.test.mjs` ile birim testleri; `tests/e2e.mjs` Playwright ile ekran görüntüsü
 - `tools/bundle.mjs` — bağımlılıksız paketleyici; `docs/` — plan, ilerleme, formüller
 
 ## Kod kuralları
@@ -33,7 +33,7 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
 - Kod yorumları Türkçe ve kısa; tanımlayıcılar İngilizce.
 
 ## Çalışma kuralları
-- Her aşama sonunda: `node --test tests/`, `node tools/bundle.mjs`, `node tests/e2e.mjs`
+- Her aşama sonunda: `node --test tests/*.test.mjs`, `node tools/bundle.mjs`, `node tests/e2e.mjs`
   (konsol hatası kontrolü + `docs/screenshots/` ekran görüntüleri), sonra commit + push.
 - İlerleme ve varsayımlar `docs/PROGRESS.md`'de; formüller `docs/FORMULLER.md`'de.
 - Yalnızca `claude/zen-faraday-35cs4b` dalında çalış; main'e dokunma, PR açma.

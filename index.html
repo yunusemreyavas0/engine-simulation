@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motor & Şanzıman Simülatörü</title>
+  <meta name="description" content="Araç motoru ve şanzımanı için fiziğe dayalı, eğitici tarayıcı simülasyonu.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%234fb3ff' stroke-width='8' stroke-dasharray='10 6'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%234fb3ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="Ana menü"></aside>
+    <main id="main">
+      <div id="page"></div>
+    </main>
+  </div>
+  <div id="tooltip" role="tooltip" hidden></div>
+  <noscript><p class="noscript">Bu simülasyon JavaScript gerektirir.</p></noscript>
+  <script>
+    // file:// (çift tıklama) altında tarayıcılar ES modüllerini engeller; o durumda
+    // hazır paket (dist/app.bundle.js) yüklenir. http(s) altında doğrudan modüller kullanılır.
+    (function () {
+      var s = document.createElement('script');
+      if (location.protocol === 'file:') {
+        s.src = 'dist/app.bundle.js';
+      } else {
+        s.type = 'module';
+        s.src = 'src/main.js';
+      }
+      s.onerror = function () {
+        document.getElementById('page').innerHTML =
+          '<div class="card error">Uygulama dosyaları yüklenemedi. Klasör yapısının bozulmadığından emin olun.</div>';
+      };
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

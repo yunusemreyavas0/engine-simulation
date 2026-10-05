@@ -1,7 +1,7 @@
 # İlerleme
 
 ## Durum
-- [ ] Aşama 1: İskelet + sol menü + boş sayfalar
+- [x] Aşama 1: İskelet + sol menü + boş sayfalar (menü, yönlendirici, sözlük, paketleyici, testler)
 - [ ] Aşama 2: 1.4 TSI tam detay
 - [ ] Aşama 3: Diğer motorlar + elektrik motoru
 - [ ] Aşama 4: Manuel şanzıman
@@ -14,8 +14,11 @@
   olarak yazıldı; tarayıcılar file:// altında modülleri engellediğinden depoya hazır bir tek dosya
   kopyası (`dist/app.bundle.js`) eklendi. Kullanıcının hiçbir şey kurması/çalıştırması gerekmez.
 
+- Varsayım: Birim testleri Node'un yerleşik test aracıyla (`node --test tests/*.test.mjs`) çalışır; ek paket gerekmez.
+- Varsayım: Ekran görüntüsü testi için ortamdaki global Playwright + Chromium kullanılır (yalnızca geliştirme için).
+
 ## Bilinen sorunlar
 - (henüz yok)
 
 ## Sonraki adım
-- Aşama 1.
+- Aşama 2: 1.4 TSI tam detay.

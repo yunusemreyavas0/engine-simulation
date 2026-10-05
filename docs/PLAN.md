@@ -45,6 +45,6 @@
 7. **Cila:** hata düzeltme, performans (önbellekli grafikler), mobil düzen, README, GitHub Pages hazırlığı.
 
 ## Doğrulama (her aşama)
-- `node --test tests/` (fizik testleri), `node tools/bundle.mjs` (paket), `node tests/e2e.mjs`
+- `node --test tests/*.test.mjs` (fizik testleri), `node tools/bundle.mjs` (paket), `node tests/e2e.mjs`
   (file:// ve http:// altında aç, konsol hatası yok, ekran görüntüsü al), görüntüleri gözle kontrol et.
 - Commit + push `claude/zen-faraday-35cs4b` dalına.
