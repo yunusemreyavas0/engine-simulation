@@ -8,6 +8,7 @@ import { createHomePage } from './ui/pages/home.js';
 import { createGlossaryPage } from './ui/pages/glossary.js';
 import { createPlaceholderPage } from './ui/pages/placeholder.js';
 import { createEnginePage } from './ui/pages/enginePage.js';
+import { createElectricPage } from './ui/pages/electricPage.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -18,7 +19,7 @@ function pageFor(route) {
   switch (route.section) {
     case 'motor': {
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
-      if (engine.type === 'electric') return createPlaceholderPage({ crumbs: 'Motor', title: engine.fullName, desc: engine.description, note: 'Elektrik motoru (Aşama 3).' });
+      if (engine.type === 'electric') return createElectricPage(engine);
       return createEnginePage(engine);
     }
     case 'sanziman':

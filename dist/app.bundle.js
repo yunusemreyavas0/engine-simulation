@@ -2566,7 +2566,7 @@ function drawBoost(view, state) {
   if (aspiration === 'supercharger') {
     // Roots kompresör: iki lob karşılıklı döner
     const cx1 = W * 0.38;
-    const cx2 = cx1 + r * 1.55;
+    const cx2 = cx1 + r * 1.62;
     ctx.fillStyle = '#1c2430';
     ctx.strokeStyle = '#56657a';
     ctx.lineWidth = 2;
@@ -3276,6 +3276,628 @@ function strokeText(engine, st, cyl, op, cycle) {
 }
 
 };
+__defs["src/engine/electric.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "baseSpeedRpm", { enumerable: true, get: () => baseSpeedRpm });
+Object.defineProperty(__exports, "motorTorqueLimit", { enumerable: true, get: () => motorTorqueLimit });
+Object.defineProperty(__exports, "regenTorqueLimit", { enumerable: true, get: () => regenTorqueLimit });
+Object.defineProperty(__exports, "commandedTorque", { enumerable: true, get: () => commandedTorque });
+Object.defineProperty(__exports, "motorLosses", { enumerable: true, get: () => motorLosses });
+Object.defineProperty(__exports, "motorOperatingPoint", { enumerable: true, get: () => motorOperatingPoint });
+Object.defineProperty(__exports, "phaseCurrents", { enumerable: true, get: () => phaseCurrents });
+Object.defineProperty(__exports, "statorFieldVector", { enumerable: true, get: () => statorFieldVector });
+Object.defineProperty(__exports, "K_COPPER", { enumerable: true, get: () => K_COPPER });
+Object.defineProperty(__exports, "K_IRON", { enumerable: true, get: () => K_IRON });
+Object.defineProperty(__exports, "K_FRICTION", { enumerable: true, get: () => K_FRICTION });
+Object.defineProperty(__exports, "TORQUE_CONSTANT", { enumerable: true, get: () => TORQUE_CONSTANT });
+// Elektrik motoru (kalıcı mıknatıslı senkron motor, PMSM) modeli (DOM'suz).
+//  - Temel devir: ω_b = P_maks / T_maks
+//  - Sabit tork bölgesi (ω ≤ ω_b): T_sınır = T_maks  (akım sınırı)
+//  - Sabit güç bölgesi (ω > ω_b): T_sınır = P_maks / ω  (gerilim sınırı, alan zayıflatma)
+//  - Rejeneratif fren: T_rejen = min(T_rejen_maks, P_rejen_maks / ω), çok düşük devirde azalır
+//  - Kayıplar: bakır k_c·T² + demir k_i·ω^1,5 + sürtünme k_f·ω + inverter (%1·|P| + 200 W)
+//  - Elektriksel frekans: f_e = p · n / 60 (p: kutup çifti sayısı)
+//  - 3 faz akım: i_a = I·cos(θ_e), i_b = I·cos(θ_e − 120°), i_c = I·cos(θ_e − 240°)
+const { rpmToRadS, clamp, TAU } = __require("src/core/math.js");
+
+const K_COPPER = 0.052; // W/(Nm)²
+const K_IRON = 0.141; // W/(rad/s)^1,5
+const K_FRICTION = 1.0; // W/(rad/s)
+const TORQUE_CONSTANT = 0.69; // Nm/A (faz akımı tepe değeri başına, temsili)
+
+function baseSpeedRpm(m) {
+  return (m.peakPowerKw * 1000) / rpmToRadS(1) / m.peakTorque;
+}
+
+function motorTorqueLimit(m, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  if (w < 1e-6) return m.peakTorque;
+  return Math.min(m.peakTorque, (m.peakPowerKw * 1000) / w);
+}
+
+function regenTorqueLimit(m, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  const fade = clamp(Math.abs(rpm) / 300, 0, 1); // çok düşük devirde rejenerasyon söner
+  if (w < 1e-6) return 0;
+  return Math.min(m.regenTorque, (m.regenPowerKw * 1000) / w) * fade;
+}
+
+// pedal: −1 (tam rejeneratif fren) … +1 (tam gaz)
+function commandedTorque(m, rpm, pedal) {
+  const u = clamp(pedal, -1, 1);
+  return u >= 0 ? u * motorTorqueLimit(m, rpm) : u * regenTorqueLimit(m, rpm);
+}
+
+function motorLosses(m, torque, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  const copper = K_COPPER * torque * torque;
+  const iron = K_IRON * w ** 1.5;
+  const friction = K_FRICTION * w;
+  const pMech = torque * w;
+  const inverter = Math.abs(torque) > 0.5 || w > 1 ? 0.01 * Math.abs(pMech) + 200 : 0;
+  return { copper, iron, friction, inverter, total: copper + iron + friction + inverter };
+}
+
+// Çalışma noktası: mekanik güç, batarya gücü, verim, akımlar.
+function motorOperatingPoint(m, rpm, pedal) {
+  const torque = commandedTorque(m, rpm, pedal);
+  const w = rpmToRadS(rpm);
+  const pMech = torque * w; // + motor, − jeneratör
+  const loss = motorLosses(m, torque, rpm);
+  const pBattery = pMech + loss.total; // bataryadan çekilen (+) / bataryaya giden (−)
+  let efficiency = 0;
+  if (pMech > 1) efficiency = pMech / pBattery;
+  else if (pMech < -1) efficiency = pBattery < 0 ? -pBattery / -pMech : 0;
+  const base = baseSpeedRpm(m);
+  return {
+    rpm,
+    torque,
+    pMech,
+    pBattery,
+    loss,
+    efficiency,
+    batteryCurrent: pBattery / m.batteryV,
+    phaseCurrent: Math.abs(torque) / TORQUE_CONSTANT,
+    elecFreq: (m.polePairs * Math.abs(rpm)) / 60,
+    region: Math.abs(rpm) <= base ? 'sabittork' : 'sabitguc',
+    regen: pMech < -1,
+  };
+}
+
+// Faz akımları. thetaMech: rotor mekanik açısı [rad]. Motor modunda akım vektörü rotor akısının
+// 90° (elektriksel) önündedir; rejeneratif modda 90° gerisindedir.
+function phaseCurrents(m, thetaMech, current, regen = false) {
+  const thetaE = m.polePairs * thetaMech + (regen ? -Math.PI / 2 : Math.PI / 2);
+  return {
+    thetaE,
+    a: current * Math.cos(thetaE),
+    b: current * Math.cos(thetaE - TAU / 3),
+    c: current * Math.cos(thetaE - (2 * TAU) / 3),
+  };
+}
+
+// Üç bobinin manyetik alan vektörlerinin toplamı (elektriksel açı düzleminde).
+// Bobin eksenleri 0°, 120°, 240°. Sonuç: büyüklük 1,5·I, açı θ_e → dönen alan.
+function statorFieldVector(ia, ib, ic) {
+  const x = ia + ib * Math.cos(TAU / 3) + ic * Math.cos((2 * TAU) / 3);
+  const y = ib * Math.sin(TAU / 3) + ic * Math.sin((2 * TAU) / 3);
+  return { x, y, mag: Math.hypot(x, y), angle: Math.atan2(y, x) };
+}
+
+};
+__defs["src/render/evMotor.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawEvMotor", { enumerable: true, get: () => drawEvMotor });
+Object.defineProperty(__exports, "drawEnergyFlow", { enumerable: true, get: () => drawEnergyFlow });
+Object.defineProperty(__exports, "PHASE_COLORS", { enumerable: true, get: () => PHASE_COLORS });
+// Elektrik motoru önden kesit: stator dişleri + bobinler (3 faz), rotor mıknatısları (N/S),
+// hava aralığındaki manyetik alan ve faz vektör (fazör) diyagramı.
+const { TAU, clamp } = __require("src/core/math.js");
+const { statorFieldVector } = __require("src/engine/electric.js");
+const { fmt } = __require("src/core/format.js");
+
+const PHASE_COLORS = ['#ff5a5f', '#4ade80', '#60a5fa']; // A, B, C
+const N_COL = [255, 90, 70];
+const S_COL = [70, 140, 255];
+
+// state: { thetaMech, currents:{a,b,c,thetaE}, iMax, showLabels }
+function drawEvMotor(view, motor, state) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const { thetaMech, currents, iMax, showLabels = true } = state;
+  const insetW = Math.min(170, W * 0.3);
+  const cx = (W - insetW) / 2 + 10;
+  const cy = H / 2 + 8;
+  const R = Math.max(40, Math.min((W - insetW) / 2 - 20, H / 2 - 26));
+  const slots = motor.statorSlots;
+  const p = motor.polePairs;
+  const pitch = TAU / slots;
+  const phaseI = [currents.a, currents.b, currents.c];
+  const norm = v => clamp(v / Math.max(1, iMax), -1, 1);
+
+  ctx.save();
+  // Gövde ve stator boyunduruğu
+  ctx.fillStyle = '#2a3442';
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.04, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#4a5768';
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.arc(cx, cy, R * 0.86, 0, TAU, true); ctx.fill();
+
+  // Dişler + bobinler
+  for (let k = 0; k < slots; k++) {
+    const a = -Math.PI / 2 + k * pitch;
+    const ph = k % 3;
+    const iv = norm(phaseI[ph]);
+    // Diş
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    const toothW = R * 0.15;
+    ctx.fillStyle = '#4a5768';
+    ctx.fillRect(R * 0.6, -toothW / 2, R * 0.27, toothW);
+    // Diş ucu (pabuç) — manyetik kutup rengi
+    const col = iv >= 0 ? N_COL : S_COL;
+    ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.25 + 0.75 * Math.abs(iv)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.62, -pitch * 0.42, pitch * 0.42);
+    ctx.arc(0, 0, R * 0.58, pitch * 0.42, -pitch * 0.42, true);
+    ctx.closePath();
+    ctx.fill();
+    // Bobin sargısı (dişin iki yanında)
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(iv);
+    ctx.fillStyle = PHASE_COLORS[ph];
+    ctx.fillRect(R * 0.64, -toothW / 2 - R * 0.07, R * 0.2, R * 0.065);
+    ctx.fillRect(R * 0.64, toothW / 2 + R * 0.005, R * 0.2, R * 0.065);
+    ctx.globalAlpha = 1;
+    // Akım yönü: ⊙ (dışa) / ⊗ (içe)
+    ctx.fillStyle = '#0d1117';
+    ctx.strokeStyle = '#0d1117';
+    ctx.lineWidth = 1.2;
+    for (const [yy, sgn] of [[-toothW / 2 - R * 0.037, 1], [toothW / 2 + R * 0.037, -1]]) {
+      const xx = R * 0.74;
+      const rr = R * 0.022;
+      const out = iv * sgn > 0;
+      if (Math.abs(iv) < 0.05) continue;
+      if (out) { ctx.beginPath(); ctx.arc(xx, yy, rr * 0.45, 0, TAU); ctx.fill(); }
+      else {
+        ctx.beginPath(); ctx.moveTo(xx - rr, yy - rr); ctx.lineTo(xx + rr, yy + rr); ctx.moveTo(xx + rr, yy - rr); ctx.lineTo(xx - rr, yy + rr); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    // Faz harfi
+    ctx.fillStyle = PHASE_COLORS[ph];
+    ctx.font = `700 ${Math.max(10, R * 0.07)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ABC'[ph], cx + Math.cos(a) * R * 0.93, cy + Math.sin(a) * R * 0.93);
+  }
+
+  // Hava aralığındaki stator alanı (dalga): B(φ) ∝ cos(θ_e − p·φ)
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let k = 0; k <= 180; k++) {
+    const phi = (k / 180) * TAU;
+    const b = Math.cos(currents.thetaE - p * phi) * clamp(Math.hypot(currents.a, currents.b, currents.c) / Math.max(1, iMax) / 1.2247, 0, 1);
+    const rr = R * (0.565 + 0.012 * b);
+    const x = cx + Math.cos(phi - Math.PI / 2) * rr;
+    const y = cy + Math.sin(phi - Math.PI / 2) * rr;
+    if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = 'rgba(255,214,102,0.7)';
+  ctx.stroke();
+
+  // Rotor
+  const Rr = R * 0.535;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(thetaMech);
+  ctx.fillStyle = '#3c4757';
+  ctx.beginPath(); ctx.arc(0, 0, Rr, 0, TAU); ctx.fill();
+  const nMag = 2 * p;
+  for (let j = 0; j < nMag; j++) {
+    const a0 = -Math.PI / 2 + (j / nMag) * TAU - (TAU / nMag) * 0.42;
+    const a1 = -Math.PI / 2 + (j / nMag) * TAU + (TAU / nMag) * 0.42;
+    const col = j % 2 === 0 ? N_COL : S_COL;
+    ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, Rr, a0, a1);
+    ctx.arc(0, 0, Rr * 0.82, a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+    const am = (a0 + a1) / 2;
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${Math.max(9, R * 0.06)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(j % 2 === 0 ? 'N' : 'S', Math.cos(am) * Rr * 0.91, Math.sin(am) * Rr * 0.91);
+  }
+  // Rotor sacı ve mil
+  ctx.fillStyle = '#56657a';
+  ctx.beginPath(); ctx.arc(0, 0, Rr * 0.3, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#9aa7b5';
+  ctx.beginPath(); ctx.arc(0, 0, Rr * 0.16, 0, TAU); ctx.fill();
+  // Referans işareti
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, -Rr * 0.3); ctx.lineTo(0, -Rr * 0.7); ctx.stroke();
+  ctx.restore();
+
+  // Etiketler
+  if (showLabels) {
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillStyle = '#c9d4df';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const lab = (text, ax, ay, tx, ty) => {
+      ctx.strokeStyle = 'rgba(201,212,223,0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.fillText(text, tx + 3, ty);
+    };
+    lab('Stator (sabit)', cx + R * 0.7, cy - R * 0.72, cx + R * 0.85, cy - R * 1.02);
+    lab('Rotor + mıknatıslar', cx + Rr * 0.6, cy + Rr * 0.6, cx + R * 0.82, cy + R * 0.98);
+    lab('Hava aralığı alanı', cx - R * 0.4, cy - R * 0.41, cx - R * 1.0, cy - R * 0.95);
+    lab('Bobin', cx - R * 0.74, cy + R * 0.1, cx - R * 1.05, cy + R * 0.85);
+  }
+
+  // Fazör diyagramı (sağda)
+  const px0 = W - insetW / 2 - 6;
+  const py0 = 30 + insetW * 0.42;
+  const pr = insetW * 0.36;
+  ctx.fillStyle = '#8b98a5';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Faz akımları (fazör)', px0, 6);
+  ctx.strokeStyle = 'rgba(139,152,165,0.3)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(px0, py0, pr, 0, TAU); ctx.stroke();
+  const field = statorFieldVector(currents.a, currents.b, currents.c);
+  const arrow = (ang, len, color, w) => {
+    const x1 = px0 + Math.cos(-ang) * len;
+    const y1 = py0 + Math.sin(-ang) * len;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(x1, y1); ctx.stroke();
+    const ha = Math.atan2(y1 - py0, x1 - px0);
+    if (Math.abs(len) > 4) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - Math.cos(ha - 0.4) * 7 * Math.sign(len), y1 - Math.sin(ha - 0.4) * 7 * Math.sign(len));
+      ctx.lineTo(x1 - Math.cos(ha + 0.4) * 7 * Math.sign(len), y1 - Math.sin(ha + 0.4) * 7 * Math.sign(len));
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+  const sc = pr / Math.max(1, iMax * 1.5);
+  [currents.a, currents.b, currents.c].forEach((iv, k) => {
+    const ang = (k * TAU) / 3;
+    ctx.strokeStyle = 'rgba(139,152,165,0.35)';
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.moveTo(px0 - Math.cos(-ang) * pr, py0 - Math.sin(-ang) * pr); ctx.lineTo(px0 + Math.cos(-ang) * pr, py0 + Math.sin(-ang) * pr); ctx.stroke();
+    ctx.setLineDash([]);
+    arrow(ang, iv * sc, PHASE_COLORS[k], 2.5);
+    ctx.fillStyle = PHASE_COLORS[k];
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ABC'[k], px0 + Math.cos(-ang) * (pr + 9), py0 + Math.sin(-ang) * (pr + 9));
+  });
+  arrow(field.angle, field.mag * sc, '#ffd166', 3.5);
+  ctx.fillStyle = '#ffd166';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Toplam alan', px0, py0 + pr + 18);
+  ctx.fillStyle = '#8b98a5';
+  ctx.fillText(`θe = ${fmt(((currents.thetaE * 180) / Math.PI % 360 + 360) % 360, 0)}°`, px0, py0 + pr + 34);
+  ctx.fillText(`${p} kutup çifti:`, px0, py0 + pr + 50);
+  ctx.fillText(`θe = ${p}·θ + 90°`, px0, py0 + pr + 64);
+  ctx.restore();
+}
+
+// Enerji akışı: Batarya → İnverter → Motor → Redüktör/tekerlek (rejende ters yön)
+function drawEnergyFlow(view, { pBattery, pMech, loss, t, soc }) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const boxes = [['Batarya', 'DC'], ['İnverter', 'DC ↔ AC'], ['Motor', '3 faz AC'], ['Tekerlek', 'redüktör']];
+  const bw = Math.min(110, (W - 60) / 4 - 18);
+  const gap = (W - 20 - bw * 4) / 3;
+  const y = H * 0.32;
+  const bh = H * 0.36;
+  ctx.save();
+  const regen = pMech < -1;
+  boxes.forEach(([t1, t2], i) => {
+    const x = 10 + i * (bw + gap);
+    ctx.fillStyle = '#1c2430';
+    ctx.strokeStyle = i === 0 ? (regen ? '#3fcf6e' : '#4fb3ff') : '#2a3544';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e6edf3';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t1, x + bw / 2, y + bh * 0.38);
+    ctx.fillStyle = '#8b98a5';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(t2, x + bw / 2, y + bh * 0.68);
+    if (i === 0) {
+      ctx.fillStyle = regen ? '#3fcf6e' : '#4fb3ff';
+      ctx.fillRect(x + 6, y + bh - 7, (bw - 12) * soc, 3);
+    }
+    if (i < 3) {
+      const x0 = x + bw + 4;
+      const x1 = x + bw + gap - 4;
+      const pw = Math.abs(i === 0 ? pBattery : pMech);
+      const active = pw > 50;
+      ctx.strokeStyle = active ? (regen ? '#3fcf6e' : '#ffb020') : '#2a3544';
+      ctx.lineWidth = active ? 2 + Math.min(6, pw / 25000) : 2;
+      ctx.setLineDash(active ? [8, 6] : []);
+      ctx.lineDashOffset = regen ? t * 40 : -t * 40;
+      const ym = y + bh / 2;
+      ctx.beginPath(); ctx.moveTo(x0, ym); ctx.lineTo(x1, ym); ctx.stroke();
+      ctx.setLineDash([]);
+      if (active) {
+        ctx.fillStyle = ctx.strokeStyle;
+        const tip = regen ? x0 : x1;
+        const d = regen ? 1 : -1;
+        ctx.beginPath(); ctx.moveTo(tip, ym); ctx.lineTo(tip + d * 9, ym - 6); ctx.lineTo(tip + d * 9, ym + 6); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#c9d4df';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textBaseline = 'bottom';
+      const val = i === 0 ? pBattery : pMech;
+      ctx.fillText(`${fmt(val / 1000, 1)} kW`, (x0 + x1) / 2, ym - 8);
+    }
+  });
+  ctx.fillStyle = regen ? '#3fcf6e' : '#8b98a5';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const msg = regen
+    ? 'Rejeneratif fren: motor jeneratör gibi çalışıyor, enerji bataryaya geri dönüyor'
+    : pMech > 1 ? 'Motor modu: batarya enerjisi harekete çevriliyor' : 'Boşta';
+  ctx.fillText(msg, W / 2, y + bh + 10);
+  ctx.fillStyle = '#8b98a5';
+  ctx.fillText(`Kayıplar (ısı): ${fmt(loss / 1000, 2)} kW`, W / 2, 6);
+  ctx.restore();
+}
+
+};
+__defs["src/ui/pages/electricPage.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "createElectricPage", { enumerable: true, get: () => createElectricPage });
+// MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
+// sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
+const { h } = __require("src/core/dom.js");
+const { createCanvas } = __require("src/core/canvas.js");
+const { fmt } = __require("src/core/format.js");
+const { rpmToRadS, wrap, TAU, clamp } = __require("src/core/math.js");
+const { rich } = __require("data/glossary.js");
+const { pageHeader, card, slider, statRow, timeControls, infoBox, legend } = __require("src/ui/components.js");
+const { Chart } = __require("src/render/chart.js");
+const { drawGauge } = __require("src/render/gauge.js");
+const { drawEvMotor, drawEnergyFlow, PHASE_COLORS } = __require("src/render/evMotor.js");
+const { baseSpeedRpm, motorTorqueLimit, regenTorqueLimit, motorOperatingPoint, phaseCurrents, TORQUE_CONSTANT } = __require("src/engine/electric.js");
+
+const SPEEDS = [
+  { value: 1, label: '×1', title: 'Gerçek hız' },
+  { value: 0.01, label: '×1/100' },
+  { value: 0.002, label: '×1/500' },
+  { value: 0.0005, label: '×1/2000' },
+];
+
+function createElectricPage(motor) {
+  const S = { rpm: 3000, pedal: 0.5, speed: 0.002, paused: false, theta: 0, labels: true, t: 0 };
+  let op = null;
+  let views = [];
+  const ui = {};
+  const charts = {};
+  const iMax = motor.peakTorque / TORQUE_CONSTANT;
+  const nBase = baseSpeedRpm(motor);
+
+  function mount(root) {
+    root.appendChild(pageHeader({ crumbs: 'Motor', title: motor.fullName, desc: motor.description }));
+    const pedalSl = slider({
+      label: 'Pedal: gaz (+) / [[rejen|rejeneratif fren]] (−)', min: -100, max: 100, step: 1, value: S.pedal * 100,
+      format: v => (v >= 0 ? `gaz %${fmt(v, 0)}` : `rejen %${fmt(-v, 0)}`), onInput: v => { S.pedal = v / 100; },
+    });
+    const rpmSl = slider({
+      label: '[[devir|Devir]] (dinamometre)', min: 0, max: motor.maxRpm, step: 100, value: S.rpm, format: v => `${fmt(v, 0)} d/dk`,
+      onInput: v => { S.rpm = v; },
+    });
+    ui.time = timeControls({ speeds: SPEEDS, speed: S.speed, onSpeed: v => { S.speed = v; }, onPause: p => { S.paused = p; } });
+    root.appendChild(card({}, h('div', { class: 'controls' }, pedalSl.el, rpmSl.el, ui.time.el),
+      h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
+        'Pedalı sola (eksiye) çekince motor [[rejen|jeneratör]] olur ve bataryayı şarj eder. ' +
+        'Devir kaydırıcısı motoru bir [[dinamometre]] üzerinde istenen devirde tutar.') })));
+
+    const motorCard = card({ title: 'Motor kesiti (önden)', hint: '[[stator]] · [[rotor]] · [[donenalan|dönen alan]]' });
+    const motorView = createCanvas(motorCard, { aspect: 1.25, minHeight: 360, maxHeight: 640 });
+    motorCard.appendChild(legend([[PHASE_COLORS[0], 'A fazı'], [PHASE_COLORS[1], 'B fazı'], [PHASE_COLORS[2], 'C fazı'],
+      ['rgb(255,90,70)', 'N kutbu'], ['rgb(70,140,255)', 'S kutbu'], ['#ffd166', 'Manyetik alan']]));
+
+    const gCard = card({ title: 'Göstergeler' });
+    const gaugeView = createCanvas(gCard, { height: 180 });
+    ui.stats = statRow([
+      { key: 'tq', label: '[[tork|Tork]]', unit: 'Nm' },
+      { key: 'pm', label: 'Mekanik güç', unit: 'kW' },
+      { key: 'pb', label: 'Batarya gücü', unit: 'kW' },
+      { key: 'ib', label: 'Batarya akımı', unit: 'A' },
+      { key: 'ip', label: 'Faz akımı (tepe)', unit: 'A' },
+      { key: 'fe', label: 'Elektriksel frekans', unit: 'Hz' },
+      { key: 'eta', label: 'Verim', unit: '%' },
+      { key: 'reg', label: 'Bölge', unit: '' },
+    ]);
+    gCard.appendChild(ui.stats.el);
+    const flowCard = card({ title: 'Enerji akışı', hint: `[[inverter]] · ${fmt(motor.batteryV, 0)} V batarya` });
+    const flowView = createCanvas(flowCard, { height: 150 });
+    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, motorCard, h('div', { class: 'grid' }, gCard, flowCard)));
+
+    ui.what = h('div', { class: 'info' });
+    root.appendChild(card({ title: 'Şu an ne oluyor?' }, ui.what));
+
+    const tqCard = card({ title: 'Tork ve güç – devir', hint: '[[sabittork]] → [[sabitguc]]' });
+    const tqView = createCanvas(tqCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
+    tqCard.appendChild(legend([['#4fb3ff', 'En yüksek tork'], ['#ff9f43', 'En yüksek güç'], ['#3fcf6e', 'Rejen sınırı'], ['#fff', 'Çalışma noktası']]));
+    const phCard = card({ title: '[[ucfaz|3 fazlı akım]]', hint: 'Bir elektriksel tur = 360°' });
+    const phView = createCanvas(phCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
+    phCard.appendChild(legend([[PHASE_COLORS[0], 'i_A'], [PHASE_COLORS[1], 'i_B'], [PHASE_COLORS[2], 'i_C']]));
+    const effCard = card({ title: 'Verim haritası', hint: 'Renk: verim (%)' });
+    const effView = createCanvas(effCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
+    const infoCard = card({ title: 'Elektrik motoru nasıl çalışır?' }, infoBox(
+      '<b>1)</b> [[inverter|İnverter]], bataryanın doğru akımını üç fazlı alternatif akıma çevirir.<br>' +
+      '<b>2)</b> 120° aralıklı A, B, C bobinlerinden 120° faz farklı akım geçince toplam alan döner ([[donenalan]]). ' +
+      'Sağdaki fazör çiziminde sarı ok bu toplamdır ve boyu hep 1,5·I kalır.<br>' +
+      `<b>3)</b> [[rotor|Rotordaki]] mıknatıslar dönen alanı takip eder (senkron motor). Bu motorda ${motor.polePairs} kutup çifti var: ` +
+      `alan elektriksel olarak bir tur atarken rotor 1/${motor.polePairs} tur döner. f = p·n/60.<br>` +
+      `<b>4)</b> ${fmt(nBase, 0)} d/dk'ya ([[temeldevir]]) kadar tork sabittir (akım sınırı); sonra güç sabit kalır ve tork T = P/ω ile düşer.<br>` +
+      '<b>5)</b> Sıfır devirde bile tam tork verdiği ve devir aralığı çok geniş olduğu için elektrikli araçlar genellikle ' +
+      'tek oranlı bir redüktörle (vites kutusu olmadan) çalışır.'));
+    root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, tqCard, phCard, effCard, infoCard));
+
+    charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', y2Label: 'Güç [kW]', xMin: 0, xMax: motor.maxRpm, y2Min: -1, y2Max: 1 });
+    charts.ph = new Chart(phView, { xLabel: 'Elektriksel açı θe [°]', yLabel: 'Faz akımı [A]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
+    charts.eff = new Chart(effView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', xMin: 0, xMax: motor.maxRpm, yMin: -motor.regenTorque * 1.1, yMax: motor.peakTorque * 1.1 });
+    views = [motorView, gaugeView, flowView, tqView, phView, effView];
+    Object.assign(ui, { motorView, gaugeView, flowView });
+  }
+
+  function update(dt) {
+    op = motorOperatingPoint(motor, S.rpm, S.pedal);
+    if (!S.paused) {
+      S.theta = wrap(S.theta + rpmToRadS(S.rpm) * dt * S.speed, TAU);
+      S.t += dt;
+    }
+  }
+
+  function draw() {
+    if (!op) return;
+    const cur = phaseCurrents(motor, S.theta, op.phaseCurrent, op.regen);
+    drawEvMotor(ui.motorView, motor, { thetaMech: S.theta, currents: cur, iMax, showLabels: S.labels });
+    drawEnergyFlow(ui.flowView, { pBattery: op.pBattery, pMech: op.pMech, loss: op.loss.total, t: S.t, soc: 0.72 });
+    const gv = ui.gaugeView;
+    const ctx = gv.begin('#151b23');
+    const r = Math.min(gv.height / 2 - 6, gv.width / 4 - 8);
+    drawGauge(ctx, gv.width * 0.27, gv.height / 2 + 4, r, {
+      min: 0, max: motor.maxRpm, value: S.rpm, majorStep: 2000, minorStep: 500, scaleDiv: 1000, label: '× 1000', unit: 'd/dk', valueText: fmt(S.rpm, 0),
+    });
+    const pMaxKw = motor.peakPowerKw;
+    drawGauge(ctx, gv.width * 0.73, gv.height / 2 + 4, r, {
+      min: -motor.regenPowerKw, max: pMaxKw, value: op.pMech / 1000, majorStep: 50, minorStep: 10, label: 'Güç',
+      unit: 'kW (− = şarj)', valueText: fmt(op.pMech / 1000, 0), color: op.regen ? '#3fcf6e' : '#ff9f43',
+    });
+    ui.stats.set('tq', fmt(op.torque, 0));
+    ui.stats.set('pm', fmt(op.pMech / 1000, 1));
+    ui.stats.set('pb', fmt(op.pBattery / 1000, 1));
+    ui.stats.set('ib', fmt(op.batteryCurrent, 0));
+    ui.stats.set('ip', fmt(op.phaseCurrent, 0));
+    ui.stats.set('fe', fmt(op.elecFreq, 0));
+    ui.stats.set('eta', op.efficiency > 0 ? fmt(op.efficiency * 100, 1) : '—');
+    ui.stats.set('reg', op.region === 'sabittork' ? 'Sabit tork' : 'Sabit güç');
+    const key = `${op.region}|${op.regen}|${S.pedal > 0.01}|${S.rpm < 300}`;
+    if (key !== ui.whatKey) {
+      ui.whatKey = key;
+      let txt;
+      if (op.regen) {
+        txt = '<b>Rejeneratif frenleme:</b> Akım vektörü rotor alanının 90° <i>gerisine</i> alındı; motor tekerleği frenliyor ve ' +
+          'bir jeneratör gibi elektrik üretiyor. Enerji akışı ters döndü: tekerlek → motor → inverter → batarya. ' +
+          (S.rpm < 300 ? 'Çok düşük devirde üretilecek enerji az olduğu için rejen söner; aracı mekanik fren durdurur.' : '');
+      } else if (S.pedal <= 0.01) {
+        txt = 'Pedal bırakıldı: motora akım verilmiyor, rotor sadece dönüyor (küçük demir ve sürtünme kayıpları var).';
+      } else if (op.region === 'sabittork') {
+        txt = `<b>[[sabittork|Sabit tork bölgesi]]:</b> Devir ${fmt(nBase, 0)} d/dk'nın altında. İnverter akımı sınırına kadar artırabilir, ` +
+          'bu yüzden en yüksek tork sıfır devirden itibaren hazırdır. Güç devirle doğru orantılı artar (P = T·ω).';
+      } else {
+        txt = '<b>[[sabitguc|Sabit güç bölgesi]]:</b> Yüksek devirde mıknatısların ürettiği karşı gerilim batarya gerilimine yaklaştı. ' +
+          'İnverter "alan zayıflatma" yapar; güç sabit kalır ve tork T = P/ω ile azalır.';
+      }
+      ui.what.innerHTML = rich(txt);
+      ui.what.style.borderLeftColor = op.regen ? 'var(--ok)' : 'var(--accent)';
+    }
+    drawTorqueChart();
+    drawPhaseChart(cur);
+    drawEffMap();
+  }
+
+  function drawTorqueChart() {
+    const ch = charts.tq;
+    const yMin = -motor.regenTorque * 1.2;
+    const yMax = motor.peakTorque * 1.25;
+    const pMax = motor.peakPowerKw * 1.25;
+    ch.set({ yMin, yMax, y2Min: (yMin / yMax) * pMax, y2Max: pMax });
+    ch.render('static', ctx => {
+      ch.band(ctx, 0, nBase, 'rgba(79,179,255,0.07)');
+      ch.band(ctx, nBase, motor.maxRpm, 'rgba(255,159,67,0.06)');
+      const xs = [];
+      for (let n = 0; n <= motor.maxRpm; n += 100) xs.push(n);
+      ch.hline(ctx, 0, { color: 'rgba(139,152,165,0.5)', dash: [] });
+      ch.line(ctx, xs, xs.map(n => motorTorqueLimit(motor, n)), { color: '#4fb3ff', width: 2.4 });
+      ch.line(ctx, xs, xs.map(n => (motorTorqueLimit(motor, n) * rpmToRadS(n)) / 1000), { color: '#ff9f43', width: 2.4, axis2: true });
+      ch.line(ctx, xs, xs.map(n => -regenTorqueLimit(motor, n)), { color: '#3fcf6e', width: 2, dash: [6, 4] });
+      ch.vline(ctx, nBase, { color: '#c9d4df', label: `temel devir ${fmt(nBase, 0)}` });
+      ch.text(ctx, 'Sabit tork', ch.tx(nBase / 2), ch.plot.y + 18, { align: 'center', color: '#4fb3ff' });
+      ch.text(ctx, 'Sabit güç', ch.tx((nBase + motor.maxRpm) / 2), ch.plot.y + 18, { align: 'center', color: '#ff9f43' });
+    }, ctx => {
+      ch.marker(ctx, S.rpm, op.pMech / 1000, { color: '#ff9f43', axis2: true, r: 4 });
+      ch.marker(ctx, S.rpm, op.torque, { color: '#fff', label: `${fmt(op.torque, 0)} Nm` });
+    });
+  }
+
+  function drawPhaseChart(cur) {
+    const ch = charts.ph;
+    const I = Math.max(10, op.phaseCurrent);
+    const lim = Math.max(50, iMax * 1.1);
+    ch.set({ yMin: -lim, yMax: lim });
+    ch.render(`${Math.round(I)}|${op.regen}`, ctx => {
+      const xs = [];
+      for (let a = 0; a <= 720; a += 3) xs.push(a);
+      ch.hline(ctx, 0, { color: 'rgba(139,152,165,0.5)', dash: [] });
+      [0, 120, 240].forEach((sh, k) => {
+        ch.line(ctx, xs, xs.map(a => op.phaseCurrent * Math.cos(((a - sh) * Math.PI) / 180)), { color: PHASE_COLORS[k], width: 2 });
+      });
+    }, ctx => {
+      const ae = wrap((cur.thetaE * 180) / Math.PI, 360);
+      for (const base of [0, 360]) ch.vline(ctx, ae + base, { color: '#fff', dash: base ? [3, 3] : null, width: 1.2 });
+      [cur.a, cur.b, cur.c].forEach((v, k) => ch.marker(ctx, ae, v, { color: PHASE_COLORS[k], r: 4 }));
+    });
+  }
+
+  function drawEffMap() {
+    const ch = charts.eff;
+    ch.render('static', ctx => {
+      const p = ch.plot;
+      const nx = 80;
+      const ny = 50;
+      const cw = p.w / nx;
+      const chh = p.h / ny;
+      for (let i = 0; i < nx; i++) {
+        const n = ((i + 0.5) / nx) * motor.maxRpm;
+        for (let j = 0; j < ny; j++) {
+          const T = ch.o.yMax - ((j + 0.5) / ny) * (ch.o.yMax - ch.o.yMin);
+          const lim = T >= 0 ? motorTorqueLimit(motor, n) : -regenTorqueLimit(motor, n);
+          if ((T >= 0 && T > lim) || (T < 0 && T < lim)) continue;
+          const pedal = T >= 0 ? T / motorTorqueLimit(motor, n) : T / Math.max(1e-6, regenTorqueLimit(motor, n));
+          const o = motorOperatingPoint(motor, n, pedal);
+          const e = clamp((o.efficiency - 0.7) / 0.27, 0, 1);
+          ctx.fillStyle = `hsl(${220 - 200 * e}, 70%, ${28 + 30 * e}%)`;
+          ctx.fillRect(p.x + i * cw, p.y + j * chh, cw + 0.6, chh + 0.6);
+        }
+      }
+      ch.hline(ctx, 0, { color: 'rgba(230,237,243,0.5)', dash: [] });
+      ch.text(ctx, 'motor', p.x + p.w - 6, p.y + 6, { align: 'right', color: '#e6edf3' });
+      ch.text(ctx, 'jeneratör (rejen)', p.x + p.w - 6, p.y + p.h - 18, { align: 'right', color: '#e6edf3' });
+      ch.text(ctx, 'mavi ≤ %70 · kırmızı ≈ %97', p.x + 6, p.y + 6, { color: '#e6edf3' });
+    }, ctx => {
+      ch.marker(ctx, S.rpm, op.torque, { color: '#fff', label: op.efficiency > 0 ? `%${fmt(op.efficiency * 100, 1)}` : '' });
+    });
+  }
+
+  function unmount() {
+    views.forEach(v => v.destroy());
+  }
+
+  return { title: motor.name, mount, update, draw, unmount, state: S };
+}
+
+};
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
@@ -3288,6 +3910,7 @@ const { createHomePage } = __require("src/ui/pages/home.js");
 const { createGlossaryPage } = __require("src/ui/pages/glossary.js");
 const { createPlaceholderPage } = __require("src/ui/pages/placeholder.js");
 const { createEnginePage } = __require("src/ui/pages/enginePage.js");
+const { createElectricPage } = __require("src/ui/pages/electricPage.js");
 const { getEngine } = __require("data/engines.js");
 
 const sidebar = document.getElementById('sidebar');
@@ -3298,7 +3921,7 @@ function pageFor(route) {
   switch (route.section) {
     case 'motor': {
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
-      if (engine.type === 'electric') return createPlaceholderPage({ crumbs: 'Motor', title: engine.fullName, desc: engine.description, note: 'Elektrik motoru (Aşama 3).' });
+      if (engine.type === 'electric') return createElectricPage(engine);
       return createEnginePage(engine);
     }
     case 'sanziman':

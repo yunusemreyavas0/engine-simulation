@@ -3,7 +3,7 @@
 ## Durum
 - [x] Aşama 1: İskelet + sol menü + boş sayfalar (menü, yönlendirici, sözlük, paketleyici, testler)
 - [x] Aşama 2: 1.4 TSI tam detay (kesit, 4 zaman, P-V, P-α, tork/güç, anlık tork, ateşleme sırası, turbo)
-- [ ] Aşama 3: Diğer motorlar + elektrik motoru
+- [x] Aşama 3: Diğer motorlar (1.6/2.0 TDI, 2.0 TSI, V6 kompresörlü, V8, V12, W16) + elektrik motoru (PMSM)
 - [ ] Aşama 4: Manuel şanzıman
 - [ ] Aşama 5: Otomatik şanzıman
 - [ ] Aşama 6: Birlikte modu
@@ -23,8 +23,12 @@
 - Varsayım: Tüm motorlarda eşit aralıklı ateşleme (720°/N) ve temsili ateşleme sıraları kullanıldı.
 - Varsayım: Turbo devri görseli temsilidir (≈ 30.000–200.000 d/dk, şarj basıncıyla).
 
+- Varsayım: Elektrik motoru 150 kW / 310 Nm / 16.000 d/dk, 4 kutup çifti, 12 oluk (12s/8p yoğun sargı), 400 V batarya.
+  Kayıp modeli (bakır ∝ T², demir ∝ ω^1,5, sürtünme ∝ ω, inverter %1 + 200 W) temsilidir.
+- Varsayım: Motor kesitinde akım vektörü rotor akısının 90° (elektriksel) önünde (en yüksek tork/amper); rejende 90° geride.
+
 ## Bilinen sorunlar
 - (henüz yok)
 
 ## Sonraki adım
-- Aşama 3: diğer motorların görsel kontrolü + elektrik motoru sayfası.
+- Aşama 4: Manuel şanzıman.

@@ -45,7 +45,7 @@ export function drawBoost(view, state) {
   if (aspiration === 'supercharger') {
     // Roots kompresör: iki lob karşılıklı döner
     const cx1 = W * 0.38;
-    const cx2 = cx1 + r * 1.55;
+    const cx2 = cx1 + r * 1.62;
     ctx.fillStyle = '#1c2430';
     ctx.strokeStyle = '#56657a';
     ctx.lineWidth = 2;
