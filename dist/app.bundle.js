@@ -3986,8 +3986,10 @@ const AUTO_4 = {
   forwardGears: [1, 2, 3, 4],
   finalDrive: { z1: 19, z2: 77 },
   converter: { stallRpm: 2300, stallTorqueRatio: 2.0, couplingSR: 0.86, lockupFromGear: 3, lockupMinKmh: 60 },
-  // Vites geçiş haritası: [gaz 0 iken km/h, gaz 1 iken km/h] (büyütme). Küçültme: büyütmenin %60'ı (histerezis)
-  upshift: { 1: [17, 55], 2: [32, 95], 3: [50, 145] },
+  // Vites geçiş haritası (motora göre ölçeklenir): büyütme türbin devri
+  //   n_büyüt = rölanti × 2,0  (gaz kapalı)  …  kırmızı çizgi × 0,92 (tam gaz)
+  // Küçültme: bir alt vitesteki devir n_büyüt × 0,72'nin altına düşerse (histerezis + gazla kickdown)
+  shiftMap: { lowIdleFactor: 2.0, highRedlineFraction: 0.92, downFraction: 0.72 },
   shiftTime: 0.45, // vites geçiş süresi [s]
   efficiency: 0.92,
 };
@@ -4685,7 +4687,7 @@ Object.defineProperty(__exports, "TurboState", { enumerable: true, get: () => Tu
 //   τ_düşme   = 0,15 s (boşaltma valfi)
 // Atmosfer basıncına kadar olan kısım (kelebek) anında gelir; sadece 1 barın üstü gecikir.
 const { P_ATM, approach } = __require("src/core/math.js");
-const { fastManifoldPressure, loadForManifoldPressure } = __require("src/engine/torqueModel.js");
+const { fastManifoldPressure, loadForManifoldPressure, fullLoadTorque, minTorque, mepToTorque } = __require("src/engine/torqueModel.js");
 
 function turboTimeConstant(rpm) {
   return 0.15 + 1.2 * (1000 / Math.max(rpm, 600)) ** 1.5;
@@ -4712,7 +4714,12 @@ class TurboState {
     this.boost = approach(this.boost, this.target, tau, dt);
     const mapActual = Math.min(mapTarget, P_ATM) + this.boost;
     let aMax = loadForManifoldPressure(e, rpm, Math.max(mapActual, Math.min(mapTarget, 0.98 * P_ATM)));
-    if (e.type === 'diesel') aMax = Math.max(aMax, 0.45); // turbo basıncı olmadan da dizel ~%45 tork verir
+    if (e.type === 'diesel') {
+      // Turbo basıncı olmadan da dizel, atmosferik dizel kadar (≈ 8 bar BMEP) tork verebilir
+      const tNA = Math.min(fullLoadTorque(e, rpm), mepToTorque(e, 8e5));
+      const tMin = minTorque(e, rpm);
+      aMax = Math.max(aMax, (tNA - tMin) / (fullLoadTorque(e, rpm) - tMin));
+    }
     return Math.max(aMax, 0);
   }
 
@@ -4803,6 +4810,368 @@ function syncTime(gb, deltaRadS) {
 // Vites listesi (gösterim için)
 function gearList(gb) {
   return [...gb.gears.map(g => g.name), 'R'];
+}
+
+};
+__defs["src/gearbox/planetary.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "simplePlanetRatio", { enumerable: true, get: () => simplePlanetRatio });
+Object.defineProperty(__exports, "simplePlanetSpin", { enumerable: true, get: () => simplePlanetSpin });
+Object.defineProperty(__exports, "solveRavigneaux", { enumerable: true, get: () => solveRavigneaux });
+Object.defineProperty(__exports, "ravigneauxRatio", { enumerable: true, get: () => ravigneauxRatio });
+Object.defineProperty(__exports, "ravigneauxPlanetSpins", { enumerable: true, get: () => ravigneauxPlanetSpins });
+Object.defineProperty(__exports, "ELEMENTS", { enumerable: true, get: () => ELEMENTS });
+// Planet dişli setleri (DOM'suz).
+// Basit planet seti için Willis denklemi:   Zs·ωs + Zr·ωr − (Zs + Zr)·ωc = 0
+//   (s: güneş, r: çember, c: taşıyıcı). Planetin taşıyıcıya göre dönüşü: ωp − ωc = −(ωs − ωc)·Zs/Zp
+// Ravigneaux seti (iki güneş, kısa + uzun planetler, tek çember, ortak taşıyıcı):
+//   Büyük güneş S1 – uzun planet – çember (tek planetli yol):  Zs1·ωs1 + Zr·ωr − (Zs1 + Zr)·ωc = 0
+//   Küçük güneş S2 – kısa – uzun – çember (çift planetli yol): Zs2·ωs2 − Zr·ωr − (Zs2 − Zr)·ωc = 0
+// Kavrama (iki eleman birlikte döner) ve fren (eleman sabit) kısıtları eklenip doğrusal sistem çözülür.
+const { solveLinear } = __require("src/core/math.js");
+
+// Basit planet seti: giriş ve sabit eleman verilince çıkış oranı (ω_giriş / ω_çıkış).
+// members: 's' | 'c' | 'r'
+function simplePlanetRatio(zs, zr, input, held) {
+  const out = ['s', 'c', 'r'].find(m => m !== input && m !== held);
+  if (!out || input === held) return null;
+  const idx = { s: 0, r: 1, c: 2 };
+  // Bilinmeyenler [ωs, ωr, ωc]; giriş = 1, sabit = 0
+  const A = [[zs, zr, -(zs + zr)], [0, 0, 0], [0, 0, 0]];
+  const b = [0, 1, 0];
+  A[1][idx[input]] = 1;
+  A[2][idx[held]] = 1;
+  const x = solveLinear(A, b);
+  if (!x) return null;
+  const wOut = x[idx[out]];
+  return { output: out, ratio: 1 / wOut, speeds: { s: x[0], r: x[1], c: x[2] } };
+}
+
+function simplePlanetSpin(zs, zp, ws, wc) {
+  return wc - ((ws - wc) * zs) / zp;
+}
+
+// Ravigneaux + elemanlar. Bilinmeyenler: [IN, S1, S2, C, R]
+const IDX = { IN: 0, S1: 1, S2: 2, C: 3, R: 4 };
+const ELEMENTS = {
+  K1: { type: 'clutch', a: 'IN', b: 'S2', name: 'K1', desc: 'Giriş → küçük güneş' },
+  K2: { type: 'clutch', a: 'IN', b: 'S1', name: 'K2', desc: 'Giriş → büyük güneş' },
+  K3: { type: 'clutch', a: 'IN', b: 'C', name: 'K3', desc: 'Giriş → taşıyıcı' },
+  B1: { type: 'brake', m: 'C', name: 'B1', desc: 'Taşıyıcı freni' },
+  B2: { type: 'brake', m: 'S1', name: 'B2', desc: 'Büyük güneş freni' },
+  F: { type: 'brake', m: 'C', name: 'F', desc: 'Tek yönlü kavrama (taşıyıcı)' },
+};
+
+// Devredeki elemanlar ve bilinen bir hız ile tüm eleman hızlarını çözer.
+// known: { member: 'R' | 'IN', value }
+function solveRavigneaux(teeth, engaged, known) {
+  const { sunSmall: zs2, sunLarge: zs1, ring: zr } = teeth;
+  const rows = [];
+  const rhs = [];
+  const row = () => [0, 0, 0, 0, 0];
+  let r1 = row(); r1[IDX.S1] = zs1; r1[IDX.R] = zr; r1[IDX.C] = -(zs1 + zr); rows.push(r1); rhs.push(0);
+  let r2 = row(); r2[IDX.S2] = zs2; r2[IDX.R] = -zr; r2[IDX.C] = -(zs2 - zr); rows.push(r2); rhs.push(0);
+  const seen = new Set();
+  for (const name of engaged) {
+    const el = ELEMENTS[name];
+    if (!el) continue;
+    const key = el.type === 'brake' ? `b${el.m}` : `c${el.b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const r = row();
+    if (el.type === 'brake') r[IDX[el.m]] = 1;
+    else { r[IDX[el.a]] = 1; r[IDX[el.b]] = -1; }
+    rows.push(r);
+    rhs.push(0);
+  }
+  const rk = row(); rk[IDX[known.member]] = 1; rows.push(rk); rhs.push(known.value);
+  if (rows.length !== 5) return null;
+  const x = solveLinear(rows, rhs);
+  if (!x) return null;
+  return { IN: x[0], S1: x[1], S2: x[2], C: x[3], R: x[4] };
+}
+
+// Vites oranı (giriş / çıkış) — çıkış: çember dişli
+function ravigneauxRatio(teeth, engaged) {
+  const sol = solveRavigneaux(teeth, engaged, { member: 'R', value: 1 });
+  return sol ? sol.IN : null;
+}
+
+// Planetlerin kendi eksenleri etrafındaki dönüşleri (görsel için)
+function ravigneauxPlanetSpins(teeth, sp) {
+  const { sunSmall: zs2, ring: zr, pinionShort: zps, pinionLong: zpl } = teeth;
+  const wLong = sp.C + ((sp.R - sp.C) * zr) / zpl; // uzun planet çembere içten geçer (aynı yön)
+  const wShort = sp.C - ((sp.S2 - sp.C) * zs2) / zps; // kısa planet küçük güneşe dıştan geçer
+  return { long: wLong, short: wShort };
+}
+
+};
+__defs["src/gearbox/automatic.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "autoGearRatios", { enumerable: true, get: () => autoGearRatios });
+Object.defineProperty(__exports, "autoFinalDrive", { enumerable: true, get: () => autoFinalDrive });
+Object.defineProperty(__exports, "upshiftRpm", { enumerable: true, get: () => upshiftRpm });
+Object.defineProperty(__exports, "downshiftRpmInLower", { enumerable: true, get: () => downshiftRpmInLower });
+Object.defineProperty(__exports, "shiftSpeedKmh", { enumerable: true, get: () => shiftSpeedKmh });
+Object.defineProperty(__exports, "AutomaticController", { enumerable: true, get: () => AutomaticController });
+Object.defineProperty(__exports, "ELEMENT_NAMES", { enumerable: true, get: () => ELEMENT_NAMES });
+Object.defineProperty(__exports, "SOLENOIDS", { enumerable: true, get: () => SOLENOIDS });
+// Otomatik şanzıman kontrol mantığı (DOM'suz): vites seçici (P R N D M), vites geçiş haritası,
+// geçiş evreleri (doldurma → tork fazı → atalet fazı), kilitleme kavraması ve sadeleştirilmiş hidrolik.
+const { clamp, lerp } = __require("src/core/math.js");
+const { ravigneauxRatio, solveRavigneaux } = __require("src/gearbox/planetary.js");
+
+const ELEMENT_NAMES = ['K1', 'K2', 'K3', 'B1', 'B2', 'F'];
+
+function autoGearRatios(gb) {
+  const out = {};
+  for (const g of [...gb.forwardGears, 'R']) out[g] = ravigneauxRatio(gb.teeth, gb.shiftTable[g]);
+  return out;
+}
+
+function autoFinalDrive(gb) {
+  return gb.finalDrive.z2 / gb.finalDrive.z1;
+}
+
+// Vites büyütme devri [d/dk] (türbin): gaz arttıkça daha yüksek devirde büyütülür
+function upshiftRpm(gb, engine, thr) {
+  const m = gb.shiftMap;
+  const t = clamp(thr, 0, 1) ** 1.2;
+  return lerp(engine.idleRpm * m.lowIdleFactor, engine.redline * m.highRedlineFraction, t);
+}
+
+// Küçültme: bir alt vitese geçince devir, büyütme devrinin %72'sinin altında kalacaksa
+function downshiftRpmInLower(gb, engine, thr) {
+  return upshiftRpm(gb, engine, thr) * gb.shiftMap.downFraction;
+}
+
+// Harita çizimi için: vites geçiş hızı [km/h]
+function shiftSpeedKmh(rpm, ratio, fd, wheelRadius) {
+  return ((rpm / (ratio * fd)) * 2 * Math.PI * wheelRadius * 3.6) / 60;
+}
+
+// Solenoid tablosu (TCU'nun açıp kapattığı vites solenoidleri) — temsili
+const SOLENOIDS = { 1: [1, 0], 2: [1, 1], 3: [0, 1], 4: [0, 0], R: [0, 0], P: [0, 0], N: [0, 0] };
+
+class AutomaticController {
+  constructor(gb) {
+    this.gb = gb;
+    this.ratios = autoGearRatios(gb);
+    this.fd = autoFinalDrive(gb);
+    this.reset();
+  }
+
+  reset() {
+    this.selector = 'P';
+    this.gear = 1;
+    this.shift = null; // { from, to, t, dur }
+    this.lastShiftT = -10;
+    this.time = 0;
+    this.tccCmd = false;
+    this.thrFilt = 0;
+    this.manualMode = false;
+    this.messages = [];
+  }
+
+  // Seçici kolu. state: { v (m/s), brake }
+  requestSelector(pos, state) {
+    const v = state.v;
+    if (pos === this.selector) return { ok: true };
+    if (this.selector === 'P' && state.brake < 0.1 && pos !== 'P') {
+      return { ok: false, message: 'P konumundan çıkmak için frene bas (vites kilidi).' };
+    }
+    if (pos === 'P' && Math.abs(v) > 1) return { ok: false, message: 'Araç hareket halindeyken P\'ye alınamaz (park mandalı kırılır).' };
+    if (pos === 'R' && v > 1.5) return { ok: false, message: 'İleri giderken R\'ye alınamaz. Önce dur.' };
+    if ((pos === 'D' || pos === 'M') && v < -1.5) return { ok: false, message: 'Geri giderken D\'ye almak için önce dur.' };
+    this.selector = pos;
+    this.manualMode = pos === 'M';
+    if (pos === 'D' || pos === 'M') {
+      const wheelRpm = state.wheelRpm || 0;
+      this.gear = this.bestGear(Math.abs(wheelRpm) * this.ratios[1] * this.fd);
+      this.shift = null;
+    }
+    return { ok: true };
+  }
+
+  // Mevcut hızda uygun vites (D'ye alınırken)
+  bestGear(turbineRpmInFirst) {
+    let g = 1;
+    while (g < 4 && turbineRpmInFirst * (this.ratios[g] / this.ratios[1]) > (this.engine ? upshiftRpm(this.gb, this.engine, this.thrFilt) : 2500)) g++;
+    return g;
+  }
+
+  // M modunda + / −
+  manualShift(dir, rpmNow, redline = 6000) {
+    if (this.selector !== 'M' || this.shift) return { ok: false };
+    const to = this.gear + dir;
+    if (to < 1 || to > 4) return { ok: false };
+    if (dir < 0 && rpmNow * (this.ratios[to] / this.ratios[this.gear]) > redline) {
+      return { ok: false, message: 'Küçültme reddedildi: motor aşırı devre çıkardı.' };
+    }
+    this.startShift(to);
+    return { ok: true };
+  }
+
+  startShift(to) {
+    this.shift = { from: this.gear, to, t: 0, dur: this.gb.shiftTime };
+    this.lastShiftT = this.time;
+  }
+
+  // Her karede çağrılır. s: { kmh, throttle, rpm, redline }
+  update(dt, s) {
+    this.time += dt;
+    this.thrFilt += (s.throttle - this.thrFilt) * Math.min(1, dt / 0.3);
+    if (this.shift) {
+      this.shift.t += dt;
+      if (this.shift.t >= this.shift.dur) {
+        this.gear = this.shift.to;
+        this.shift = null;
+      }
+    } else if (this.selector === 'D' && this.time - this.lastShiftT > 0.8 && this.engine) {
+      // Gaz hızlı basılınca (kickdown) filtre beklenmez
+      const thr = Math.max(this.thrFilt, s.throttle > 0.9 ? s.throttle : 0);
+      const nT = Math.abs(s.rpmTurbine);
+      const nUp = upshiftRpm(this.gb, this.engine, thr);
+      const nLower = this.gear > 1 ? nT * (this.ratios[this.gear - 1] / this.ratios[this.gear]) : Infinity;
+      if (this.gear < 4 && nT > nUp) this.startShift(this.gear + 1);
+      else if (this.gear > 1 && nLower < downshiftRpmInLower(this.gb, this.engine, thr)) this.startShift(this.gear - 1);
+    } else if (this.selector === 'M' && !this.shift) {
+      // Manuel modda: kırmızı çizgide otomatik büyütme yok; çok düşük devirde otomatik küçültme
+      if (this.gear > 1 && s.rpmTurbine < 1000) this.startShift(this.gear - 1);
+    }
+    // Kilitleme kavraması: 3. vitesten itibaren, yeterli hızda, vites geçişi yokken ve tam gaz değilken
+    const conv = this.gb.converter;
+    this.tccCmd = (this.selector === 'D' || this.selector === 'M') && !this.shift && this.gear >= conv.lockupFromGear &&
+      Math.abs(s.kmh) >= conv.lockupMinKmh && s.throttle < 0.85;
+  }
+
+  get drive() {
+    return this.selector === 'D' || this.selector === 'M' || this.selector === 'R';
+  }
+
+  // Etkin toplam oran (işaretli, son tahrik dahil). Geçişin atalet fazında eski → yeni oran.
+  effectiveRatio() {
+    if (this.selector === 'P' || this.selector === 'N') return 0;
+    if (this.selector === 'R') return -this.ratios.R * this.fd;
+    if (!this.shift) return this.ratios[this.gear] * this.fd;
+    const p = this.shiftPhase();
+    const x = p.name === 'atalet' ? p.progress : p.name === 'bitti' ? 1 : 0;
+    return lerp(this.ratios[this.shift.from], this.ratios[this.shift.to], x) * this.fd;
+  }
+
+  shiftPhase() {
+    if (!this.shift) return { name: 'yok', progress: 0 };
+    const f = this.shift.t / this.shift.dur;
+    if (f < 0.3) return { name: 'doldurma', progress: f / 0.3 };
+    if (f < 0.5) return { name: 'tork', progress: (f - 0.3) / 0.2 };
+    if (f < 1) return { name: 'atalet', progress: (f - 0.5) / 0.5 };
+    return { name: 'bitti', progress: 1 };
+  }
+
+  // Vites geçişinde motor torku azaltma (yumuşak geçiş için)
+  torqueFactor() {
+    const p = this.shiftPhase();
+    if (p.name === 'atalet' && this.shift.to > this.shift.from) return 0.55;
+    return 1;
+  }
+
+  currentGearLabel() {
+    if (this.selector === 'P' || this.selector === 'N' || this.selector === 'R') return this.selector;
+    return this.shift ? `${this.shift.from}→${this.shift.to}` : String(this.gear);
+  }
+
+  // Elemanların doluluk/basınç oranı (0–1) — görsel ve hidrolik şema için
+  elementPressures() {
+    const table = this.gb.shiftTable;
+    const p = {};
+    ELEMENT_NAMES.forEach(e => { p[e] = 0; });
+    const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
+    if (!this.shift) {
+      (table[key] || []).forEach(e => { p[e] = 1; });
+      return p;
+    }
+    const from = table[this.shift.from];
+    const to = table[this.shift.to];
+    const f = this.shift.t / this.shift.dur;
+    const onRamp = clamp(f / 0.5, 0, 1); // dolum + tork fazında yükselir
+    const offRamp = 1 - clamp((f - 0.3) / 0.25, 0, 1);
+    ELEMENT_NAMES.forEach(e => {
+      const inF = from.includes(e);
+      const inT = to.includes(e);
+      if (inF && inT) p[e] = 1;
+      else if (inF) p[e] = offRamp;
+      else if (inT) p[e] = onRamp;
+    });
+    return p;
+  }
+
+  // Hat basıncı [bar]: tork ihtiyacına göre artar
+  linePressure(throttle) {
+    if (this.selector === 'P' || this.selector === 'N') return 4;
+    return 5 + 11 * clamp(throttle, 0, 1) + (this.selector === 'R' ? 3 : 0);
+  }
+
+  solenoids() {
+    const k = this.selector === 'D' || this.selector === 'M' ? (this.shift ? this.shift.to : this.gear) : this.selector;
+    return SOLENOIDS[k] || [0, 0];
+  }
+
+  // Planet elemanlarının hızları (giriş = türbin devri)
+  memberSpeeds(turbineRpm, outputRpm) {
+    const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
+    const els = this.gb.shiftTable[key] || [];
+    if (els.length === 2) return solveRavigneaux(this.gb.teeth, els, { member: 'R', value: outputRpm });
+    // Boşta: çember çıkışla döner, giriş türbinle; diğerleri belirsiz → taşıyıcıyı 0 kabul et (gösterim)
+    return solveRavigneaux(this.gb.teeth, ['B1'], { member: 'R', value: outputRpm }) || { IN: turbineRpm, S1: 0, S2: 0, C: 0, R: outputRpm };
+  }
+}
+
+};
+__defs["src/gearbox/torqueConverter.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "makeConverter", { enumerable: true, get: () => makeConverter });
+Object.defineProperty(__exports, "torqueRatio", { enumerable: true, get: () => torqueRatio });
+Object.defineProperty(__exports, "capacity", { enumerable: true, get: () => capacity });
+Object.defineProperty(__exports, "converterTorques", { enumerable: true, get: () => converterTorques });
+// Tork konvertörü modeli (DOM'suz).
+//  Hız oranı:      SR = n_türbin / n_pompa
+//  Pompa torku:    T_p = C(SR) · n_p²     (C = 1/K², K: kapasite faktörü [d/dk/√Nm])
+//                  C(SR) = C0 · (1 − SR⁸)  → SR = 1'de tork iletilmez
+//  Tork oranı:     TR = TR0 − (TR0 − 1)·SR/SR_k   (SR < SR_k, tork artırma bölgesi)
+//                  TR = 1                          (SR ≥ SR_k, hidrolik kavrama bölgesi)
+//  Türbin torku:   T_t = TR · T_p,   verim η = TR · SR
+//  Geri akış (motor freni, SR > 1): T_p = −0,5·C0·(n_t² − n_p²)
+//  C0, durma (stall) devrinde motorun tam yük torkuna eşitlenerek bulunur: C0 = T_tam(n_stall) / n_stall²
+
+function makeConverter(spec, stallTorque) {
+  const nS = spec.stallRpm;
+  return {
+    C0: stallTorque / (nS * nS),
+    TR0: spec.stallTorqueRatio,
+    SRc: spec.couplingSR,
+    stallRpm: nS,
+  };
+}
+
+function torqueRatio(conv, sr) {
+  if (sr >= conv.SRc) return 1;
+  return conv.TR0 - ((conv.TR0 - 1) * Math.max(0, sr)) / conv.SRc;
+}
+
+function capacity(conv, sr) {
+  const x = Math.min(Math.max(sr, 0), 1);
+  return conv.C0 * (1 - x ** 8);
+}
+
+// n_p, n_t [d/dk] → { pump, turbine (Nm), sr, tr, eff, K }
+function converterTorques(conv, np, nt) {
+  if (np <= 1) return { pump: 0, turbine: 0, sr: 0, tr: torqueRatio(conv, 0), eff: 0, K: Infinity };
+  const sr = nt / np;
+  if (sr <= 1) {
+    const C = capacity(conv, sr);
+    const tp = C * np * np;
+    const tr = torqueRatio(conv, sr);
+    return { pump: tp, turbine: tp * tr, sr, tr, eff: tr * Math.max(sr, 0), K: C > 0 ? 1 / Math.sqrt(C) : Infinity };
+  }
+  const tp = -0.5 * conv.C0 * (nt * nt - np * np);
+  return { pump: tp, turbine: tp, sr, tr: 1, eff: 0, K: Infinity };
 }
 
 };
@@ -4914,6 +5283,9 @@ const { brakeTorque, minTorque, peakTorque, powerKw } = __require("src/engine/to
 const { TurboState } = __require("src/engine/turbo.js");
 const { commandedTorque, regenTorqueLimit, motorLosses } = __require("src/engine/electric.js");
 const { selectedRatio, finalDriveRatio } = __require("src/gearbox/manual.js");
+const { AutomaticController } = __require("src/gearbox/automatic.js");
+const { makeConverter, converterTorques } = __require("src/gearbox/torqueConverter.js");
+const { fullLoadTorque } = __require("src/engine/torqueModel.js");
 const { aeroDrag, rollingResistance, gradeForce, tireForceFactor, tireForceSlope, slipRatio, axleLoads, wheelRadiusOf, driveWheelInertia, brakeShareDrive } = __require("src/vehicle/vehicle.js");
 
 const H = 0.001; // alt adım [s]
@@ -4936,6 +5308,14 @@ class Powertrain {
     this.isEV = engine.type === 'electric';
     this.turbo = this.isEV ? null : new TurboState(engine);
     this.clutchCap = this.isEV ? 0 : (gearbox.clutchCapacityFactor || 1.5) * peakTorque(engine);
+    this.isAuto = gearbox.type === 'automatic' && !this.isEV;
+    if (this.isAuto) {
+      this.auto = new AutomaticController(gearbox);
+      this.auto.engine = engine;
+      this.conv = makeConverter(gearbox.converter, fullLoadTorque(engine, gearbox.converter.stallRpm));
+      this.tccMax = 1.3 * peakTorque(engine);
+      this.Jt = 0.06; // türbin + planet seti ataleti (girişe indirgenmiş)
+    }
     // Girdiler
     this.throttle = 0;
     this.brake = 0;
@@ -4970,7 +5350,13 @@ class Powertrain {
     this.overRev = false;
     this.tcsFactor = 1;
     this.tcsActive = false;
-    if (this.onReset) this.onReset();
+    if (this.isAuto) {
+      this.auto.reset();
+      this.wt = 0;
+      this.tccLocked = false;
+      this.tccCap = 0;
+      this.gear = 'P';
+    }
   }
 
   message(text, level = 'warn') {
@@ -5011,10 +5397,33 @@ class Powertrain {
     return { ok: true };
   }
 
+  // Otomatik şanzıman seçici kolu: P, R, N, D, M
+  requestSelector(pos) {
+    if (!this.isAuto) return { ok: false };
+    const r = this.auto.requestSelector(pos, { v: this.v, brake: this.brake, wheelRpm: radSToRpm(this.ww) });
+    if (!r.ok && r.message) this.message(r.message);
+    this.gear = this.auto.currentGearLabel();
+    return r;
+  }
+
+  manualShift(dir) {
+    if (!this.isAuto) return { ok: false };
+    const r = this.auto.manualShift(dir, radSToRpm(Math.abs(this.wt || 0)), this.engine.redline);
+    if (!r.ok && r.message) this.message(r.message);
+    return r;
+  }
+
+  currentTotalRatio() {
+    if (this.isEV) return this.gb.ratio * (this.gear === 'R' ? -1 : 1);
+    if (this.isAuto) return this.auto.effectiveRatio();
+    return selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
+  }
+
   startEngine() {
     if (this.isEV || this.running) return;
-    const e = clutchEngagement(this.clutch);
-    if (this.gear !== 'N' && e > 0.1) {
+    if (this.isAuto) {
+      if (!['P', 'N'].includes(this.auto.selector)) { this.message('Marş için vites kolunu P veya N konumuna al.'); return; }
+    } else if (this.gear !== 'N' && clutchEngagement(this.clutch) > 0.1) {
       this.message('Marş için debriyaja bas veya boşa al.');
       return;
     }
@@ -5052,7 +5461,14 @@ class Powertrain {
     else this.tcsFactor = Math.min(1, this.tcsFactor + dt * 1.5);
     this.tcsActive = this.tcsFactor < 0.98;
     const aMax0 = this.turbo ? this.turbo.update(Math.max(this.rpm, 500), this.throttle, dt) : 1;
-    const aMax = Math.min(aMax0, this.tcs ? this.tcsFactor : 1);
+    let aMax = Math.min(aMax0, this.tcs ? this.tcsFactor : 1);
+    if (this.isAuto) {
+      this.auto.update(dt, { kmh: this.v * 3.6, throttle: this.throttle, rpmTurbine: radSToRpm(Math.abs(this.wt)), redline: this.engine.redline });
+      aMax *= this.auto.torqueFactor();
+      this.tccCap = approach(this.tccCap, this.auto.tccCmd ? this.tccMax : 0, this.auto.tccCmd ? 0.4 : 0.05, dt);
+      if (!this.auto.tccCmd && this.tccCap < 1) this.tccLocked = false;
+      this.gear = this.auto.currentGearLabel();
+    }
     const nSub = Math.max(1, Math.round(dt / H));
     for (let k = 0; k < nSub; k++) this.substep(aMax);
     this.postStep(dt);
@@ -5256,9 +5672,74 @@ class Powertrain {
     this.clutchTorque = Tm;
   }
 
-  // Otomatik şanzıman: automatic.js bu yöntemi tanımlar (Aşama 5)
-  substepAuto() {
-    throw new Error('Otomatik şanzıman modeli yüklenmedi');
+  // Otomatik şanzıman: motor → tork konvertörü (+ kilitleme kavraması) → planet seti → son tahrik
+  substepAuto(Fx, dFdw, Tbw, aMax) {
+    const r = this.rw;
+    const Je = this.engine.inertia;
+    const Jt = this.Jt;
+    const eta = this.gb.efficiency;
+    const Te = this.engineTorque(this.we, aMax);
+    this.Te = Te;
+    const i = this.auto.effectiveRatio();
+    let Tcl = 0;
+    if (i === 0) {
+      // P veya N: tekerlek şanzımandan ayrık (P'de park mandalı çıkışı kilitler)
+      const Tpark = this.auto.selector === 'P' ? 20000 : 0;
+      let wwNew = this.ww + (H * (-r * Fx)) / (this.Jw + H * r * dFdw);
+      this.ww = this.applyWheelBrake(wwNew, Tbw + Tpark, this.Jw);
+      const ct = converterTorques(this.conv, radSToRpm(this.we), radSToRpm(this.wt));
+      this.we += (H * (Te - ct.pump)) / Je;
+      const drag = 0.8 * Math.sign(this.wt);
+      this.wt += (H * (ct.turbine - drag)) / Jt;
+      this.tccLocked = false;
+      this.convState = ct;
+    } else if (this.tccLocked) {
+      const Jeq = this.Jw + (Je + Jt) * i * i;
+      const Tw = Te * i * (Te * i * this.ww >= 0 ? eta : 1 / eta);
+      let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jeq + H * r * dFdw);
+      wwNew = this.applyWheelBrake(wwNew, Tbw, Jeq);
+      const dww = (wwNew - this.ww) / H;
+      Tcl = Te - Je * i * dww;
+      this.ww = wwNew;
+      this.we = wwNew * i;
+      this.wt = this.we;
+      if (Math.abs(Tcl) > this.tccCap) this.tccLocked = false;
+      this.convState = { pump: 0, turbine: 0, sr: 1, tr: 1, eff: 1, locked: true };
+    } else {
+      this.wt = this.ww * i;
+      const ct = converterTorques(this.conv, radSToRpm(this.we), radSToRpm(this.wt));
+      const dw = this.we - this.wt;
+      const Ttcc = this.tccCap > 1 ? this.tccCap * Math.sign(dw) : 0;
+      const Tp = ct.pump + Ttcc;
+      const Tt = ct.turbine + Ttcc;
+      const weNew = this.we + (H * (Te - Tp)) / Je;
+      const Jside = this.Jw + Jt * i * i;
+      const Tw = Tt * i * (Tt * i * this.ww >= 0 ? eta : 1 / eta);
+      let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jside + H * r * dFdw);
+      wwNew = this.applyWheelBrake(wwNew, Tbw, Jside);
+      const dwNew = weNew - wwNew * i;
+      if (this.tccCap > 1 && (Math.sign(dwNew) !== Math.sign(dw) || Math.abs(dwNew) < 1)) {
+        const Jref = Jside / (i * i);
+        const wm = (Je * weNew + Jref * wwNew * i) / (Je + Jref);
+        this.we = wm;
+        this.ww = wm / i;
+        this.tccLocked = true;
+      } else {
+        this.we = weNew;
+        this.ww = wwNew;
+      }
+      this.wt = this.ww * i;
+      Tcl = Tt;
+      this.convState = ct;
+    }
+    this.win = this.wt;
+    this.clutchTorque = Tcl;
+    this.locked = this.tccLocked;
+    if (!this.running && Math.abs(this.we) < 0.5) this.we = 0;
+    if (this.running && radSToRpm(this.we) < STALL_RPM) {
+      this.running = false;
+      this.message('Motor stop etti!', 'danger');
+    }
   }
 
   postStep(dt) {
@@ -5278,7 +5759,7 @@ class Powertrain {
   snapshot() {
     const veh = this.veh;
     const loads = this.lastLoads || axleLoads(veh, 0, this.grade);
-    const iTot = this.isEV ? this.gb.ratio : this.gear === 'N' || this.gear === 'P' ? 0 : this.currentTotalRatio ? this.currentTotalRatio() : selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
+    const iTot = this.gear === 'N' || this.gear === 'P' ? 0 : this.currentTotalRatio();
     const Te = this.Te || 0;
     const rpm = this.rpm;
     return {
@@ -5295,7 +5776,7 @@ class Powertrain {
       clutchCap: this.clutchCapNow || 0,
       inputRpm: radSToRpm(this.win),
       wheelRpm: radSToRpm(this.ww),
-      outputRpm: radSToRpm(this.ww * (this.isEV ? 1 : finalDriveRatio(this.gb))),
+      outputRpm: radSToRpm(this.ww * (this.isEV ? 1 : this.isAuto ? this.auto.fd : finalDriveRatio(this.gb))),
       engineTorque: Te,
       enginePower: powerKw(Te, rpm),
       totalRatio: iTot,
@@ -5319,6 +5800,10 @@ class Powertrain {
       pBattery: this.pBattery || 0,
       soc: this.soc,
       tcsActive: this.tcsActive,
+      turbineRpm: this.isAuto ? radSToRpm(this.wt) : 0,
+      conv: this.convState || null,
+      tccLocked: !!this.tccLocked,
+      tccCap: this.tccCap || 0,
     };
   }
 }

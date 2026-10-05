@@ -15,6 +15,9 @@ import { brakeTorque, minTorque, peakTorque, powerKw } from '../engine/torqueMod
 import { TurboState } from '../engine/turbo.js';
 import { commandedTorque, regenTorqueLimit, motorLosses } from '../engine/electric.js';
 import { selectedRatio, finalDriveRatio } from '../gearbox/manual.js';
+import { AutomaticController } from '../gearbox/automatic.js';
+import { makeConverter, converterTorques } from '../gearbox/torqueConverter.js';
+import { fullLoadTorque } from '../engine/torqueModel.js';
 import {
   aeroDrag, rollingResistance, gradeForce, tireForceFactor, tireForceSlope, slipRatio, axleLoads,
   wheelRadiusOf, driveWheelInertia, brakeShareDrive,
@@ -40,6 +43,14 @@ export class Powertrain {
     this.isEV = engine.type === 'electric';
     this.turbo = this.isEV ? null : new TurboState(engine);
     this.clutchCap = this.isEV ? 0 : (gearbox.clutchCapacityFactor || 1.5) * peakTorque(engine);
+    this.isAuto = gearbox.type === 'automatic' && !this.isEV;
+    if (this.isAuto) {
+      this.auto = new AutomaticController(gearbox);
+      this.auto.engine = engine;
+      this.conv = makeConverter(gearbox.converter, fullLoadTorque(engine, gearbox.converter.stallRpm));
+      this.tccMax = 1.3 * peakTorque(engine);
+      this.Jt = 0.06; // türbin + planet seti ataleti (girişe indirgenmiş)
+    }
     // Girdiler
     this.throttle = 0;
     this.brake = 0;
@@ -74,7 +85,13 @@ export class Powertrain {
     this.overRev = false;
     this.tcsFactor = 1;
     this.tcsActive = false;
-    if (this.onReset) this.onReset();
+    if (this.isAuto) {
+      this.auto.reset();
+      this.wt = 0;
+      this.tccLocked = false;
+      this.tccCap = 0;
+      this.gear = 'P';
+    }
   }
 
   message(text, level = 'warn') {
@@ -115,10 +132,33 @@ export class Powertrain {
     return { ok: true };
   }
 
+  // Otomatik şanzıman seçici kolu: P, R, N, D, M
+  requestSelector(pos) {
+    if (!this.isAuto) return { ok: false };
+    const r = this.auto.requestSelector(pos, { v: this.v, brake: this.brake, wheelRpm: radSToRpm(this.ww) });
+    if (!r.ok && r.message) this.message(r.message);
+    this.gear = this.auto.currentGearLabel();
+    return r;
+  }
+
+  manualShift(dir) {
+    if (!this.isAuto) return { ok: false };
+    const r = this.auto.manualShift(dir, radSToRpm(Math.abs(this.wt || 0)), this.engine.redline);
+    if (!r.ok && r.message) this.message(r.message);
+    return r;
+  }
+
+  currentTotalRatio() {
+    if (this.isEV) return this.gb.ratio * (this.gear === 'R' ? -1 : 1);
+    if (this.isAuto) return this.auto.effectiveRatio();
+    return selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
+  }
+
   startEngine() {
     if (this.isEV || this.running) return;
-    const e = clutchEngagement(this.clutch);
-    if (this.gear !== 'N' && e > 0.1) {
+    if (this.isAuto) {
+      if (!['P', 'N'].includes(this.auto.selector)) { this.message('Marş için vites kolunu P veya N konumuna al.'); return; }
+    } else if (this.gear !== 'N' && clutchEngagement(this.clutch) > 0.1) {
       this.message('Marş için debriyaja bas veya boşa al.');
       return;
     }
@@ -156,7 +196,14 @@ export class Powertrain {
     else this.tcsFactor = Math.min(1, this.tcsFactor + dt * 1.5);
     this.tcsActive = this.tcsFactor < 0.98;
     const aMax0 = this.turbo ? this.turbo.update(Math.max(this.rpm, 500), this.throttle, dt) : 1;
-    const aMax = Math.min(aMax0, this.tcs ? this.tcsFactor : 1);
+    let aMax = Math.min(aMax0, this.tcs ? this.tcsFactor : 1);
+    if (this.isAuto) {
+      this.auto.update(dt, { kmh: this.v * 3.6, throttle: this.throttle, rpmTurbine: radSToRpm(Math.abs(this.wt)), redline: this.engine.redline });
+      aMax *= this.auto.torqueFactor();
+      this.tccCap = approach(this.tccCap, this.auto.tccCmd ? this.tccMax : 0, this.auto.tccCmd ? 0.4 : 0.05, dt);
+      if (!this.auto.tccCmd && this.tccCap < 1) this.tccLocked = false;
+      this.gear = this.auto.currentGearLabel();
+    }
     const nSub = Math.max(1, Math.round(dt / H));
     for (let k = 0; k < nSub; k++) this.substep(aMax);
     this.postStep(dt);
@@ -360,9 +407,74 @@ export class Powertrain {
     this.clutchTorque = Tm;
   }
 
-  // Otomatik şanzıman: automatic.js bu yöntemi tanımlar (Aşama 5)
-  substepAuto() {
-    throw new Error('Otomatik şanzıman modeli yüklenmedi');
+  // Otomatik şanzıman: motor → tork konvertörü (+ kilitleme kavraması) → planet seti → son tahrik
+  substepAuto(Fx, dFdw, Tbw, aMax) {
+    const r = this.rw;
+    const Je = this.engine.inertia;
+    const Jt = this.Jt;
+    const eta = this.gb.efficiency;
+    const Te = this.engineTorque(this.we, aMax);
+    this.Te = Te;
+    const i = this.auto.effectiveRatio();
+    let Tcl = 0;
+    if (i === 0) {
+      // P veya N: tekerlek şanzımandan ayrık (P'de park mandalı çıkışı kilitler)
+      const Tpark = this.auto.selector === 'P' ? 20000 : 0;
+      let wwNew = this.ww + (H * (-r * Fx)) / (this.Jw + H * r * dFdw);
+      this.ww = this.applyWheelBrake(wwNew, Tbw + Tpark, this.Jw);
+      const ct = converterTorques(this.conv, radSToRpm(this.we), radSToRpm(this.wt));
+      this.we += (H * (Te - ct.pump)) / Je;
+      const drag = 0.8 * Math.sign(this.wt);
+      this.wt += (H * (ct.turbine - drag)) / Jt;
+      this.tccLocked = false;
+      this.convState = ct;
+    } else if (this.tccLocked) {
+      const Jeq = this.Jw + (Je + Jt) * i * i;
+      const Tw = Te * i * (Te * i * this.ww >= 0 ? eta : 1 / eta);
+      let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jeq + H * r * dFdw);
+      wwNew = this.applyWheelBrake(wwNew, Tbw, Jeq);
+      const dww = (wwNew - this.ww) / H;
+      Tcl = Te - Je * i * dww;
+      this.ww = wwNew;
+      this.we = wwNew * i;
+      this.wt = this.we;
+      if (Math.abs(Tcl) > this.tccCap) this.tccLocked = false;
+      this.convState = { pump: 0, turbine: 0, sr: 1, tr: 1, eff: 1, locked: true };
+    } else {
+      this.wt = this.ww * i;
+      const ct = converterTorques(this.conv, radSToRpm(this.we), radSToRpm(this.wt));
+      const dw = this.we - this.wt;
+      const Ttcc = this.tccCap > 1 ? this.tccCap * Math.sign(dw) : 0;
+      const Tp = ct.pump + Ttcc;
+      const Tt = ct.turbine + Ttcc;
+      const weNew = this.we + (H * (Te - Tp)) / Je;
+      const Jside = this.Jw + Jt * i * i;
+      const Tw = Tt * i * (Tt * i * this.ww >= 0 ? eta : 1 / eta);
+      let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jside + H * r * dFdw);
+      wwNew = this.applyWheelBrake(wwNew, Tbw, Jside);
+      const dwNew = weNew - wwNew * i;
+      if (this.tccCap > 1 && (Math.sign(dwNew) !== Math.sign(dw) || Math.abs(dwNew) < 1)) {
+        const Jref = Jside / (i * i);
+        const wm = (Je * weNew + Jref * wwNew * i) / (Je + Jref);
+        this.we = wm;
+        this.ww = wm / i;
+        this.tccLocked = true;
+      } else {
+        this.we = weNew;
+        this.ww = wwNew;
+      }
+      this.wt = this.ww * i;
+      Tcl = Tt;
+      this.convState = ct;
+    }
+    this.win = this.wt;
+    this.clutchTorque = Tcl;
+    this.locked = this.tccLocked;
+    if (!this.running && Math.abs(this.we) < 0.5) this.we = 0;
+    if (this.running && radSToRpm(this.we) < STALL_RPM) {
+      this.running = false;
+      this.message('Motor stop etti!', 'danger');
+    }
   }
 
   postStep(dt) {
@@ -382,7 +494,7 @@ export class Powertrain {
   snapshot() {
     const veh = this.veh;
     const loads = this.lastLoads || axleLoads(veh, 0, this.grade);
-    const iTot = this.isEV ? this.gb.ratio : this.gear === 'N' || this.gear === 'P' ? 0 : this.currentTotalRatio ? this.currentTotalRatio() : selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
+    const iTot = this.gear === 'N' || this.gear === 'P' ? 0 : this.currentTotalRatio();
     const Te = this.Te || 0;
     const rpm = this.rpm;
     return {
@@ -399,7 +511,7 @@ export class Powertrain {
       clutchCap: this.clutchCapNow || 0,
       inputRpm: radSToRpm(this.win),
       wheelRpm: radSToRpm(this.ww),
-      outputRpm: radSToRpm(this.ww * (this.isEV ? 1 : finalDriveRatio(this.gb))),
+      outputRpm: radSToRpm(this.ww * (this.isEV ? 1 : this.isAuto ? this.auto.fd : finalDriveRatio(this.gb))),
       engineTorque: Te,
       enginePower: powerKw(Te, rpm),
       totalRatio: iTot,
@@ -423,6 +535,10 @@ export class Powertrain {
       pBattery: this.pBattery || 0,
       soc: this.soc,
       tcsActive: this.tcsActive,
+      turbineRpm: this.isAuto ? radSToRpm(this.wt) : 0,
+      conv: this.convState || null,
+      tccLocked: !!this.tccLocked,
+      tccCap: this.tccCap || 0,
     };
   }
 }

@@ -4,7 +4,7 @@
 //   τ_düşme   = 0,15 s (boşaltma valfi)
 // Atmosfer basıncına kadar olan kısım (kelebek) anında gelir; sadece 1 barın üstü gecikir.
 import { P_ATM, approach } from '../core/math.js';
-import { fastManifoldPressure, loadForManifoldPressure } from './torqueModel.js';
+import { fastManifoldPressure, loadForManifoldPressure, fullLoadTorque, minTorque, mepToTorque } from './torqueModel.js';
 
 export function turboTimeConstant(rpm) {
   return 0.15 + 1.2 * (1000 / Math.max(rpm, 600)) ** 1.5;
@@ -31,7 +31,12 @@ export class TurboState {
     this.boost = approach(this.boost, this.target, tau, dt);
     const mapActual = Math.min(mapTarget, P_ATM) + this.boost;
     let aMax = loadForManifoldPressure(e, rpm, Math.max(mapActual, Math.min(mapTarget, 0.98 * P_ATM)));
-    if (e.type === 'diesel') aMax = Math.max(aMax, 0.45); // turbo basıncı olmadan da dizel ~%45 tork verir
+    if (e.type === 'diesel') {
+      // Turbo basıncı olmadan da dizel, atmosferik dizel kadar (≈ 8 bar BMEP) tork verebilir
+      const tNA = Math.min(fullLoadTorque(e, rpm), mepToTorque(e, 8e5));
+      const tMin = minTorque(e, rpm);
+      aMax = Math.max(aMax, (tNA - tMin) / (fullLoadTorque(e, rpm) - tMin));
+    }
     return Math.max(aMax, 0);
   }
 

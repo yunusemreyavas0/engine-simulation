@@ -39,8 +39,10 @@ export const AUTO_4 = {
   forwardGears: [1, 2, 3, 4],
   finalDrive: { z1: 19, z2: 77 },
   converter: { stallRpm: 2300, stallTorqueRatio: 2.0, couplingSR: 0.86, lockupFromGear: 3, lockupMinKmh: 60 },
-  // Vites geçiş haritası: [gaz 0 iken km/h, gaz 1 iken km/h] (büyütme). Küçültme: büyütmenin %60'ı (histerezis)
-  upshift: { 1: [17, 55], 2: [32, 95], 3: [50, 145] },
+  // Vites geçiş haritası (motora göre ölçeklenir): büyütme türbin devri
+  //   n_büyüt = rölanti × 2,0  (gaz kapalı)  …  kırmızı çizgi × 0,92 (tam gaz)
+  // Küçültme: bir alt vitesteki devir n_büyüt × 0,72'nin altına düşerse (histerezis + gazla kickdown)
+  shiftMap: { lowIdleFactor: 2.0, highRedlineFraction: 0.92, downFraction: 0.72 },
   shiftTime: 0.45, // vites geçiş süresi [s]
   efficiency: 0.92,
 };
