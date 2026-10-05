@@ -8,16 +8,12 @@
 // Kullanım: node tools/bundle.mjs           (dosyayı yazar)
 //           node tools/bundle.mjs --check   (güncel değilse 1 ile çıkar)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, resolve, relative, posix } from 'node:path';
+import { dirname, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENTRY = 'src/main.js';
 const OUT = 'dist/app.bundle.js';
-
-function toId(absPath) {
-  return relative(ROOT, absPath).split('\\').join('/');
-}
 
 function transform(id, code) {
   const deps = [];

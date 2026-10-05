@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { AUTO_4 } from '../data/gearboxes.js';
 import { getEngine } from '../data/engines.js';
 import { getVehicle } from '../data/vehicles.js';
-import { simplePlanetRatio, ravigneauxRatio, solveRavigneaux, ravigneauxPlanetSpins } from '../src/gearbox/planetary.js';
+import { simplePlanetRatio, solveRavigneaux, ravigneauxPlanetSpins } from '../src/gearbox/planetary.js';
 import { makeConverter, converterTorques, torqueRatio } from '../src/gearbox/torqueConverter.js';
 import { autoGearRatios, upshiftRpm, downshiftRpmInLower, AutomaticController } from '../src/gearbox/automatic.js';
 import { fullLoadTorque } from '../src/engine/torqueModel.js';
