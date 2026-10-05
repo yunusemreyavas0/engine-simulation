@@ -204,3 +204,21 @@ test('eşdeğer kütle düşük viteste daha büyük', () => {
   assert.ok(m1 > m6 && m6 > veh.mass);
   assert.ok(m1 / veh.mass > 1.15 && m1 / veh.mass < 1.4, `oran ${m1 / veh.mass}`);
 });
+
+test('geri vites: manuel ve elektrikli araç geri gider; P konumu %15 eğimde kaydırmaz', () => {
+  const m = new Powertrain({ engine: getEngine('14tsi'), gearbox: MANUAL_6, vehicle: getVehicle('kompakt') });
+  drive(m, 0.3, p => { p.clutch = 1; });
+  m.requestGear('R');
+  drive(m, 0.3, p => { p.clutch = 1; });
+  drive(m, 3, (p, t) => { p.throttle = 0.3; p.clutch = Math.max(0, 1 - t * 0.6); });
+  assert.ok(m.v < -1 && m.running, `manuel geri ${m.v}`);
+  const ev = new Powertrain({ engine: getEngine('ev'), gearbox: EV_REDUCTION, vehicle: getVehicle('elektrikli') });
+  ev.requestEVSelector('R');
+  drive(ev, 2, p => { p.throttle = 0.3; });
+  assert.ok(ev.v < -1, `EV geri ${ev.v}`);
+  const pk = new Powertrain({ engine: getEngine('ev'), gearbox: EV_REDUCTION, vehicle: getVehicle('elektrikli') });
+  pk.requestEVSelector('P');
+  pk.grade = Math.atan(0.15);
+  drive(pk, 5);
+  assert.equal(pk.v, 0);
+});

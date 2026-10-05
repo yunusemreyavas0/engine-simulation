@@ -134,7 +134,7 @@ export class AutomaticController {
   // Etkin toplam oran (işaretli, son tahrik dahil). Geçişin atalet fazında eski → yeni oran.
   effectiveRatio() {
     if (this.selector === 'P' || this.selector === 'N') return 0;
-    if (this.selector === 'R') return -this.ratios.R * this.fd;
+    if (this.selector === 'R') return this.ratios.R * this.fd; // ratios.R zaten negatif (ters yön)
     if (!this.shift) return this.ratios[this.gear] * this.fd;
     const p = this.shiftPhase();
     const x = p.name === 'atalet' ? p.progress : p.name === 'bitti' ? 1 : 0;

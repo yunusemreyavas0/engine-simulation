@@ -5056,7 +5056,7 @@ class AutomaticController {
   // Etkin toplam oran (işaretli, son tahrik dahil). Geçişin atalet fazında eski → yeni oran.
   effectiveRatio() {
     if (this.selector === 'P' || this.selector === 'N') return 0;
-    if (this.selector === 'R') return -this.ratios.R * this.fd;
+    if (this.selector === 'R') return this.ratios.R * this.fd; // ratios.R zaten negatif (ters yön)
     if (!this.shift) return this.ratios[this.gear] * this.fd;
     const p = this.shiftPhase();
     const x = p.name === 'atalet' ? p.progress : p.name === 'bitti' ? 1 : 0;
@@ -5516,6 +5516,20 @@ class Powertrain {
 
     // Araç gövdesi
     const Fres = aeroDrag(veh, this.v) + rollingResistance(veh, this.v, this.grade) + gradeForce(veh, this.grade);
+    // Tekerlek tamamen durmuş ve araç neredeyse duruyorsa: lastik statik sürtünmeyle tutar (sünme olmaz)
+    if (this.ww === 0 && Math.abs(this.v) < 0.05) {
+      const need = Fres; // aracı yerinde tutmak için gereken kuvvet
+      if (Math.abs(need) <= mu * loads.drive + FbBody) {
+        this.accel = 0;
+        this.v = 0;
+        this.time += H;
+        this.lastFx = Math.max(-mu * loads.drive, Math.min(mu * loads.drive, need));
+        this.lastSlip = 0;
+        this.lastLoads = loads;
+        this.lastFres = Fres;
+        return;
+      }
+    }
     let vNew = this.v + (H * (Fx - Fres)) / m;
     const dvB = (H * FbBody) / m;
     if (Math.abs(vNew) <= dvB) vNew = 0;
@@ -5663,7 +5677,7 @@ class Powertrain {
     if (this.gear === 'P' || this.gear === 'N') {
       Tm = 0;
       if (this.gear === 'P') brakeLeft += 20000; // park kilidi
-    } else if (this.throttle > 0.001) Tm = dir * commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1));
+    } else if (this.throttle > 0.001) Tm = commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1)); // yön, i'nin işaretinde
     else {
       const regenLim = regenTorqueLimit(m, nMotor);
       let want = 0;

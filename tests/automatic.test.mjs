@@ -134,3 +134,12 @@ test('kilitleme kavraması 4. viteste sabit hızda devreye girer', () => {
   assert.ok(pt.tccLocked, 'TCC kilitli olmalı');
   near(pt.rpm, Math.abs(pt.wt) * 60 / (2 * Math.PI), 1, 'motor = türbin devri');
 });
+
+test('R konumunda araç geri gider', () => {
+  const pt = new Powertrain({ engine: getEngine('20tdi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  pt.brake = 1;
+  run(pt, 0.3);
+  assert.equal(pt.requestSelector('R').ok, true);
+  run(pt, 3, p => { p.brake = 0; p.throttle = 0.3; });
+  assert.ok(pt.v < -1, `geri hız ${pt.v}`);
+});

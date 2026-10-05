@@ -1,5 +1,17 @@
 # İlerleme
 
+## Özet (sabah okuması için)
+1. **7 aşamanın tamamı bitti.** Site `index.html`'e çift tıklayınca çalışıyor (hazır paket `dist/app.bundle.js`); GitHub Pages'te ES modülleriyle.
+2. **MOTOR:** 8 içten yanmalı motor (1.4/2.0 TSI, 1.6/2.0 TDI, V6 kompresörlü, V8 çift turbo, V12, W16 dört turbo) + PMSM elektrik motoru.
+3. Her motorda gerçek ölçülü kesit, 4 zaman adım adım/yavaş çekim, P-V, basınç–açı, tork/güç, anlık krank torku, ateşleme sırası, turbo.
+4. **Elektrik motoru:** dönen manyetik alan + fazör, 3 faz akım, sabit tork → sabit güç bölgeleri, rejeneratif fren, verim haritası.
+5. **Manuel şanzıman:** debriyaj kayması, senkromeç kesiti, H vites kolu, "kim kimi sürüyor" dişlileri, diferansiyel, hız–devir, oran tablosu.
+6. **Otomatik:** tork konvertörü, Ravigneaux 4 ileri (oranlar diş sayısından), kavrama/fren şeması + tablosu, hidrolik, geçiş evreleri, planet lab.
+7. **BİRLİKTE:** motor + şanzıman + araç ile sürüş; yol sahnesi ve kuvvet okları, canlı tork zinciri, çekiş kuvveti–hız diyagramı, 30 s geçmiş.
+8. **Doğrulama:** 55 birim testi (`node --test tests/*.test.mjs`) + Playwright e2e (http, file://, mobil 390 px): konsol hatası yok, yatay taşma yok.
+9. **Eksik/bilinen:** viraj dinamiği yok (diferansiyel yalnız kinematik), tek bölgeli yanma modeli, veriler temsili — ayrıntı aşağıda.
+10. **Başlangıç:** `README.md` (nasıl açılır, GitHub Pages), `docs/FORMULLER.md` (formüller), `docs/screenshots/` (ekran görüntüleri).
+
 ## Durum
 - [x] Aşama 1: İskelet + sol menü + boş sayfalar (menü, yönlendirici, sözlük, paketleyici, testler)
 - [x] Aşama 2: 1.4 TSI tam detay (kesit, 4 zaman, P-V, P-α, tork/güç, anlık tork, ateşleme sırası, turbo)
@@ -7,7 +19,16 @@
 - [x] Aşama 4: Manuel şanzıman (şema, dişli kavraması, senkromeç, H vites kolu, diferansiyel, hız-devir diyagramı, oran tablosu; gerçek zamanlı debriyaj/araç simülasyonu)
 - [x] Aşama 5: Otomatik şanzıman (tork konvertörü, Ravigneaux 4 ileri, kavrama/fren şeması, hidrolik, eleman tablosu, geçiş evreleri, vites haritası, planet laboratuvarı)
 - [x] Aşama 6: Birlikte modu (motor/şanzıman/araç/yüzey/eğim seçimi, gaz-fren-debriyaj-vites, yol sahnesi ve kuvvet okları, tork zinciri, çekiş kuvveti–hız diyagramı, tork eğrisi, 30 s geçmiş)
-- [ ] Aşama 7: Düzeltme, performans, yayın hazırlığı
+- [x] Aşama 7: Formüller sayfası, mobil düzen (geniş şemalar yatay kaydırılır), klavye iyileştirmeleri, etkileşimli e2e,
+  performans ölçümü (Chromium'da kare başına JS < 1,2 ms), kararlılık (rastgele sürüş) testi, README, ekran görüntüleri
+
+## Doğrulanan gerçekçi sonuçlar (testlerde)
+- 1.4 TSI kompakt araç, manuel: 0–100 ≈ 9 s, son hız ≈ 215 km/h; 6. viteste 100 km/h ≈ 2200 d/dk
+- 100 km/h'den fren mesafesi ≈ 35–50 m (kuru); buzda tam gazda patinaj, çekiş μ·N'yi aşmaz
+- 2.0 TDI otomatik: 1→2→3→4 sırayla, 0–100 ≈ 8,8 s; D'de sürünme, P %10 eğimde tutar; 4. viteste kilitleme kavraması
+- W16 + hiper otomobil (otomatik, dört çeker): 0–100 ≈ 3,4 s
+- Elektrikli: 0–100 ≈ 7,0 s, rejen bataryayı şarj eder; tüm şanzımanlarda geri vites araç geri gider
+- Çevrim: benzinli tam yükte tepe basınç ≈ 80–105 bar, dizelde ≈ 135–145 bar; indike verim ≈ %38–43; λ benzinli ≈ 1, dizel > 1,2
 
 ## Varsayımlar
 - Varsayım: "Çift tıklayınca çalışsın" + "ES modülleri" birlikte istendiği için kaynak kod ES modülü
@@ -47,8 +68,17 @@
   Elektrik motoru seçilince şanzıman otomatik olarak tek oranlı redüktör (11,5:1) olur.
 - Varsayım: Fren en çok 1,1 g; ön %65 / arka %35 dağılım; elektrikli araçta fren pedalı önce rejeneratif freni kullanır.
 
-## Bilinen sorunlar
-- (henüz yok)
+## Bilinen sorunlar / sınırlamalar
+- BİLİNEN SORUN: Viraj (yanal) dinamiği yok. Manuel sayfadaki "direksiyon" kaydırıcısı yalnızca diferansiyelin kinematiğini gösterir.
+- Tek bölgeli yanma modeli: gösterilen gaz sıcaklığı silindir ortalamasıdır; vuruntu, alev cephesi, artık gaz modellenmez.
+- Motor sayfasında ×1 (gerçek hız) yüksek devirde stroboskop etkisi yapar (ekran 60 Hz); bu yüzden varsayılan ×1/50.
+- Ravigneaux ve dişli çizimlerinde diş fazları yaklaşıktır; dişler yer yer görsel olarak üst üste binebilir (oranlar ve hızlar doğrudur).
+- Manuel şanzıman şemasında dişli yarıçapları miller arası mesafeye sığacak şekilde ölçeklenmiştir; geri vites ara dişlisi şematiktir.
+- El freni yok; yokuş kalkışında fren pedalı kullanılır. Otomatik M modunda motor freni amaçlı otomatik küçültme yoktur.
+- Kaynak değişince çift tıklama sürümü için `node tools/bundle.mjs` çalıştırılmalı (`tests/bundle.test.mjs` güncel değilse uyarır).
+- Bazı sistemlerde emoji simgeleri (⏸, 🔑) yazı tipine göre farklı görünebilir.
 
-## Sonraki adım
-- Aşama 7: Düzeltme, performans, formüller sayfası, README, GitHub Pages hazırlığı.
+## Sonraki adım önerileri
+- Viraj dinamiği (tek iz modeli) ve kilitli/kısıtlı kaymalı diferansiyel karşılaştırması
+- DSG (çift kavramalı) şanzıman ve CVT bölümleri
+- Motor sayfasında yakıt tüketimi haritası (BSFC) ve emisyon kavramları
