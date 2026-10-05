@@ -11,6 +11,7 @@ import { createEnginePage } from './ui/pages/enginePage.js';
 import { createElectricPage } from './ui/pages/electricPage.js';
 import { createManualPage } from './ui/pages/manualPage.js';
 import { createAutomaticPage } from './ui/pages/automaticPage.js';
+import { createCombinedPage } from './ui/pages/combinedPage.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -29,7 +30,7 @@ function pageFor(route) {
         ? createAutomaticPage()
         : createManualPage();
     case 'birlikte':
-      return createPlaceholderPage({ crumbs: 'Birlikte', title: 'Motor + şanzıman + araç', note: 'Aşama 6.' });
+      return createCombinedPage();
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':

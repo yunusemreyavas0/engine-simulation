@@ -6,7 +6,7 @@
 - [x] Aşama 3: Diğer motorlar (1.6/2.0 TDI, 2.0 TSI, V6 kompresörlü, V8, V12, W16) + elektrik motoru (PMSM)
 - [x] Aşama 4: Manuel şanzıman (şema, dişli kavraması, senkromeç, H vites kolu, diferansiyel, hız-devir diyagramı, oran tablosu; gerçek zamanlı debriyaj/araç simülasyonu)
 - [x] Aşama 5: Otomatik şanzıman (tork konvertörü, Ravigneaux 4 ileri, kavrama/fren şeması, hidrolik, eleman tablosu, geçiş evreleri, vites haritası, planet laboratuvarı)
-- [ ] Aşama 6: Birlikte modu
+- [x] Aşama 6: Birlikte modu (motor/şanzıman/araç/yüzey/eğim seçimi, gaz-fren-debriyaj-vites, yol sahnesi ve kuvvet okları, tork zinciri, çekiş kuvveti–hız diyagramı, tork eğrisi, 30 s geçmiş)
 - [ ] Aşama 7: Düzeltme, performans, yayın hazırlığı
 
 ## Varsayımlar
@@ -43,8 +43,12 @@
 - Varsayım: Hidrolik şema eğiticidir: solenoid tablosu ve hat basıncı (5–16 bar) temsilidir, gerçek valf gövdesi devresi değildir.
 - Varsayım: P konumundan çıkmak için frene basmak gerekir (vites kilidi); hareket halinde P/R'ye geçilmez.
 
+- Varsayım: BİRLİKTE modunda motor seçilince uygun araç önerilir (ör. W16 → hiper otomobil); kullanıcı değiştirebilir.
+  Elektrik motoru seçilince şanzıman otomatik olarak tek oranlı redüktör (11,5:1) olur.
+- Varsayım: Fren en çok 1,1 g; ön %65 / arka %35 dağılım; elektrikli araçta fren pedalı önce rejeneratif freni kullanır.
+
 ## Bilinen sorunlar
 - (henüz yok)
 
 ## Sonraki adım
-- Aşama 6: Birlikte modu.
+- Aşama 7: Düzeltme, performans, formüller sayfası, README, GitHub Pages hazırlığı.

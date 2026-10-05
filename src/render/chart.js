@@ -196,9 +196,10 @@ export class Chart {
       ctx.setLineDash([]);
       ctx.fillStyle = color;
       ctx.font = '11px system-ui, sans-serif';
-      ctx.textAlign = 'left';
+      const right = X + ctx.measureText(label).width + 6 > p.x + p.w;
+      ctx.textAlign = right ? 'right' : 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(label, X + 3, p.y + 2);
+      ctx.fillText(label, right ? X - 3 : X + 3, p.y + 2);
     }
     ctx.restore();
   }

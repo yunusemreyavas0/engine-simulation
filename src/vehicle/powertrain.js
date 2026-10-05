@@ -141,6 +141,16 @@ export class Powertrain {
     return r;
   }
 
+  // Elektrikli araç seçici kolu: P, R, N, D
+  requestEVSelector(pos) {
+    if (!this.isEV) return { ok: false };
+    if (pos === 'P' && Math.abs(this.v) > 1) { this.message('Araç hareket halindeyken P\'ye alınamaz.'); return { ok: false }; }
+    if (pos === 'R' && this.v > 1.5) { this.message('İleri giderken R\'ye alınamaz. Önce dur.'); return { ok: false }; }
+    if (pos === 'D' && this.v < -1.5) { this.message('Geri giderken D\'ye almak için önce dur.'); return { ok: false }; }
+    this.gear = pos;
+    return { ok: true };
+  }
+
   manualShift(dir) {
     if (!this.isAuto) return { ok: false };
     const r = this.auto.manualShift(dir, radSToRpm(Math.abs(this.wt || 0)), this.engine.redline);
@@ -379,8 +389,10 @@ export class Powertrain {
     // Pedal → motor torku. Fren pedalı önce rejeneratif freni kullanır, yetmeyen kısmı sürtünme freni karşılar.
     let Tm;
     let brakeLeft = Tbw;
-    if (this.gear === 'P' || this.gear === 'N') Tm = 0;
-    else if (this.throttle > 0.001) Tm = dir * commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1));
+    if (this.gear === 'P' || this.gear === 'N') {
+      Tm = 0;
+      if (this.gear === 'P') brakeLeft += 20000; // park kilidi
+    } else if (this.throttle > 0.001) Tm = dir * commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1));
     else {
       const regenLim = regenTorqueLimit(m, nMotor);
       let want = 0;

@@ -177,3 +177,30 @@ test('elektrikli araç: tam gazda 0–100 ≈ 6–9 s, rejen bataryayı şarj ed
   drive(pt, 3, p => { p.throttle = 0; p.brake = 0.3; });
   assert.ok(pt.energyWh < e0, 'rejen enerjiyi geri kazanmalı');
 });
+
+import { tractionCurves, estimatedTopSpeed, equivalentMass } from '../src/vehicle/traction.js';
+import { AUTO_4 } from '../data/gearboxes.js';
+
+test('çekiş diyagramı: düşük viteste kuvvet büyük; tahmini son hız simülasyonla uyumlu', () => {
+  const e = getEngine('14tsi');
+  const veh = getVehicle('kompakt');
+  const r = tireRadius(veh.tire);
+  const c = tractionCurves(e, MANUAL_6, veh, r);
+  assert.equal(c.length, 6);
+  const maxF = cc => Math.max(...cc.points.map(p => p[1]));
+  for (let k = 1; k < c.length; k++) assert.ok(maxF(c[k]) < maxF(c[k - 1]));
+  // 1. vites tepe kuvveti = 250·i·η/r
+  near(maxF(c[0]), (250 * (49 / 13) * (67 / 17) * 0.95) / r, 1);
+  const vTop = estimatedTopSpeed(c, veh);
+  assert.ok(vTop > 195 && vTop < 235, `tahmini son hız ${vTop}`);
+  assert.equal(tractionCurves(e, AUTO_4, veh, r).length, 4);
+});
+
+test('eşdeğer kütle düşük viteste daha büyük', () => {
+  const veh = getVehicle('kompakt');
+  const r = tireRadius(veh.tire);
+  const m1 = equivalentMass(veh, r, 0.13, 0.012, 14.86);
+  const m6 = equivalentMass(veh, r, 0.13, 0.012, 2.57);
+  assert.ok(m1 > m6 && m6 > veh.mass);
+  assert.ok(m1 / veh.mass > 1.15 && m1 / veh.mass < 1.4, `oran ${m1 / veh.mass}`);
+});
