@@ -7,6 +7,7 @@ import { initTooltips } from './ui/tooltip.js';
 import { createHomePage } from './ui/pages/home.js';
 import { createGlossaryPage } from './ui/pages/glossary.js';
 import { createPlaceholderPage } from './ui/pages/placeholder.js';
+import { createEnginePage } from './ui/pages/enginePage.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -17,7 +18,8 @@ function pageFor(route) {
   switch (route.section) {
     case 'motor': {
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
-      return createPlaceholderPage({ crumbs: 'Motor', title: engine.fullName, desc: engine.description, note: 'Motor simülasyonu (Aşama 2–3).' });
+      if (engine.type === 'electric') return createPlaceholderPage({ crumbs: 'Motor', title: engine.fullName, desc: engine.description, note: 'Elektrik motoru (Aşama 3).' });
+      return createEnginePage(engine);
     }
     case 'sanziman':
       return route.sub === 'otomatik'
@@ -43,6 +45,7 @@ function show(route) {
   highlightRoute(sidebar, route);
   window.scrollTo(0, 0);
   setActivePage(current);
+  window.__sim = { page: current }; // test ve hata ayıklama için
 }
 
 buildSidebar(sidebar);

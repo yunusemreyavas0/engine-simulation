@@ -3,8 +3,8 @@
 // Tork eğrisi: tam gazda (tam yük) motor milindeki tork; noktalar arası doğrusal ara değerleme yapılır.
 // Açılar "çevrim açısı" α cinsindendir: α=0 emme başı ÜÖN, 360 ateşleme ÜÖN'ü, 720 = çevrim sonu.
 
-const SI_COMBUSTION = { soc: -10, duration: 55, wiebeA: 5, wiebeM: 2, sparkAdvance: 18 };
-const DIESEL_COMBUSTION = { soc: -2, duration: 65, wiebeA: 5, wiebeM: 1.6, injectionAdvance: 6 };
+const SI_COMBUSTION = { soc: -15, duration: 50, wiebeA: 5, wiebeM: 2, sparkAdvance: 22 };
+const DIESEL_COMBUSTION = { soc: -6, duration: 50, wiebeA: 5, wiebeM: 1.2, injectionAdvance: 10 };
 const SI_VALVES = { ivo: -10, ivc: 230, evo: 500, evc: 730, intakeLift: 9.5, exhaustLift: 9.0 };
 const DIESEL_VALVES = { ivo: -6, ivc: 210, evo: 495, evc: 725, intakeLift: 8.5, exhaustLift: 8.5 };
 
