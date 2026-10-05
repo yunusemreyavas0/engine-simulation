@@ -176,6 +176,9 @@ kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom
   .grid-main { grid-template-columns: minmax(0, 1fr); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 1000px) {
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   #app { flex-direction: column; }
   #sidebar { position: relative; width: 100%; height: auto; flex-basis: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 8px 10px; }
@@ -216,7 +219,8 @@ table.gears tr.on td { background: rgba(255,209,102,0.12); color: #ffd166; }
 .hold-btn.on { background: #ffd166; color: #1b1300; }
 
 .hscroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
-.formula-list { display: grid; gap: 10px; }
+.formula-list { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.formula { min-width: 0; }
 .formula .f {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; color: #ffd166;
   background: var(--panel-2); border-radius: 6px; padding: 6px 10px; overflow-x: auto; white-space: nowrap;

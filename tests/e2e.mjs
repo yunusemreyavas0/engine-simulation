@@ -23,6 +23,7 @@ const ONLY = argVal('--only', '');
 const USE_FILE = args.includes('--file');
 const MOBILE = args.includes('--mobile');
 const PERF = args.includes('--perf');
+const WIDTH = Number(argVal('--width', 1440));
 
 const wait = 'await new Promise(r => setTimeout(r, 400));';
 // Etkileşim senaryoları (sayfa içinde çalışır)
@@ -80,7 +81,7 @@ async function run() {
   const browser = await playwright.chromium.launch();
   const ctx = await browser.newContext(MOBILE
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+    : { viewport: { width: WIDTH, height: 1000 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   let currentName = '';
