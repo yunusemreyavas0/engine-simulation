@@ -8,7 +8,7 @@ import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
 import { MANUAL_6 } from '../../../data/gearboxes.js';
 import { getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
 import { hShifter } from '../shifter.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
@@ -89,7 +89,7 @@ export function createManualPage() {
 
     // ---------- Şema + göstergeler ----------
     const schCard = card({ title: 'Şanzıman şeması (yandan kesit)', hint: 'Turuncu: güç akışı · sarı: kilitli dişli' });
-    const schView = createCanvas(schCard, { aspect: 1.75, minHeight: 330, maxHeight: 520 });
+    const schView = createCanvas(schCard, { aspect: 1.75, minHeight: 330, maxHeight: 520, minWidth: 700 });
     schCard.appendChild(legend([['#5aa9ff', 'Giriş mili ve sabit dişliler'], ['#6c7a8c', 'Boşta dönen dişliler'], ['#ffd166', 'Kilitli dişli / kovan'], ['#7ee0c3', 'Çıkış mili'], ['#e0a458', 'Diferansiyel']]));
     const gCard = card({ title: 'Göstergeler' });
     const gaugeView = createCanvas(gCard, { height: 180 });
@@ -110,9 +110,9 @@ export function createManualPage() {
 
     // ---------- Ayrıntılar ----------
     const meshCard = card({ title: 'Kim kimi sürüyor? (dişliler önden)', hint: '[[disliorani|Oran]] = sürülen / süren · dönüş görseli yavaşlatıldı' });
-    const meshView = createCanvas(meshCard, { aspect: 1.55, minHeight: 300, maxHeight: 460 });
+    const meshView = createCanvas(meshCard, { aspect: 1.55, minHeight: 300, maxHeight: 460, minWidth: 560 });
     const syncCard = card({ title: '[[senkromec|Senkromeç]] (kesit)', hint: 'Vites değiştirirken izle' });
-    const syncView = createCanvas(syncCard, { aspect: 1.55, minHeight: 300, maxHeight: 460 });
+    const syncView = createCanvas(syncCard, { aspect: 1.55, minHeight: 300, maxHeight: 460, minWidth: 480 });
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, meshCard, syncCard));
 
     const srCard = card({ title: 'Hız – devir diyagramı', hint: 'Her vites bir doğru: n = v · i_toplam / (2π·r) · 60' });
@@ -142,7 +142,7 @@ export function createManualPage() {
     Object.assign(ui, { schView, gaugeView, meshView, syncView, srView, difView });
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (['1', '2', '3', '4', '5', '6'].includes(k)) selectGear(k);
       else if (k === 'r') selectGear('R');
@@ -311,7 +311,7 @@ export function createManualPage() {
       h('tr', null, ...['Vites', 'Dişler', 'Oran', 'Toplam', 'km/h @1000', `km/h @${fmt(eng.redline, 0)}`, 'Tekerlek torku* [Nm]', 'Çekiş* [kN]'].map(x => h('th', null, x))),
       ...rows);
     ui.table.innerHTML = '';
-    ui.table.appendChild(t);
+    ui.table.appendChild(h('div', { class: 'hscroll' }, t));
     ui.table.appendChild(h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
       `Son tahrik: ${gb.finalDrive.z2}/${gb.finalDrive.z1} = ${fmt(fd, 3)}. *Motorun en yüksek torkunda (${fmt(tPk, 0)} Nm), ` +
       `%${fmt(gb.efficiency * 100, 0)} verimle. Çekiş = tekerlek torku / lastik yarıçapı (${fmt(r * 1000, 0)} mm). ` +

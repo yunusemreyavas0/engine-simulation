@@ -6,7 +6,7 @@ import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
 import { degToRad, wrap, rpmToRadS, P_ATM, clamp } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
-import { pageHeader, card, slider, segmented, statRow, timeControls, infoBox, legend } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, timeControls, infoBox, legend, shouldIgnoreKey } from '../components.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawEngineSection } from '../../render/engineSection.js';
@@ -164,7 +164,7 @@ export function createEnginePage(engine) {
     ui.fireText = h('p', { style: { margin: '6px 0 0', fontSize: '13px' } });
     fireCard.appendChild(ui.chips);
     fireCard.appendChild(ui.fireText);
-    const layoutView = createCanvas(fireCard, { height: Math.min(330, 70 + engine.rows.length * 85) });
+    const layoutView = createCanvas(fireCard, { height: Math.min(330, 70 + engine.rows.length * 85), minWidth: 340 });
     layoutView.canvas.style.cursor = 'pointer';
     layoutView.canvas.title = 'Kesitte göstermek için bir silindire tıkla';
     layoutView.canvas.addEventListener('click', e => {
@@ -225,7 +225,7 @@ export function createEnginePage(engine) {
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
     keyHandler = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); S.paused = !S.paused; ui.time.setPaused(S.paused); }
       if (e.code === 'ArrowRight') { e.preventDefault(); stepTo(5); }
       if (e.code === 'ArrowLeft') { e.preventDefault(); stepTo(-5); }

@@ -8,7 +8,7 @@ import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
 import { MANUAL_6, AUTO_4, EV_REDUCTION } from '../../../data/gearboxes.js';
 import { VEHICLES, SURFACES, getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
 import { hShifter } from '../shifter.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
@@ -179,7 +179,7 @@ export function createCombinedPage() {
     rebuild();
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }

@@ -585,6 +585,7 @@ Object.defineProperty(__exports, "button", { enumerable: true, get: () => button
 Object.defineProperty(__exports, "statRow", { enumerable: true, get: () => statRow });
 Object.defineProperty(__exports, "timeControls", { enumerable: true, get: () => timeControls });
 Object.defineProperty(__exports, "legend", { enumerable: true, get: () => legend });
+Object.defineProperty(__exports, "shouldIgnoreKey", { enumerable: true, get: () => shouldIgnoreKey });
 // Tekrar kullanılan arayüz bileşenleri (kaydırıcı, düğme grubu, kart, istatistik satırı...).
 const { h, setText } = __require("src/core/dom.js");
 const { rich } = __require("data/glossary.js");
@@ -704,6 +705,19 @@ function legend(items) {
   return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), t)));
 }
 
+// Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)
+function shouldIgnoreKey(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return false;
+  if (t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return true;
+  if (t.tagName === 'INPUT') {
+    if (t.type === 'range' || t.type === 'checkbox') return e.key.startsWith('Arrow') || e.code === 'Space';
+    return true;
+  }
+  if (t.tagName === 'BUTTON' && (e.code === 'Space' || e.key === 'Enter')) return true;
+  return false;
+}
+
 };
 __defs["src/ui/pages/home.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createHomePage", { enumerable: true, get: () => createHomePage });
@@ -776,23 +790,6 @@ function createGlossaryPage() {
 }
 
 };
-__defs["src/ui/pages/placeholder.js"] = function (__exports, __require) {
-Object.defineProperty(__exports, "createPlaceholderPage", { enumerable: true, get: () => createPlaceholderPage });
-// Henüz hazırlanmamış sayfalar için yer tutucu.
-const { h } = __require("src/core/dom.js");
-const { pageHeader } = __require("src/ui/components.js");
-
-function createPlaceholderPage({ crumbs, title, desc, note }) {
-  return {
-    title,
-    mount(root) {
-      root.appendChild(pageHeader({ crumbs, title, desc }));
-      root.appendChild(h('div', { class: 'placeholder' }, note || 'Bu bölüm hazırlanıyor.'));
-    },
-  };
-}
-
-};
 __defs["src/core/canvas.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createCanvas", { enumerable: true, get: () => createCanvas });
 // Canvas yardımcısı: yüksek çözünürlüklü ekranlar (devicePixelRatio) ve boyut değişimi.
@@ -800,11 +797,17 @@ const { h } = __require("src/core/dom.js");
 
 // Bir kapsayıcı içinde canvas oluşturur. aspect: genişlik/yükseklik oranı (ör. 16/9)
 // veya { height: px } sabit yükseklik. Dönen nesnenin width/height değerleri CSS pikselidir.
-function createCanvas(parent, { aspect = 16 / 9, height = null, minHeight = 160, maxHeight = 2000 } = {}) {
+// minWidth: dar ekranlarda canvas bu genişliğin altına inmez, yatay kaydırılır.
+function createCanvas(parent, { aspect = 16 / 9, height = null, minHeight = 160, maxHeight = 2000, minWidth = 0 } = {}) {
   const wrap = h('div', { class: 'canvas-wrap' });
   const canvas = h('canvas');
   wrap.appendChild(canvas);
-  parent.appendChild(wrap);
+  if (minWidth) {
+    wrap.style.minWidth = `${minWidth}px`;
+    parent.appendChild(h('div', { class: 'hscroll' }, wrap));
+  } else {
+    parent.appendChild(wrap);
+  }
   const ctx = canvas.getContext('2d');
   const view = { canvas, ctx, wrap, width: 300, height: 150, dpr: 1, version: 0 };
 
@@ -2296,7 +2299,7 @@ function drawEngineSection(view, engine, geo, state) {
     ];
     const leftX = 8;
     const rightX = W - 8;
-    ctx.font = '12px system-ui, sans-serif';
+    ctx.font = `${W < 520 ? 10 : 12}px system-ui, sans-serif`;
     ctx.lineWidth = 1;
     const placed = { L: [], R: [] };
     const sorted = items.filter(it => anchors[it[0]]).sort((a, b) => anchors[a[0]][1] - anchors[b[0]][1]);
@@ -2325,17 +2328,19 @@ function drawEngineSection(view, engine, geo, state) {
   ctx.fillRect(0, 0, W, 38);
   ctx.fillStyle = st.color;
   ctx.fillRect(0, 36, W, 2);
-  ctx.font = '700 15px system-ui, sans-serif';
+  const narrow = W < 560;
+  ctx.font = `700 ${narrow ? 13 : 15}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = C.text;
-  ctx.fillText(`Silindir ${cylNo}`, 10, 19);
+  const head = `Silindir ${cylNo}`;
+  ctx.fillText(head, 10, 19);
   ctx.fillStyle = st.color;
-  ctx.fillText(st.name.toLocaleUpperCase('tr'), 100, 19);
-  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText(st.name.toLocaleUpperCase('tr'), 18 + ctx.measureText(head).width, 19);
+  ctx.font = `${narrow ? 11 : 12}px system-ui, sans-serif`;
   ctx.fillStyle = C.muted;
   ctx.textAlign = 'right';
-  ctx.fillText(`Çevrim açısı ${fmt(alpha, 0)}° · Krank ${fmt(alpha % 360, 0)}° · P = ${fmt(P / 1e5, 1)} bar`, W - 10, 19);
+  ctx.fillText(narrow ? `α ${fmt(alpha, 0)}° · ${fmt(P / 1e5, 1)} bar` : `Çevrim açısı ${fmt(alpha, 0)}° · Krank ${fmt(alpha % 360, 0)}° · P = ${fmt(P / 1e5, 1)} bar`, W - 10, 19);
 
   // Çevrim saati (720° → tek tur)
   drawCycleDial(ctx, W - 50, H - 50, 38, alpha);
@@ -2833,7 +2838,7 @@ const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
 const { degToRad, wrap, rpmToRadS, P_ATM, clamp } = __require("src/core/math.js");
 const { rich } = __require("data/glossary.js");
-const { pageHeader, card, slider, segmented, statRow, timeControls, infoBox, legend } = __require("src/ui/components.js");
+const { pageHeader, card, slider, segmented, statRow, timeControls, infoBox, legend, shouldIgnoreKey } = __require("src/ui/components.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
 const { drawEngineSection } = __require("src/render/engineSection.js");
@@ -2991,7 +2996,7 @@ function createEnginePage(engine) {
     ui.fireText = h('p', { style: { margin: '6px 0 0', fontSize: '13px' } });
     fireCard.appendChild(ui.chips);
     fireCard.appendChild(ui.fireText);
-    const layoutView = createCanvas(fireCard, { height: Math.min(330, 70 + engine.rows.length * 85) });
+    const layoutView = createCanvas(fireCard, { height: Math.min(330, 70 + engine.rows.length * 85), minWidth: 340 });
     layoutView.canvas.style.cursor = 'pointer';
     layoutView.canvas.title = 'Kesitte göstermek için bir silindire tıkla';
     layoutView.canvas.addEventListener('click', e => {
@@ -3052,7 +3057,7 @@ function createEnginePage(engine) {
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
     keyHandler = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); S.paused = !S.paused; ui.time.setPaused(S.paused); }
       if (e.code === 'ArrowRight') { e.preventDefault(); stepTo(5); }
       if (e.code === 'ArrowLeft') { e.preventDefault(); stepTo(-5); }
@@ -5853,7 +5858,7 @@ const { rich } = __require("data/glossary.js");
 const { ENGINES, getEngine } = __require("data/engines.js");
 const { MANUAL_6 } = __require("data/gearboxes.js");
 const { getVehicle } = __require("data/vehicles.js");
-const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } = __require("src/ui/components.js");
+const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } = __require("src/ui/components.js");
 const { hShifter } = __require("src/ui/shifter.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
@@ -5934,7 +5939,7 @@ function createManualPage() {
 
     // ---------- Şema + göstergeler ----------
     const schCard = card({ title: 'Şanzıman şeması (yandan kesit)', hint: 'Turuncu: güç akışı · sarı: kilitli dişli' });
-    const schView = createCanvas(schCard, { aspect: 1.75, minHeight: 330, maxHeight: 520 });
+    const schView = createCanvas(schCard, { aspect: 1.75, minHeight: 330, maxHeight: 520, minWidth: 700 });
     schCard.appendChild(legend([['#5aa9ff', 'Giriş mili ve sabit dişliler'], ['#6c7a8c', 'Boşta dönen dişliler'], ['#ffd166', 'Kilitli dişli / kovan'], ['#7ee0c3', 'Çıkış mili'], ['#e0a458', 'Diferansiyel']]));
     const gCard = card({ title: 'Göstergeler' });
     const gaugeView = createCanvas(gCard, { height: 180 });
@@ -5955,9 +5960,9 @@ function createManualPage() {
 
     // ---------- Ayrıntılar ----------
     const meshCard = card({ title: 'Kim kimi sürüyor? (dişliler önden)', hint: '[[disliorani|Oran]] = sürülen / süren · dönüş görseli yavaşlatıldı' });
-    const meshView = createCanvas(meshCard, { aspect: 1.55, minHeight: 300, maxHeight: 460 });
+    const meshView = createCanvas(meshCard, { aspect: 1.55, minHeight: 300, maxHeight: 460, minWidth: 560 });
     const syncCard = card({ title: '[[senkromec|Senkromeç]] (kesit)', hint: 'Vites değiştirirken izle' });
-    const syncView = createCanvas(syncCard, { aspect: 1.55, minHeight: 300, maxHeight: 460 });
+    const syncView = createCanvas(syncCard, { aspect: 1.55, minHeight: 300, maxHeight: 460, minWidth: 480 });
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, meshCard, syncCard));
 
     const srCard = card({ title: 'Hız – devir diyagramı', hint: 'Her vites bir doğru: n = v · i_toplam / (2π·r) · 60' });
@@ -5987,7 +5992,7 @@ function createManualPage() {
     Object.assign(ui, { schView, gaugeView, meshView, syncView, srView, difView });
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (['1', '2', '3', '4', '5', '6'].includes(k)) selectGear(k);
       else if (k === 'r') selectGear('R');
@@ -6156,7 +6161,7 @@ function createManualPage() {
       h('tr', null, ...['Vites', 'Dişler', 'Oran', 'Toplam', 'km/h @1000', `km/h @${fmt(eng.redline, 0)}`, 'Tekerlek torku* [Nm]', 'Çekiş* [kN]'].map(x => h('th', null, x))),
       ...rows);
     ui.table.innerHTML = '';
-    ui.table.appendChild(t);
+    ui.table.appendChild(h('div', { class: 'hscroll' }, t));
     ui.table.appendChild(h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
       `Son tahrik: ${gb.finalDrive.z2}/${gb.finalDrive.z1} = ${fmt(fd, 3)}. *Motorun en yüksek torkunda (${fmt(tPk, 0)} Nm), ` +
       `%${fmt(gb.efficiency * 100, 0)} verimle. Çekiş = tekerlek torku / lastik yarıçapı (${fmt(r * 1000, 0)} mm). ` +
@@ -6735,7 +6740,7 @@ const { rich } = __require("data/glossary.js");
 const { ENGINES, getEngine } = __require("data/engines.js");
 const { AUTO_4 } = __require("data/gearboxes.js");
 const { getVehicle } = __require("data/vehicles.js");
-const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } = __require("src/ui/components.js");
+const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } = __require("src/ui/components.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
 const { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, MEMBER_COLORS } = __require("src/render/autoDetails.js");
@@ -6805,7 +6810,7 @@ function createAutomaticPage() {
 
     // Tork konvertörü + göstergeler
     const tcCard = card({ title: '[[torkkonvertoru|Tork konvertörü]] (yarım kesit)', hint: '[[pompa|pompa]] · [[turbin|türbin]] · [[statortk|stator]]' });
-    const tcView = createCanvas(tcCard, { aspect: 1.7, minHeight: 300, maxHeight: 460 });
+    const tcView = createCanvas(tcCard, { aspect: 1.7, minHeight: 300, maxHeight: 460, minWidth: 460 });
     tcCard.appendChild(legend([['#ff9f43', 'Pompa (motora bağlı)'], ['#5aa9ff', 'Türbin (şanzımana)'], ['#7ee0c3', 'Stator'], ['#ffd166', 'Yağ akışı / kilitleme']]));
     const gCard = card({ title: 'Göstergeler' });
     const gaugeView = createCanvas(gCard, { height: 180 });
@@ -6826,15 +6831,15 @@ function createAutomaticPage() {
 
     // Elemanlar + planet seti
     const elCard = card({ title: 'Kavramalar ve frenler', hint: 'Hangi eleman neyi bağlıyor/tutuyor?' });
-    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440 });
+    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440, minWidth: 480 });
     const rvCard = card({ title: '[[ravigneaux|Ravigneaux planet seti]] (önden)', hint: 'Dönüş görseli yavaşlatıldı' });
-    const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400 });
+    const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400, minWidth: 460 });
     rvCard.appendChild(legend([[MEMBER_COLORS.S1, 'Büyük güneş S1'], [MEMBER_COLORS.S2, 'Küçük güneş S2'], [MEMBER_COLORS.C, 'Taşıyıcı C'], [MEMBER_COLORS.R, 'Çember R (çıkış)'], ['#5aa9ff', 'GİRİŞ'], ['#ff6b6b', 'SABİT']]));
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, elCard, rvCard));
 
     // Hidrolik + tablo
     const hyCard = card({ title: 'Sadeleştirilmiş hidrolik', hint: '[[solenoid|Solenoidler]] · [[valfgovdesi|valf gövdesi]]' });
-    const hyView = createCanvas(hyCard, { aspect: 1.8, minHeight: 260, maxHeight: 380 });
+    const hyView = createCanvas(hyCard, { aspect: 1.8, minHeight: 260, maxHeight: 380, minWidth: 560 });
     ui.table = h('div');
     ui.phase = h('div', { class: 'info', style: { marginTop: '10px' } });
     const tbCard = card({ title: 'Eleman tablosu (hangi viteste ne devrede?)', hint: '● devrede' }, ui.table, ui.phase);
@@ -6873,7 +6878,7 @@ function createAutomaticPage() {
     Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView });
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (['p', 'r', 'n', 'd', 'm'].includes(k)) selector(k.toUpperCase());
       else if (e.key === '+' || k === 'e') pt.manualShift(1);
@@ -7006,7 +7011,7 @@ function createAutomaticPage() {
           h('td', null, ratio ? fmt(Math.abs(ratio), 3) + (ratio < 0 ? ' (ters)' : '') : '—'));
       }));
     ui.table.innerHTML = '';
-    ui.table.appendChild(t);
+    ui.table.appendChild(h('div', { class: 'hscroll' }, t));
     let html;
     if (a.shift) {
       const ph = a.shiftPhase().name;
@@ -7366,7 +7371,7 @@ const { rich } = __require("data/glossary.js");
 const { ENGINES, getEngine } = __require("data/engines.js");
 const { MANUAL_6, AUTO_4, EV_REDUCTION } = __require("data/gearboxes.js");
 const { VEHICLES, SURFACES, getVehicle } = __require("data/vehicles.js");
-const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } = __require("src/ui/components.js");
+const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } = __require("src/ui/components.js");
 const { hShifter } = __require("src/ui/shifter.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
@@ -7537,7 +7542,7 @@ function createCombinedPage() {
     rebuild();
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }
@@ -7815,6 +7820,105 @@ function checkboxEl(label, value, onChange) {
 }
 
 };
+__defs["src/ui/pages/formulas.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "createFormulasPage", { enumerable: true, get: () => createFormulasPage });
+// Formüller ve varsayımlar sayfası: simülasyonda kullanılan temel denklemler, kısa açıklamalarıyla.
+// Ayrıntılı sürüm: docs/FORMULLER.md
+const { h } = __require("src/core/dom.js");
+const { pageHeader, card } = __require("src/ui/components.js");
+const { rich } = __require("data/glossary.js");
+
+const SECTIONS = [
+  {
+    title: '1. Krank-biyel mekanizması',
+    items: [
+      ['x(θ) = r(1 − cos θ) + l − √(l² − r²·sin²θ)', 'Pistonun ÜÖN\'den uzaklığı. r = strok/2 (krank yarıçapı), l = [[biyel]] boyu, θ = [[krankacisi|krank açısı]].'],
+      ['V(θ) = V_c + A·x(θ),  V_c = V_d / (ε − 1)', 'Silindir hacmi. A = piston alanı, V_d = süpürme hacmi, ε = [[sikistirma|sıkıştırma oranı]].'],
+      ['T = (P − P_karter)·A·dx/dθ', 'Gaz basıncının krank milinde oluşturduğu [[anliktork|anlık tork]] (sanal iş ilkesi).'],
+    ],
+  },
+  {
+    title: '2. Termodinamik çevrim',
+    items: [
+      ['P·Vⁿ = sabit  (n ≈ 1,33)', '[[politropik|Politropik]] sıkıştırma ve genleşme: hacim küçülünce basınç üstel olarak artar.'],
+      ['dP/dα = −n·(P/V)·dV/dα + (n − 1)/V·dQ/dα', 'Birinci yasa: basınç hem hacim değişimiyle hem de yanmanın açığa çıkardığı ısıyla (Q) değişir.'],
+      ['x_b = 1 − exp(−5·((α − α₀)/Δα)^(m+1))', '[[wiebe|Wiebe]] yanma eğrisi: yakıtın ne kadarının yandığını açıya göre verir.'],
+      ['W = ∮P·dV,  IMEP = W / V_d', '[[pv|P-V diyagramının]] alanı çevrim işidir; süpürme hacmine bölünce [[imep|IMEP]] bulunur.'],
+    ],
+  },
+  {
+    title: '3. Tork ve güç',
+    items: [
+      ['P = T·ω = T·2πn/60  →  P[kW] = T[Nm]·n[d/dk] / 9549', '[[guc|Güç]], [[tork]] ile dönme hızının çarpımıdır.'],
+      ['BMEP = 4π·T / V_d  (4 zamanlı)', 'Torku motor hacminden bağımsız karşılaştırmak için ortalama efektif basınç.'],
+      ['T(n, a) = a·T_tam(n) + (1 − a)·T_min(n)', 'Gaz pedalı (a) tork isteğidir. Gaz kapalıyken T_min negatiftir: [[surtunme]] + [[pompalama]] → motor freni.'],
+      ['FMEP = 0,55 + 0,045·S_p + 0,0035·S_p² [bar]', 'Sürtünme kaybı ortalama piston hızıyla (S_p = 2·strok·n/60) artar.'],
+    ],
+  },
+  {
+    title: '4. Elektrik motoru',
+    items: [
+      ['T = T_maks  (n ≤ n_b),   T = P_maks / ω  (n > n_b)', '[[sabittork|Sabit tork]] sonra [[sabitguc|sabit güç]] bölgesi. n_b = [[temeldevir|temel devir]].'],
+      ['f = p·n / 60', 'Elektriksel frekans = kutup çifti sayısı × devir.'],
+      ['B = i_a + i_b·e^{j120°} + i_c·e^{j240°} = 1,5·I·e^{jθ}', 'Üç fazın alanları toplanınca sabit büyüklükte [[donenalan|dönen bir alan]] oluşur.'],
+    ],
+  },
+  {
+    title: '5. Dişliler ve şanzıman',
+    items: [
+      ['i = z_sürülen / z_süren', '[[disliorani|Dişli oranı]]. Devir bu oranda azalır, tork bu oranda artar.'],
+      ['v = (n_motor / (i_vites·i_son))·2π·r / 60', 'Motor devrinden araç hızı. r = lastik yarıçapı, i_son = [[sontahrik|son tahrik]] oranı.'],
+      ['T_tekerlek = T_motor·i_vites·i_son·η', 'Tekerlek torku; η = aktarma verimi.'],
+      ['Zs·ωs + Zr·ωr = (Zs + Zr)·ωc', '[[planet|Planet dişli]] seti (Willis denklemi). Bir eleman tutulunca diğer ikisi arasındaki oran bulunur.'],
+      ['T_pompa = C(SR)·n², T_türbin = TR·T_pompa', '[[torkkonvertoru|Tork konvertörü]]; SR = n_türbin/n_pompa, kalkışta TR ≈ 2.'],
+      ['n_sol + n_sağ = 2·n_çember', '[[diferansiyel|Diferansiyel]]: virajda tekerlekler farklı hızda dönebilir.'],
+    ],
+  },
+  {
+    title: '6. Araç dinamiği',
+    items: [
+      ['F_x = μ·N·sin(1,5·atan(12·s))', 'Lastik [[cekis|çekiş kuvveti]]; s = [[patinaj|kayma oranı]]. En fazla μ·N kadar kuvvet taşınabilir.'],
+      ['F_d = ½·ρ·Cd·A·v² + Crr·m·g·cos θ + m·g·sin θ', 'Sürüş direnci: [[aero|hava]] + [[yuvarlanma]] + eğim.'],
+      ['a = (F_x − F_d) / m', '[[ivme|İvme]]. Dönen parçalar nedeniyle düşük viteste [[esdegerkutle|eşdeğer kütle]] daha büyüktür.'],
+      ['ΔN = m·a·h / L', '[[agirliktransferi|Ağırlık transferi]]: hızlanırken yük arka aksa kayar.'],
+    ],
+  },
+];
+
+const ASSUMPTIONS = [
+  'Motor, araç ve şanzıman verileri gerçeğe yakın <b>temsili</b> değerlerdir; belirli bir modelin resmi verisi değildir.',
+  'Tork eğrileri temsili üretici verisidir; termodinamik çevrim bu torku verecek şekilde ayarlanır (kalibrasyon).',
+  'Çevrim tek bölgelidir: alev cephesi, vuruntu, artık gaz ve supap bindirmesi akışı ayrıntılı modellenmez.',
+  'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
+  'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
+  'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
+  'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',
+];
+
+function createFormulasPage() {
+  return {
+    title: 'Formüller ve varsayımlar',
+    mount(root) {
+      root.appendChild(pageHeader({
+        crumbs: 'Yardım', title: 'Formüller ve varsayımlar',
+        desc: 'Simülasyonun arkasındaki temel denklemler. Ayrıntılı liste ve tüm katsayılar: <code>docs/FORMULLER.md</code>.',
+      }));
+      const grid = h('div', { class: 'grid grid-2' });
+      for (const sec of SECTIONS) {
+        const list = h('div', { class: 'formula-list' });
+        for (const [f, d] of sec.items) {
+          list.appendChild(h('div', { class: 'formula' }, h('div', { class: 'f' }, f), h('div', { class: 'd', html: rich(d) })));
+        }
+        grid.appendChild(card({ title: sec.title }, list));
+      }
+      root.appendChild(grid);
+      root.appendChild(h('div', { style: { marginTop: '14px' } }, card({ title: 'Basitleştirici varsayımlar' },
+        h('ul', { class: 'assume' }, ASSUMPTIONS.map(a => h('li', { html: rich(a) }))))));
+    },
+  };
+}
+
+};
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
@@ -7825,12 +7929,12 @@ const { buildSidebar, highlightRoute } = __require("src/ui/sidebar.js");
 const { initTooltips } = __require("src/ui/tooltip.js");
 const { createHomePage } = __require("src/ui/pages/home.js");
 const { createGlossaryPage } = __require("src/ui/pages/glossary.js");
-const { createPlaceholderPage } = __require("src/ui/pages/placeholder.js");
 const { createEnginePage } = __require("src/ui/pages/enginePage.js");
 const { createElectricPage } = __require("src/ui/pages/electricPage.js");
 const { createManualPage } = __require("src/ui/pages/manualPage.js");
 const { createAutomaticPage } = __require("src/ui/pages/automaticPage.js");
 const { createCombinedPage } = __require("src/ui/pages/combinedPage.js");
+const { createFormulasPage } = __require("src/ui/pages/formulas.js");
 const { getEngine } = __require("data/engines.js");
 
 const sidebar = document.getElementById('sidebar');
@@ -7853,7 +7957,7 @@ function pageFor(route) {
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':
-      return createPlaceholderPage({ crumbs: 'Yardım', title: 'Formüller ve varsayımlar', note: 'Aşama 7.' });
+      return createFormulasPage();
     default:
       return createHomePage();
   }

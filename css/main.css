@@ -214,3 +214,14 @@ table.gears td:first-child, table.gears th:first-child { text-align: center; }
 table.gears tr.on td { background: rgba(255,209,102,0.12); color: #ffd166; }
 .hold-btn { user-select: none; touch-action: none; }
 .hold-btn.on { background: #ffd166; color: #1b1300; }
+
+.hscroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.formula-list { display: grid; gap: 10px; }
+.formula .f {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; color: #ffd166;
+  background: var(--panel-2); border-radius: 6px; padding: 6px 10px; overflow-x: auto; white-space: nowrap;
+}
+.formula .d { font-size: 13px; color: var(--text); padding: 4px 2px 0; }
+ul.assume { margin: 0; padding-left: 20px; }
+ul.assume li { margin: 4px 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel-3); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }

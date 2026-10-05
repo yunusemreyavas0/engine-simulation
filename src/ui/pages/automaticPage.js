@@ -8,7 +8,7 @@ import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
 import { AUTO_4 } from '../../../data/gearboxes.js';
 import { getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, MEMBER_COLORS } from '../../render/autoDetails.js';
@@ -78,7 +78,7 @@ export function createAutomaticPage() {
 
     // Tork konvertörü + göstergeler
     const tcCard = card({ title: '[[torkkonvertoru|Tork konvertörü]] (yarım kesit)', hint: '[[pompa|pompa]] · [[turbin|türbin]] · [[statortk|stator]]' });
-    const tcView = createCanvas(tcCard, { aspect: 1.7, minHeight: 300, maxHeight: 460 });
+    const tcView = createCanvas(tcCard, { aspect: 1.7, minHeight: 300, maxHeight: 460, minWidth: 460 });
     tcCard.appendChild(legend([['#ff9f43', 'Pompa (motora bağlı)'], ['#5aa9ff', 'Türbin (şanzımana)'], ['#7ee0c3', 'Stator'], ['#ffd166', 'Yağ akışı / kilitleme']]));
     const gCard = card({ title: 'Göstergeler' });
     const gaugeView = createCanvas(gCard, { height: 180 });
@@ -99,15 +99,15 @@ export function createAutomaticPage() {
 
     // Elemanlar + planet seti
     const elCard = card({ title: 'Kavramalar ve frenler', hint: 'Hangi eleman neyi bağlıyor/tutuyor?' });
-    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440 });
+    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440, minWidth: 480 });
     const rvCard = card({ title: '[[ravigneaux|Ravigneaux planet seti]] (önden)', hint: 'Dönüş görseli yavaşlatıldı' });
-    const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400 });
+    const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400, minWidth: 460 });
     rvCard.appendChild(legend([[MEMBER_COLORS.S1, 'Büyük güneş S1'], [MEMBER_COLORS.S2, 'Küçük güneş S2'], [MEMBER_COLORS.C, 'Taşıyıcı C'], [MEMBER_COLORS.R, 'Çember R (çıkış)'], ['#5aa9ff', 'GİRİŞ'], ['#ff6b6b', 'SABİT']]));
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, elCard, rvCard));
 
     // Hidrolik + tablo
     const hyCard = card({ title: 'Sadeleştirilmiş hidrolik', hint: '[[solenoid|Solenoidler]] · [[valfgovdesi|valf gövdesi]]' });
-    const hyView = createCanvas(hyCard, { aspect: 1.8, minHeight: 260, maxHeight: 380 });
+    const hyView = createCanvas(hyCard, { aspect: 1.8, minHeight: 260, maxHeight: 380, minWidth: 560 });
     ui.table = h('div');
     ui.phase = h('div', { class: 'info', style: { marginTop: '10px' } });
     const tbCard = card({ title: 'Eleman tablosu (hangi viteste ne devrede?)', hint: '● devrede' }, ui.table, ui.phase);
@@ -146,7 +146,7 @@ export function createAutomaticPage() {
     Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView });
 
     keyDown = e => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (['p', 'r', 'n', 'd', 'm'].includes(k)) selector(k.toUpperCase());
       else if (e.key === '+' || k === 'e') pt.manualShift(1);
@@ -279,7 +279,7 @@ export function createAutomaticPage() {
           h('td', null, ratio ? fmt(Math.abs(ratio), 3) + (ratio < 0 ? ' (ters)' : '') : '—'));
       }));
     ui.table.innerHTML = '';
-    ui.table.appendChild(t);
+    ui.table.appendChild(h('div', { class: 'hscroll' }, t));
     let html;
     if (a.shift) {
       const ph = a.shiftPhase().name;

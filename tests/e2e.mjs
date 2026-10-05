@@ -21,22 +21,34 @@ const argVal = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1
 const OUT = resolve(ROOT, argVal('--out', 'tests/output'));
 const ONLY = argVal('--only', '');
 const USE_FILE = args.includes('--file');
+const MOBILE = args.includes('--mobile');
+const PERF = args.includes('--perf');
+
+const wait = 'await new Promise(r => setTimeout(r, 400));';
+// Etkileşim senaryoları (sayfa içinde çalışır)
+const ACT = {
+  engine: `const p = window.__sim.page; p.state.speed = 0.1; ${wait} p.state.paused = true; p.state.deg = 375; ${wait}`,
+  manual: `const p = window.__sim.page; p.state.clutchHold = true; ${wait} p.pt.requestGear('1'); ${wait} p.state.throttle = 0.5; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 2500));`,
+  auto: `const p = window.__sim.page; p.state.brake = 1; ${wait} p.pt.requestSelector('D'); p.state.brake = 0; p.state.throttle = 0.8; await new Promise(r => setTimeout(r, 3000));`,
+  combined: `const p = window.__sim.page; p.state.clutchHold = true; ${wait} p.pt.requestGear('1'); ${wait} p.state.throttle = 0.7; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 3000));`,
+  ev: `const p = window.__sim.page; p.state.pedal = -0.5; ${wait}`,
+};
 
 // Her sayfa: [ad, karma, isteğe bağlı eylem]
 export const ROUTES = [
   ['home', '#/'],
-  ['motor-14tsi', '#/motor/14tsi'],
+  ['motor-14tsi', '#/motor/14tsi', ACT.engine],
   ['motor-16tdi', '#/motor/16tdi'],
   ['motor-20tdi', '#/motor/20tdi'],
   ['motor-20tsi', '#/motor/20tsi'],
   ['motor-v6', '#/motor/v6'],
   ['motor-v8', '#/motor/v8'],
   ['motor-v12', '#/motor/v12'],
-  ['motor-w16', '#/motor/w16'],
-  ['motor-ev', '#/motor/ev'],
-  ['sanziman-manuel', '#/sanziman/manuel'],
-  ['sanziman-otomatik', '#/sanziman/otomatik'],
-  ['birlikte', '#/birlikte'],
+  ['motor-w16', '#/motor/w16', ACT.engine],
+  ['motor-ev', '#/motor/ev', ACT.ev],
+  ['sanziman-manuel', '#/sanziman/manuel', ACT.manual],
+  ['sanziman-otomatik', '#/sanziman/otomatik', ACT.auto],
+  ['birlikte', '#/birlikte', ACT.combined],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],
 ];
@@ -66,7 +78,9 @@ async function run() {
   const base = `http://127.0.0.1:${srv.address().port}/index.html`;
   const fileBase = pathToFileURL(join(ROOT, 'index.html')).href;
   const browser = await playwright.chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext(MOBILE
+    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   let currentName = '';
@@ -74,22 +88,41 @@ async function run() {
   page.on('pageerror', e => errors.push(`[${currentName}] pageerror: ${e.message}`));
 
   const routes = ROUTES.filter(([n]) => !ONLY || n.includes(ONLY));
+  const perf = [];
   const modes = USE_FILE ? [['http', base], ['file', fileBase]] : [['http', base]];
   for (const [mode, url] of modes) {
     await page.goto(url);
-    for (const [name, hash] of routes) {
+    for (const [name, hash, action] of routes) {
       currentName = `${mode}:${name}`;
       await page.evaluate(h => { location.hash = h; }, hash);
-      await page.waitForTimeout(1200);
-      const shot = join(OUT, `${mode === 'http' ? '' : 'file-'}${name}.png`);
+      await page.waitForTimeout(1000);
+      if (action) await page.evaluate(`(async () => { ${action} })()`);
+      if (PERF) {
+        // Bir karenin (update + draw) ortalama süresi
+        const ms = await page.evaluate(() => {
+          const p = window.__sim.page;
+          const t0 = performance.now();
+          for (let k = 0; k < 60; k++) { if (p.update) p.update(1 / 60); if (p.draw) p.draw(); }
+          return (performance.now() - t0) / 60;
+        });
+        perf.push([name, ms]);
+      }
+      await page.waitForTimeout(200);
+      const shot = join(OUT, `${MOBILE ? 'mobile-' : ''}${mode === 'http' ? '' : 'file-'}${name}.png`);
       await page.screenshot({ path: shot, fullPage: true });
       const bodyLen = await page.evaluate(() => document.getElementById('page').innerText.length);
       if (bodyLen < 20) errors.push(`[${currentName}] sayfa boş görünüyor`);
+      const overflow = await page.evaluate(m => document.documentElement.scrollWidth - (m ? 390 : window.innerWidth), MOBILE);
+      if (overflow > 2) errors.push(`[${currentName}] yatay taşma: ${overflow}px`);
       console.log(`✓ ${currentName} → ${shot}`);
     }
   }
   await browser.close();
   srv.close();
+  if (PERF) {
+    console.log('\nKare süresi (update + draw, ortalama):');
+    perf.forEach(([n, ms]) => console.log(`  ${n.padEnd(20)} ${ms.toFixed(2)} ms`));
+  }
   if (errors.length) {
     console.error('\nHATALAR:\n' + errors.join('\n'));
     process.exit(1);

@@ -6,12 +6,12 @@ import { buildSidebar, highlightRoute } from './ui/sidebar.js';
 import { initTooltips } from './ui/tooltip.js';
 import { createHomePage } from './ui/pages/home.js';
 import { createGlossaryPage } from './ui/pages/glossary.js';
-import { createPlaceholderPage } from './ui/pages/placeholder.js';
 import { createEnginePage } from './ui/pages/enginePage.js';
 import { createElectricPage } from './ui/pages/electricPage.js';
 import { createManualPage } from './ui/pages/manualPage.js';
 import { createAutomaticPage } from './ui/pages/automaticPage.js';
 import { createCombinedPage } from './ui/pages/combinedPage.js';
+import { createFormulasPage } from './ui/pages/formulas.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -34,7 +34,7 @@ function pageFor(route) {
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':
-      return createPlaceholderPage({ crumbs: 'Yardım', title: 'Formüller ve varsayımlar', note: 'Aşama 7.' });
+      return createFormulasPage();
     default:
       return createHomePage();
   }

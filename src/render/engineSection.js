@@ -591,7 +591,7 @@ export function drawEngineSection(view, engine, geo, state) {
     ];
     const leftX = 8;
     const rightX = W - 8;
-    ctx.font = '12px system-ui, sans-serif';
+    ctx.font = `${W < 520 ? 10 : 12}px system-ui, sans-serif`;
     ctx.lineWidth = 1;
     const placed = { L: [], R: [] };
     const sorted = items.filter(it => anchors[it[0]]).sort((a, b) => anchors[a[0]][1] - anchors[b[0]][1]);
@@ -620,17 +620,19 @@ export function drawEngineSection(view, engine, geo, state) {
   ctx.fillRect(0, 0, W, 38);
   ctx.fillStyle = st.color;
   ctx.fillRect(0, 36, W, 2);
-  ctx.font = '700 15px system-ui, sans-serif';
+  const narrow = W < 560;
+  ctx.font = `700 ${narrow ? 13 : 15}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = C.text;
-  ctx.fillText(`Silindir ${cylNo}`, 10, 19);
+  const head = `Silindir ${cylNo}`;
+  ctx.fillText(head, 10, 19);
   ctx.fillStyle = st.color;
-  ctx.fillText(st.name.toLocaleUpperCase('tr'), 100, 19);
-  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText(st.name.toLocaleUpperCase('tr'), 18 + ctx.measureText(head).width, 19);
+  ctx.font = `${narrow ? 11 : 12}px system-ui, sans-serif`;
   ctx.fillStyle = C.muted;
   ctx.textAlign = 'right';
-  ctx.fillText(`Çevrim açısı ${fmt(alpha, 0)}° · Krank ${fmt(alpha % 360, 0)}° · P = ${fmt(P / 1e5, 1)} bar`, W - 10, 19);
+  ctx.fillText(narrow ? `α ${fmt(alpha, 0)}° · ${fmt(P / 1e5, 1)} bar` : `Çevrim açısı ${fmt(alpha, 0)}° · Krank ${fmt(alpha % 360, 0)}° · P = ${fmt(P / 1e5, 1)} bar`, W - 10, 19);
 
   // Çevrim saati (720° → tek tur)
   drawCycleDial(ctx, W - 50, H - 50, 38, alpha);
