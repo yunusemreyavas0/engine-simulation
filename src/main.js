@@ -10,6 +10,7 @@ import { createPlaceholderPage } from './ui/pages/placeholder.js';
 import { createEnginePage } from './ui/pages/enginePage.js';
 import { createElectricPage } from './ui/pages/electricPage.js';
 import { createManualPage } from './ui/pages/manualPage.js';
+import { createAutomaticPage } from './ui/pages/automaticPage.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -25,7 +26,7 @@ function pageFor(route) {
     }
     case 'sanziman':
       return route.sub === 'otomatik'
-        ? createPlaceholderPage({ crumbs: 'Şanzıman', title: 'Otomatik şanzıman', note: 'Aşama 5.' })
+        ? createAutomaticPage()
         : createManualPage();
     case 'birlikte':
       return createPlaceholderPage({ crumbs: 'Birlikte', title: 'Motor + şanzıman + araç', note: 'Aşama 6.' });

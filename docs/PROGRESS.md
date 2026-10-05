@@ -5,7 +5,7 @@
 - [x] Aşama 2: 1.4 TSI tam detay (kesit, 4 zaman, P-V, P-α, tork/güç, anlık tork, ateşleme sırası, turbo)
 - [x] Aşama 3: Diğer motorlar (1.6/2.0 TDI, 2.0 TSI, V6 kompresörlü, V8, V12, W16) + elektrik motoru (PMSM)
 - [x] Aşama 4: Manuel şanzıman (şema, dişli kavraması, senkromeç, H vites kolu, diferansiyel, hız-devir diyagramı, oran tablosu; gerçek zamanlı debriyaj/araç simülasyonu)
-- [ ] Aşama 5: Otomatik şanzıman
+- [x] Aşama 5: Otomatik şanzıman (tork konvertörü, Ravigneaux 4 ileri, kavrama/fren şeması, hidrolik, eleman tablosu, geçiş evreleri, vites haritası, planet laboratuvarı)
 - [ ] Aşama 6: Birlikte modu
 - [ ] Aşama 7: Düzeltme, performans, yayın hazırlığı
 
@@ -35,8 +35,16 @@
 - Varsayım: Çekiş kontrolü (ASR) varsayılan açık; %12 üstü patinajda tork isteğini kısar. Basit ABS: tekerlek kilitlenmek üzereyken fren torku azaltılır.
 - Varsayım: Lastik modeli sadeleştirilmiş Pacejka (B=12, C=1,5); tahriksiz aks kaymasız kabul edilir.
 
+- Varsayım: Otomatik şanzıman VW 01M benzeri Ravigneaux 4 ileri (diş: küçük güneş 28, büyük güneş 36, çember 76) — oranlar
+  2,714 / 1,551 / 1,000 / 0,679 / R 2,111 diş sayılarından Willis denklemleriyle hesaplanır. Son tahrik 77/19.
+- Varsayım: Tork konvertörü durma devri 2300 d/dk (her motora göre C0 ayarlanır), durma tork oranı 2,0, kavrama noktası SR=0,86.
+- Varsayım: Vites geçiş haritası motorun rölanti/kırmızı çizgi devrine göre ölçeklenir; geçiş süresi 0,45 s
+  (doldurma %30, tork fazı %20, atalet fazı %50); atalet fazında motor torku %55'e düşürülür.
+- Varsayım: Hidrolik şema eğiticidir: solenoid tablosu ve hat basıncı (5–16 bar) temsilidir, gerçek valf gövdesi devresi değildir.
+- Varsayım: P konumundan çıkmak için frene basmak gerekir (vites kilidi); hareket halinde P/R'ye geçilmez.
+
 ## Bilinen sorunlar
 - (henüz yok)
 
 ## Sonraki adım
-- Aşama 5: Otomatik şanzıman.
+- Aşama 6: Birlikte modu.
