@@ -1,0 +1,52 @@
+// Sol menü: MOTOR (motor listesi), ŞANZIMAN (Manuel/Otomatik), BİRLİKTE.
+import { h, clear } from '../core/dom.js';
+import { ENGINES } from '../../data/engines.js';
+
+
+export function buildSidebar(root) {
+  clear(root);
+  const logo = h('span', {
+    class: 'brand-logo',
+    html: '<svg viewBox="0 0 64 64" width="34" height="34"><circle cx="32" cy="32" r="25" fill="none" stroke="#4fb3ff" stroke-width="7" stroke-dasharray="9 5.4"/><circle cx="32" cy="32" r="9" fill="#4fb3ff"/></svg>',
+  });
+  const toggle = h('button', { class: 'btn menu-toggle', 'aria-label': 'Menüyü aç/kapat' }, '☰ Menü');
+  toggle.addEventListener('click', () => root.classList.toggle('open'));
+
+  const engineLinks = ENGINES.map(e =>
+    h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
+      h('span', null, e.name), h('span', { class: 'tag' }, e.type === 'electric' ? 'EV' : e.layout === 'inline' ? `${e.cylinders} sıra` : `${e.layout}${e.cylinders}`))));
+
+  const body = h('div', { class: 'nav-body' },
+    h('nav', { class: 'nav-section' },
+      h('a', { class: 'nav-head', href: '#/motor/14tsi', 'data-section': 'motor' }, h('span', { class: 'num' }, '1'), 'MOTOR'),
+      h('ul', { class: 'nav-list' }, engineLinks)),
+    h('nav', { class: 'nav-section' },
+      h('a', { class: 'nav-head', href: '#/sanziman/manuel', 'data-section': 'sanziman' }, h('span', { class: 'num' }, '2'), 'ŞANZIMAN'),
+      h('ul', { class: 'nav-list' },
+        h('li', null, h('a', { href: '#/sanziman/manuel', 'data-route': 'sanziman/manuel' }, h('span', null, 'Manuel'), h('span', { class: 'tag' }, '6 ileri'))),
+        h('li', null, h('a', { href: '#/sanziman/otomatik', 'data-route': 'sanziman/otomatik' }, h('span', null, 'Otomatik'), h('span', { class: 'tag' }, '4 ileri'))))),
+    h('nav', { class: 'nav-section' },
+      h('a', { class: 'nav-head', href: '#/birlikte', 'data-section': 'birlikte' }, h('span', { class: 'num' }, '3'), 'BİRLİKTE'),
+      h('ul', { class: 'nav-list' },
+        h('li', null, h('a', { href: '#/birlikte', 'data-route': 'birlikte' }, h('span', null, 'Motor + şanzıman + araç'))))),
+    h('div', { class: 'nav-foot' },
+      h('a', { href: '#/sozluk', 'data-route': 'sozluk' }, '📖 Sözlük (terimler)'),
+      h('a', { href: '#/formuller', 'data-route': 'formuller' }, '∑ Formüller ve varsayımlar'),
+      h('a', { href: '#/', 'data-route': '' }, '⌂ Başlangıç'),
+      h('p', { style: { marginTop: '8px' } }, 'Tüm motor ve araç verileri gerçeğe yakın, temsili (yaklaşık) değerlerdir.')));
+
+  root.appendChild(h('div', { style: { display: 'flex', alignItems: 'center' } },
+    h('a', { class: 'brand', href: '#/' }, logo,
+      h('span', null, h('div', { class: 'brand-title' }, 'Motor & Şanzıman'), h('div', { class: 'brand-sub' }, 'Eğitici fizik simülatörü'))),
+    toggle));
+  root.appendChild(body);
+}
+
+export function highlightRoute(root, route) {
+  const key = [route.section, route.sub].filter(Boolean).join('/');
+  root.querySelectorAll('[data-route]').forEach(a => {
+    a.classList.toggle('active', a.dataset.route === key || (route.section === 'motor' && !route.sub && a.dataset.route === 'motor/14tsi'));
+  });
+  root.querySelectorAll('[data-section]').forEach(a => a.classList.toggle('active', a.dataset.section === route.section));
+  root.classList.remove('open');
+}
