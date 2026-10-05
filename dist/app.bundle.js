@@ -2649,6 +2649,8 @@ Object.defineProperty(__exports, "exhaustPressure", { enumerable: true, get: () 
 Object.defineProperty(__exports, "minTorque", { enumerable: true, get: () => minTorque });
 Object.defineProperty(__exports, "brakeTorque", { enumerable: true, get: () => brakeTorque });
 Object.defineProperty(__exports, "engineOperatingPoint", { enumerable: true, get: () => engineOperatingPoint });
+Object.defineProperty(__exports, "fastManifoldPressure", { enumerable: true, get: () => fastManifoldPressure });
+Object.defineProperty(__exports, "loadForManifoldPressure", { enumerable: true, get: () => loadForManifoldPressure });
 Object.defineProperty(__exports, "MAP_CLOSED_THROTTLE", { enumerable: true, get: () => MAP_CLOSED_THROTTLE });
 // Motor tork / güç modeli (DOM'suz).
 //  - Tam yük torku: veri noktalarından ara değerleme (temsili üretici eğrisi).
@@ -2776,6 +2778,47 @@ function engineOperatingPoint(engine, rpm, load) {
     boostBar: (map - P_ATM) / 1e5,
     frictionTorque: frictionTorque(engine, rpm),
   };
+}
+
+// Hızlı arama için (devir × yük) emme basıncı tablosu (motor başına bir kez hesaplanır).
+const mapCache = new WeakMap();
+function mapGrid(engine) {
+  let t = mapCache.get(engine);
+  if (!t) {
+    const rpms = [];
+    for (let n = 400; n <= engine.maxRpm + 500; n += 200) rpms.push(n);
+    const loads = Array.from({ length: 21 }, (_, i) => i / 20);
+    const grid = rpms.map(n => loads.map(a => manifoldPressure(engine, n, a)));
+    t = { rpms, loads, grid };
+    mapCache.set(engine, t);
+  }
+  return t;
+}
+
+function mapRow(engine, rpm) {
+  const t = mapGrid(engine);
+  const x = clamp((rpm - t.rpms[0]) / 200, 0, t.rpms.length - 1.0001);
+  const i = Math.floor(x);
+  const f = x - i;
+  return t.grid[i].map((v, k) => v * (1 - f) + t.grid[i + 1][k] * f);
+}
+
+function fastManifoldPressure(engine, rpm, load) {
+  const row = mapRow(engine, rpm);
+  const x = clamp(load, 0, 1) * 20;
+  const k = Math.min(19, Math.floor(x));
+  return row[k] + (row[k + 1] - row[k]) * (x - k);
+}
+
+// Verilen emme basıncında ulaşılabilecek en yüksek yük (ters arama).
+function loadForManifoldPressure(engine, rpm, map) {
+  const row = mapRow(engine, rpm);
+  if (map >= row[20]) return 1;
+  if (map <= row[0]) return 0;
+  for (let k = 0; k < 20; k++) {
+    if (map <= row[k + 1]) return (k + (map - row[k]) / Math.max(1e-9, row[k + 1] - row[k])) / 20;
+  }
+  return 1;
 }
 
 };

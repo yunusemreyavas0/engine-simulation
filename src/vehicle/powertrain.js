@@ -1,0 +1,428 @@
+// Güç aktarma organları + araç boyuna dinamiği simülasyonu (DOM'suz).
+// Manuel (debriyajlı), otomatik (tork konvertörlü) ve elektrikli (tek oranlı) aktarma desteklenir.
+// Sayısal yöntem: 1 ms alt adımlı açık Euler; sert lastik kuvveti için tekerlek hızı yarı-örtük
+// (doğrusallaştırılmış) çözülür; frenler ve kavramalar Coulomb sürtünmesi (yapışma/kayma) ile modellenir.
+//
+// Temel denklemler:
+//  Motor:      J_m · dω_m/dt = T_motor − T_debriyaj
+//  Tekerlek:   J_t · dω_t/dt = T_debriyaj · i · η − r · F_x − T_fren
+//  Debriyaj kilitliyken ω_m = i · ω_t ve iki denklem tek eşdeğer ataletle birleşir:
+//              (J_t + J_m · i²) · dω_t/dt = T_motor · i · η − r · F_x − T_fren
+//  Araç:       m · dv/dt = F_x − F_aero − F_yuvarlanma − F_eğim − F_fren(tahriksiz aks)
+//  Lastik:     F_x = μ · N · sin(C · atan(B · s)),  s = (ω_t·r − v) / max(|v|, |ω_t·r|, 1 m/s)
+import { G, clamp, rpmToRadS, radSToRpm, approach } from '../core/math.js';
+import { brakeTorque, minTorque, peakTorque, powerKw } from '../engine/torqueModel.js';
+import { TurboState } from '../engine/turbo.js';
+import { commandedTorque, regenTorqueLimit, motorLosses } from '../engine/electric.js';
+import { selectedRatio, finalDriveRatio } from '../gearbox/manual.js';
+import {
+  aeroDrag, rollingResistance, gradeForce, tireForceFactor, tireForceSlope, slipRatio, axleLoads,
+  wheelRadiusOf, driveWheelInertia, brakeShareDrive,
+} from './vehicle.js';
+
+const H = 0.001; // alt adım [s]
+const STALL_RPM = 380;
+const BRAKE_MAX_G = 1.1;
+
+export function clutchEngagement(pedal) {
+  // Pedal %0–30: tam bağlı, %30–80: kavrama bölgesi, %80+: tamamen ayrık
+  return clamp((0.8 - pedal) / 0.5, 0, 1);
+}
+
+export class Powertrain {
+  constructor({ engine, gearbox, vehicle, mu = 1 }) {
+    this.engine = engine;
+    this.gb = gearbox;
+    this.veh = vehicle;
+    this.mu = mu;
+    this.rw = wheelRadiusOf(vehicle);
+    this.Jw = driveWheelInertia(vehicle);
+    this.isEV = engine.type === 'electric';
+    this.turbo = this.isEV ? null : new TurboState(engine);
+    this.clutchCap = this.isEV ? 0 : (gearbox.clutchCapacityFactor || 1.5) * peakTorque(engine);
+    // Girdiler
+    this.throttle = 0;
+    this.brake = 0;
+    this.clutch = 0; // pedal (1 = tam basılı)
+    this.grade = 0; // [rad]
+    this.onePedal = true; // EV: gaz bırakılınca hafif rejen
+    this.tcs = true; // çekiş kontrolü (ASR): patinajda motor torkunu kısar
+    this.reset();
+  }
+
+  reset() {
+    const e = this.engine;
+    this.time = 0;
+    this.v = 0;
+    this.ww = 0;
+    this.we = this.isEV ? 0 : rpmToRadS(e.idleRpm);
+    this.win = this.we;
+    this.running = !this.isEV;
+    this.gear = this.isEV ? 'D' : 'N';
+    this.locked = false;
+    this.shift = null;
+    this.idleI = 0.1;
+    this.cut = false;
+    this.aFilt = 0;
+    this.accel = 0;
+    this.distance = 0;
+    this.messages = [];
+    this.timer = { state: 'idle', t0: 0, result: null };
+    this.out = {};
+    this.energyWh = 0;
+    this.soc = 0.8;
+    this.overRev = false;
+    this.tcsFactor = 1;
+    this.tcsActive = false;
+    if (this.onReset) this.onReset();
+  }
+
+  message(text, level = 'warn') {
+    this.messages.push({ text, level, t: this.time });
+    if (this.messages.length > 6) this.messages.shift();
+  }
+
+  get rpm() {
+    return radSToRpm(Math.abs(this.we));
+  }
+
+  // Manuel vites isteği. Dönen: { ok, message }
+  requestGear(target) {
+    target = String(target);
+    if (this.isEV) return { ok: false };
+    if (target === this.gear && !this.shift) return { ok: true };
+    const e = clutchEngagement(this.clutch);
+    if (e > 0.1) {
+      const msg = 'Vites değiştirmek için önce debriyaja tam bas!';
+      this.message(msg);
+      return { ok: false, message: msg };
+    }
+    if (target === 'R' && this.v > 1.0) {
+      const msg = 'Araç ileri giderken geri vites takılamaz (geri viteste senkromeç yok, dişliler çatırdar).';
+      this.message(msg);
+      return { ok: false, message: msg };
+    }
+    if (target !== 'R' && target !== 'N' && this.v < -1.0) {
+      const msg = 'Araç geri giderken ileri vites takmak için önce dur.';
+      this.message(msg);
+      return { ok: false, message: msg };
+    }
+    // Kovan boşa alınır; hedef vites için senkromeç eşitlemesi başlar
+    this.gear = 'N';
+    this.locked = false;
+    if (target === 'N') { this.shift = null; return { ok: true }; }
+    this.shift = { target, start: this.time, dw0: null, progress: 0 };
+    return { ok: true };
+  }
+
+  startEngine() {
+    if (this.isEV || this.running) return;
+    const e = clutchEngagement(this.clutch);
+    if (this.gear !== 'N' && e > 0.1) {
+      this.message('Marş için debriyaja bas veya boşa al.');
+      return;
+    }
+    this.running = true;
+    this.we = Math.max(this.we, rpmToRadS(this.engine.idleRpm));
+    this.idleI = 0.1;
+    this.message('Motor çalıştı.', 'ok');
+  }
+
+  // İçten yanmalı motor torku (yük komutu, rölanti ve devir sınırlayıcı dahil)
+  engineTorque(we, aMax) {
+    const e = this.engine;
+    const n = radSToRpm(we);
+    if (!this.running) {
+      if (Math.abs(we) < 1) return 0;
+      return Math.sign(we) * -Math.abs(minTorque(e, Math.max(100, Math.abs(n))));
+    }
+    if (n > e.redline) this.cut = true;
+    else if (n < e.redline - 150) this.cut = false;
+    const err = e.idleRpm - n;
+    const aIdleP = clamp(err / 300, -0.3, 0.6);
+    let aIdle = clamp(aIdleP + this.idleI, 0, 0.6);
+    const thr = Math.min(this.throttle, aMax);
+    if (thr < aIdle) this.idleI = clamp(this.idleI + (err / 600) * H, 0, 0.4);
+    else aIdle = 0;
+    const a = this.cut ? 0 : Math.max(thr, aIdle);
+    this.loadCmd = a;
+    return brakeTorque(e, Math.max(n, 300), a);
+  }
+
+  step(dt) {
+    // Çekiş kontrolü: tahrik tekerleği %12'den fazla patinaj yaparsa tork isteği kısılır
+    const slip = this.lastSlip || 0;
+    if (this.tcs && slip > 0.12 && this.throttle > 0.05) this.tcsFactor = Math.max(0.05, this.tcsFactor - dt * 4 * (slip - 0.08) * 5);
+    else this.tcsFactor = Math.min(1, this.tcsFactor + dt * 1.5);
+    this.tcsActive = this.tcsFactor < 0.98;
+    const aMax0 = this.turbo ? this.turbo.update(Math.max(this.rpm, 500), this.throttle, dt) : 1;
+    const aMax = Math.min(aMax0, this.tcs ? this.tcsFactor : 1);
+    const nSub = Math.max(1, Math.round(dt / H));
+    for (let k = 0; k < nSub; k++) this.substep(aMax);
+    this.postStep(dt);
+  }
+
+  substep(aMax) {
+    const veh = this.veh;
+    const r = this.rw;
+    const mu = this.mu;
+    const m = veh.mass;
+    const loads = axleLoads(veh, this.aFilt, this.grade);
+    // Lastik
+    const s = slipRatio(this.ww * r, this.v);
+    const Fx = mu * loads.drive * tireForceFactor(s);
+    const den = Math.max(Math.abs(this.v), Math.abs(this.ww * r), 1.0);
+    const dFdw = (mu * loads.drive * Math.max(0, tireForceSlope(s)) * r) / den;
+    // Fren
+    const Fb = this.brake * BRAKE_MAX_G * m * G;
+    const share = brakeShareDrive(veh);
+    let Tbw = Fb * share * r;
+    if (s < -0.12) Tbw *= 0.3; // basit ABS: tekerlek kilitlenmek üzereyse basıncı düşür
+    let FbBody = Math.min(Fb * (1 - share), mu * loads.other);
+
+    let res;
+    if (this.isEV) res = this.substepEV(Fx, dFdw, Tbw, aMax);
+    else if (this.gb.type === 'automatic') res = this.substepAuto(Fx, dFdw, Tbw, aMax);
+    else res = this.substepManual(Fx, dFdw, Tbw, aMax);
+    if (res && res.extraBodyBrake) FbBody += res.extraBodyBrake;
+
+    // Araç gövdesi
+    const Fres = aeroDrag(veh, this.v) + rollingResistance(veh, this.v, this.grade) + gradeForce(veh, this.grade);
+    let vNew = this.v + (H * (Fx - Fres)) / m;
+    const dvB = (H * FbBody) / m;
+    if (Math.abs(vNew) <= dvB) vNew = 0;
+    else vNew -= Math.sign(vNew) * dvB;
+    this.accel = (vNew - this.v) / H;
+    this.v = vNew;
+    this.distance += this.v * H;
+    this.time += H;
+    this.lastFx = Fx;
+    this.lastSlip = s;
+    this.lastLoads = loads;
+    this.lastFres = Fres;
+  }
+
+  // Tekerleğe fren torku uygula (Coulomb: hız sıfırı geçmez, durunca tutar)
+  applyWheelBrake(wwNew, Tb, J) {
+    const d = (H * Tb) / J;
+    if (Math.abs(wwNew) <= d) return 0;
+    return wwNew - Math.sign(wwNew) * d;
+  }
+
+  substepManual(Fx, dFdw, Tbw, aMax) {
+    const gb = this.gb;
+    const r = this.rw;
+    const Je = this.engine.inertia;
+    const Jin = gb.inputInertia;
+    const eClutch = clutchEngagement(this.clutch);
+    const Tcap = this.clutchCap * eClutch ** 1.5;
+    const Te = this.engineTorque(this.we, aMax);
+    this.Te = Te;
+    const inGear = this.gear !== 'N' && !this.shift;
+    let Tcl = 0;
+    if (inGear) {
+      const i = selectedRatio(gb, this.gear) * finalDriveRatio(gb);
+      const eta = gb.efficiency;
+      if (this.locked) {
+        const Jeq = this.Jw + (Je + Jin) * i * i;
+        const Tw = Te * i * (Te * i * this.ww >= 0 ? eta : 1 / eta);
+        let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jeq + H * r * dFdw);
+        wwNew = this.applyWheelBrake(wwNew, Tbw, Jeq);
+        const dww = (wwNew - this.ww) / H;
+        Tcl = Te - Je * i * dww;
+        this.ww = wwNew;
+        this.we = wwNew * i;
+        this.win = this.we;
+        if (Math.abs(Tcl) > Tcap * 1.0001) this.locked = false;
+      } else {
+        const win = this.ww * i;
+        const dw = this.we - win;
+        Tcl = Tcap * Math.sign(dw);
+        const weNew = this.we + (H * (Te - Tcl)) / Je;
+        const Jside = this.Jw + Jin * i * i;
+        const Tw = Tcl * i * (Tcl * i * this.ww >= 0 ? eta : 1 / eta);
+        let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jside + H * r * dFdw);
+        wwNew = this.applyWheelBrake(wwNew, Tbw, Jside);
+        const dwNew = weNew - wwNew * i;
+        if (Tcap > 0 && (Math.sign(dwNew) !== Math.sign(dw) || Math.abs(dwNew) < 0.5)) {
+          // Hızlar eşitlendi → kilitlen (açısal momentum korunarak)
+          const Jref = Jside / (i * i);
+          const wm = (Je * weNew + Jref * wwNew * i) / (Je + Jref);
+          this.we = wm;
+          this.ww = wm / i;
+          this.locked = true;
+        } else {
+          this.we = weNew;
+          this.ww = wwNew;
+        }
+        this.win = this.ww * i;
+      }
+    } else {
+      // Boşta veya senkromeç eşitlemesi sırasında: tekerlek şanzımandan ayrık
+      let wwNew = this.ww + (H * (-r * Fx)) / (this.Jw + H * r * dFdw);
+      this.ww = this.applyWheelBrake(wwNew, Tbw, this.Jw);
+      if (Tcap > 0.5) {
+        const dw = this.we - this.win;
+        if (Math.abs(dw) < 3) {
+          this.we += (H * Te) / (Je + Jin);
+          this.win = this.we;
+          Tcl = 0;
+        } else {
+          Tcl = Tcap * Math.sign(dw);
+          this.we += (H * (Te - Tcl)) / Je;
+          this.win += (H * Tcl) / Jin;
+        }
+      } else {
+        this.we += (H * Te) / Je;
+        const drag = (H * 0.3) / Jin;
+        this.win = Math.abs(this.win) <= drag ? 0 : this.win - Math.sign(this.win) * drag;
+      }
+      if (this.shift) this.updateSynchro(Tcap);
+    }
+    this.clutchTorque = Tcl;
+    this.clutchCapNow = Tcap;
+    if (!this.running && Math.abs(this.we) < 0.5) this.we = 0;
+    if (this.running && radSToRpm(this.we) < STALL_RPM) {
+      this.running = false;
+      this.locked = this.locked && this.gear !== 'N';
+      this.message('Motor stop etti! Devir çok düştü. Debriyaja basıp "Marş" düğmesine tıkla.', 'danger');
+    }
+    const maxW = rpmToRadS(this.engine.maxRpm + 400);
+    if (this.we > maxW) {
+      this.we = maxW;
+      if (this.locked) this.ww = this.we / (selectedRatio(gb, this.gear) * finalDriveRatio(gb));
+      if (!this.overRev) this.message('Aşırı devir! Bu hızda bu kadar küçük vites motoru zorlar.', 'danger');
+      this.overRev = true;
+    } else if (this.we < maxW * 0.9) this.overRev = false;
+  }
+
+  updateSynchro(Tcap) {
+    const gb = this.gb;
+    const sh = this.shift;
+    const i = selectedRatio(gb, sh.target) * finalDriveRatio(gb);
+    const wt = this.ww * i; // hedef dişlinin (dolayısıyla giriş milinin olması gereken) hızı
+    const dw = this.win - wt;
+    if (sh.dw0 === null) sh.dw0 = Math.abs(dw) || 1e-6;
+    if (Tcap > gb.syncTorque * 0.6) {
+      this.message('Cızırtı! Debriyaja tam basmadan senkromeç hızları eşitleyemez.', 'danger');
+      this.shift = null;
+      return;
+    }
+    const step = (H * gb.syncTorque) / gb.inputInertia;
+    if (Math.abs(dw) <= step * 1.5 || (sh.target === 'R' && Math.abs(this.v) < 1)) {
+      this.win = wt;
+      this.gear = sh.target;
+      this.locked = false;
+      this.shift = null;
+      return;
+    }
+    this.win -= Math.sign(dw) * step;
+    sh.progress = clamp(1 - Math.abs(this.win - wt) / sh.dw0, 0, 1);
+    sh.dw = this.win - wt;
+  }
+
+  substepEV(Fx, dFdw, Tbw) {
+    const m = this.engine;
+    const gb = this.gb;
+    const r = this.rw;
+    const dir = this.gear === 'R' ? -1 : 1;
+    const i = gb.ratio * dir; // işaretli toplam oran
+    const eta = gb.efficiency;
+    const nMotor = Math.abs(radSToRpm(this.ww * i));
+    // Pedal → motor torku. Fren pedalı önce rejeneratif freni kullanır, yetmeyen kısmı sürtünme freni karşılar.
+    let Tm;
+    let brakeLeft = Tbw;
+    if (this.gear === 'P' || this.gear === 'N') Tm = 0;
+    else if (this.throttle > 0.001) Tm = dir * commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1));
+    else {
+      const regenLim = regenTorqueLimit(m, nMotor);
+      let want = 0;
+      if (this.brake > 0) want = (this.brake * BRAKE_MAX_G * this.veh.mass * G * r * brakeShareDrive(this.veh)) / Math.abs(i);
+      else if (this.onePedal) want = 0.35 * regenLim;
+      const Treg = Math.min(regenLim, want);
+      Tm = Math.abs(this.ww) > 0.05 ? -Math.sign(this.ww * i) * Treg : 0;
+      if (this.brake > 0) brakeLeft = Math.max(0, Tbw - Treg * Math.abs(i));
+    }
+    this.Te = Tm;
+    const Jeq = this.Jw + m.inertia * i * i;
+    const Tw = Tm * i * (Tm * i * this.ww >= 0 ? eta : 1 / eta);
+    let wwNew = this.ww + (H * (Tw - r * Fx)) / (Jeq + H * r * dFdw);
+    wwNew = this.applyWheelBrake(wwNew, brakeLeft, Jeq);
+    this.ww = wwNew;
+    this.we = wwNew * i;
+    this.win = this.we;
+    const wm = Math.abs(this.we);
+    const active = Math.abs(Tm) > 0.5 || wm > 1;
+    const pMech = Tm * this.we;
+    this.pBattery = pMech + (active ? motorLosses(m, Tm, radSToRpm(wm)).total : 0);
+    this.energyWh += (this.pBattery * H) / 3600;
+    this.locked = true;
+    this.clutchTorque = Tm;
+  }
+
+  // Otomatik şanzıman: automatic.js bu yöntemi tanımlar (Aşama 5)
+  substepAuto() {
+    throw new Error('Otomatik şanzıman modeli yüklenmedi');
+  }
+
+  postStep(dt) {
+    this.aFilt = approach(this.aFilt, this.accel, 0.15, dt);
+    const kmh = this.v * 3.6;
+    const t = this.timer;
+    if (t.state === 'idle' && Math.abs(kmh) < 0.5 && this.throttle > 0.05) { t.state = 'armed'; }
+    if (t.state === 'armed' && kmh >= 0.5) { t.state = 'run'; t.t0 = this.time; }
+    if (t.state === 'armed' && this.throttle <= 0.05 && Math.abs(kmh) < 0.5) t.state = 'idle';
+    if (t.state === 'run' && kmh >= 100) { t.state = 'done'; t.result = this.time - t.t0; }
+    if (t.state === 'run' && kmh < 0.3) t.state = 'idle';
+    if (t.state === 'done' && Math.abs(kmh) < 0.5) t.state = 'idle';
+    if (this.isEV) this.soc = clamp(0.8 - this.energyWh / 1000 / this.engine.batteryKwh, 0, 1);
+  }
+
+  // Ekran için özet
+  snapshot() {
+    const veh = this.veh;
+    const loads = this.lastLoads || axleLoads(veh, 0, this.grade);
+    const iTot = this.isEV ? this.gb.ratio : this.gear === 'N' || this.gear === 'P' ? 0 : this.currentTotalRatio ? this.currentTotalRatio() : selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
+    const Te = this.Te || 0;
+    const rpm = this.rpm;
+    return {
+      time: this.time,
+      kmh: this.v * 3.6,
+      v: this.v,
+      rpm,
+      running: this.running,
+      gear: this.gear,
+      shift: this.shift,
+      locked: this.locked,
+      clutchEngagement: this.isEV ? 1 : clutchEngagement(this.clutch),
+      clutchTorque: this.clutchTorque || 0,
+      clutchCap: this.clutchCapNow || 0,
+      inputRpm: radSToRpm(this.win),
+      wheelRpm: radSToRpm(this.ww),
+      outputRpm: radSToRpm(this.ww * (this.isEV ? 1 : finalDriveRatio(this.gb))),
+      engineTorque: Te,
+      enginePower: powerKw(Te, rpm),
+      totalRatio: iTot,
+      wheelTorque: (this.lastFx || 0) * this.rw,
+      tractionForce: this.lastFx || 0,
+      tractionLimit: this.mu * loads.drive,
+      slip: this.lastSlip || 0,
+      accel: this.aFilt,
+      resistance: this.lastFres || 0,
+      aero: aeroDrag(veh, this.v),
+      rolling: rollingResistance(veh, this.v, this.grade),
+      gradeF: gradeForce(veh, this.grade),
+      loads,
+      boostBar: this.turbo ? this.turbo.boostBar : 0,
+      boostTargetBar: this.turbo ? this.turbo.target / 1e5 : 0,
+      load: this.loadCmd || 0,
+      cut: this.cut,
+      distance: this.distance,
+      timer: this.timer,
+      messages: this.messages,
+      pBattery: this.pBattery || 0,
+      soc: this.soc,
+      tcsActive: this.tcsActive,
+    };
+  }
+}
