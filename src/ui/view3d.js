@@ -14,6 +14,8 @@ try {
 
 export function viewModePref() { return pref.mode; }
 export function setViewModePref(m) { pref.mode = m; }
+// 3D kalite tercihi (oyunlar da kullanır; telefon/tablette varsayılan 'low')
+export function qualityPref() { return pref.quality; }
 
 // Sekme düğmeleri: onChange('2d' | '3d')
 export function viewTabs(onChange, value = pref.mode) {

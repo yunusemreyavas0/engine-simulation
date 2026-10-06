@@ -8,6 +8,7 @@ import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi
 import { ParkingGame, SCENARIOS } from '../../game/parking.js';
 import { ParkWorld } from '../../three/gameScene.js';
 import { feedPowertrain, beep, silenceSound } from '../soundControl.js';
+import { qualityPref } from '../view3d.js';
 
 let lastScenario = 0;
 
@@ -94,7 +95,7 @@ export function createParkingGamePage() {
     ui.desc.innerHTML = `<b>${sc.level}. ${sc.title}:</b> ${sc.desc}`;
     if (!world && !failed) {
       try {
-        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;

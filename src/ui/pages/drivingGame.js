@@ -8,7 +8,7 @@ import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi
 import { DrivingGame } from '../../game/driving.js';
 import { DriveWorld } from '../../three/gameScene.js';
 import { feedPowertrain, silenceSound } from '../soundControl.js';
-import { viewModePref } from '../view3d.js';
+import { viewModePref, qualityPref } from '../view3d.js';
 
 let best = 0;
 try { best = Number(window.localStorage.getItem('mss-drive-best')) || 0; } catch { /* yok say */ }
@@ -70,7 +70,7 @@ export function createDrivingGamePage() {
     game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
     if (!world && !failed) {
       try {
-        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;

@@ -2898,6 +2898,7 @@ function disposeTree(obj) {
 __defs["src/ui/view3d.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "viewModePref", { enumerable: true, get: () => viewModePref });
 Object.defineProperty(__exports, "setViewModePref", { enumerable: true, get: () => setViewModePref });
+Object.defineProperty(__exports, "qualityPref", { enumerable: true, get: () => qualityPref });
 Object.defineProperty(__exports, "viewTabs", { enumerable: true, get: () => viewTabs });
 Object.defineProperty(__exports, "create3DPanel", { enumerable: true, get: () => create3DPanel });
 // "2D Kesit | 3D Model" sekmesi için 3D panel: görüntüleyici + kontroller + parça listesi + açıklama kartı.
@@ -2916,6 +2917,8 @@ try {
 
 function viewModePref() { return pref.mode; }
 function setViewModePref(m) { pref.mode = m; }
+// 3D kalite tercihi (oyunlar da kullanır; telefon/tablette varsayılan 'low')
+function qualityPref() { return pref.quality; }
 
 // Sekme düğmeleri: onChange('2d' | '3d')
 function viewTabs(onChange, value = pref.mode) {
@@ -15751,7 +15754,7 @@ const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src
 const { DrivingGame } = __require("src/game/driving.js");
 const { DriveWorld } = __require("src/three/gameScene.js");
 const { feedPowertrain, silenceSound } = __require("src/ui/soundControl.js");
-const { viewModePref } = __require("src/ui/view3d.js");
+const { viewModePref, qualityPref } = __require("src/ui/view3d.js");
 
 let best = 0;
 try { best = Number(window.localStorage.getItem('mss-drive-best')) || 0; } catch { /* yok say */ }
@@ -15813,7 +15816,7 @@ function createDrivingGamePage() {
     game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
     if (!world && !failed) {
       try {
-        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -16105,6 +16108,7 @@ const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src
 const { ParkingGame, SCENARIOS } = __require("src/game/parking.js");
 const { ParkWorld } = __require("src/three/gameScene.js");
 const { feedPowertrain, beep, silenceSound } = __require("src/ui/soundControl.js");
+const { qualityPref } = __require("src/ui/view3d.js");
 
 let lastScenario = 0;
 
@@ -16191,7 +16195,7 @@ function createParkingGamePage() {
     ui.desc.innerHTML = `<b>${sc.level}. ${sc.title}:</b> ${sc.desc}`;
     if (!world && !failed) {
       try {
-        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
