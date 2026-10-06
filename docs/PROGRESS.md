@@ -1,6 +1,36 @@
 # İlerleme
 
-> **YARIM: 5. tur devam ediyor** — eksik: gündüz/gece, F1, direksiyon hassasiyeti, ses, sonsuz yol, araç kalitesi, BİRLİKTE 3D, çarpışma, emniyet şeridi, park düğmeleri.
+> **TÜM İŞ BİTTİ, merge edilebilir.** (5. tur: gündüz/gece, F1 aracı, direksiyon hassasiyeti, yüksek devir sesi, sonsuz yol, araç kalitesi, BİRLİKTE 3D, çarpışma, emniyet şeridi, park düğmeleri.)
+
+## 5. tur özeti (10 satır)
+1. **Gündüz/Gece** seçeneği (Temaya göre / Gündüz / Gece) ve **direksiyon hassasiyeti** kaydırıcısı (%40–200) iki oyunda; kalıcı.
+2. **Formula 1** aracı (gümüş-turkuaz, logosuz): monokok, halo, çok elemanlı kanatlar, difüzör, süspansiyon; F1 1.6 V6 turbo hibrit motoru + bastırma kuvveti.
+3. **Yüksek devir sesi**: tiz bileşenler giderildi (turbo ıslığı 8 kHz sinüs → 1,8–5,2 kHz dar bant; EV 6–12 kHz tonları kısıldı; son alçak geçiren). Testli.
+4. **Sonsuz yol**: uzun mesafede şerit/ağaç kaybolması düzeltildi (örnekli parçaların sınır küresi + kayan orijin); 50 km'de e2e kontrolü.
+5. **Araç kalitesi**: gövde baştan (gerçek tekerlek yuvası, çamurluk, düz paneller, kemer hattından cam evi, panel aralıkları, far/stop grupları, iç mekân, çanak jantlar).
+6. **BİRLİKTE 3D**: 2D sahnenin altında aynı simülasyona bağlı 3D güç aktarma (1./2. menü modelleri araçtaki yerinde + kardan, diferansiyel, aks, tekerlek, saydam gövde).
+7. **Çarpışma**: "Çarptın!" anında motor stop eder, ses kesilir; çarpışma sesi (gövde darbesi + sac + cam), savrulma, parça/kıvılcım/parlama animasyonu.
+8. **Emniyet şeridi**: en sağda trafiğe kapalı, çapraz taramalı boş şerit; yalnızca oyuncu sürebilir (testli).
+9. **Park oyunu**: WASD + yön tuşları, ekranda ▲ ▼ ◀ ▶ ve D/R düğmeleri (masaüstünde de), "↓ ile geri git" kolay kontrol; otomatik debriyaj frende stop ettirmez.
+10. **Doğrulama**: 125 birim testi; e2e http + file:// + mobil + açık tema (yeni rotalar: 50 km uzak yol, çarpışma); README, FORMULLER §16, uygulama içi Formüller §11.
+
+## 5. tur bilinen sorunlar
+- BİLİNEN SORUN: Headless yazılım GL'de (SwiftShader) oyunlar ve BİRLİKTE 3D paneli 1–5 fps çizilir; gerçek GPU'da sorun beklenmez.
+  Mobil e2e'de bazı tam sayfa ekran görüntüleri 30 s'yi aştığı için zaman aşımı 120 s yapıldı (main'de de aynı süre ölçüldü).
+
+## 5. tur varsayımları
+- Varsayım: "Mercedes" F1 isteği marka/logo kullanmadan **renk düzeniyle** karşılandı (gümüş gövde, siyah karbon, turkuaz şeritler); yazı/numara yok.
+- Varsayım: F1 uzunluğu park yuvalarına sığsın diye 5,45 m (gerçekte ≈ 5,6 m); F1 motorunun BMEP'i (≈ 37 bar) yol motoru test aralığının dışında olduğundan testte ayrı aralık.
+- Varsayım: Park oyununda WASD'nin D'si sağa direksiyon olduğu için otomatikte ileri vites 1 tuşu (veya ekrandaki D düğmesi / kolay kontrolde ↑).
+- Varsayım: "R vitesinin aşağı yön tuşuna karşılık gelen versiyonu" = araç dururken ↓ basılı tutunca kendiliğinden R'ye geçip geri gitme ("↓ ile geri git", varsayılan açık) + ekrandaki R düğmesi.
+- Varsayım: Gündüz/gece ayrı seçenek; "Temaya göre" eski davranışı korur (koyu tema = gece).
+- Varsayım: BİRLİKTE 3D'de yerleşim araca göre seçilir (önden çekiş → enine; arkadan itiş → boyuna; süper/hiper/F1 → orta motor; elektrikli → tahrik aksında);
+  boyuna/orta yerleşimde şanzıman modelinin önden çekiş tipi diferansiyeli gizlenip ayrı konik diferansiyel çizilir.
+- Varsayım: Direksiyon hassasiyeti hem tepki hızını hem yüksek hızdaki direksiyon sınırını ölçekler (düşük hızdaki en büyük açı değişmez).
+
+---
+
+# 4. tur kaydı
 
 ## 4. tur özeti (10 satır)
 1. **Duraklat/devam:** iki oyunda ⏸ düğmesi + <kbd>Esc</kbd>; menü: Devam, Yeniden başlat, Kurulum. Sekme gizlenince otomatik duraklar, ses susar.

@@ -165,6 +165,18 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 ## 15. Araç görünümleri (`data/carStyles.js`, `src/three/carModel.js`, `src/render/carSide2d.js`, 4. tur)
 - Her araç verisi için gövde tipi (hatchback, sedan, SUV, süper/hiper otomobil, elektrikli, coupe), ölçüler ve jant tipi; dingil mesafesi araç verisinden
 - Lastik yarıçapı: r = jant·25,4/2000 + genişlik·oran/10⁵ (m) (ör. 225/45 R17 → 0,317 m)
-- Gövde: süperelips kesitlerden (|y/a|ⁿ + |z/b|ᵐ = 1, n≈3, m≈2,6) boyuna "loft"; tekerlek davlumbazları alt çizgiden çember kesilerek
+- Gövde: süperelips kesitlerden (|y/a|ⁿ + |z/b|ᵐ = 1, n≈4,2, m≈3,6) boyuna "loft" (5. tur); kesitin üst/alt sınırı yanal konuma bağlı:
+  yanlarda tekerlek yuvası (iç duvar y = iz/2 − 0,62·lastik genişliği), alçak kaputlu gövdelerde çamurluk tepesi tekerleğin ≈ 8 cm üstünde
 - Oyun çarpışma kutusu ve trafik araçları görünümle aynı ölçüden gelir (uzunluk, genişlik, arka çıkıntı)
 - BİRLİKTE 2D yan/arka çizimleri 3D modelle aynı gövde profillerinden üretilir (coupe elle çizilmiş görünümü korur)
+
+## 16. 5. tur eklemeleri
+- **Bastırma kuvveti (F1)**: F_z = ½·ρ·C_L·A·v² (C_L·A ≈ 4,3 m², ön pay %42) normal yüke eklenir → çekiş sınırı μ·F_z hızla artar; yarış lastiği tutuşu μ × 1,7
+- **F1 motoru**: 1,6 L V6, çap 80 × strok 53 mm, 15 000 d/dk; en yüksek tork 470 N·m → BMEP = 4π·T/V_d ≈ 37 bar (yol motorları 15–26 bar); MGU-K 120 kW
+- **Direksiyon hassasiyeti** k: δ_maks(v) = δ_0 / (1 + (v / (v_ref·k))²), dönüş hızı × k (k = 0,4…2)
+- **Kolay geri vites**: |v| < 0,25 m/s iken ↓ → R, ↑ → D/1; ters yönde giderken basılan tuş fren
+- **Çarpışma**: kalan hızla sönümlü savrulma ẋ, ẏ, ψ̇ ∝ e^(−2t); çarpılan araca hız farkının yarısı aktarılır; motor stop eder
+- **Çarpışma sesi**: 45–70 Hz gövde darbesi (τ = 0,18 s) + gürültü patlaması (τ = 30 ms) + 6 uyumsuz sac modu (0,3–0,9 s) + 3–9 kHz cam çınlamaları + alçak geçiren sürtünme
+- **Yüksek devir tizliği**: tonal bileşenler A(f) = 1 / (1 + (f/f_c)²) ile kısılır (f_c ≈ 1,6–1,8 kHz); turbo ıslığı 1,8–5,2 kHz dar bant gürültü; son 6–7 kHz alçak geçiren
+- **Sonsuz yol**: kayan orijin (2 km'de bir sahne z'si kaydırılır) + örnekli süslerde görünüm dışı ayıklama kapalı
+- **BİRLİKTE 3D**: tüm dönüşler θ += ω·Δt/40 (1. ve 2. menüyle aynı yavaşlatma); tekerlek ω = v/r (tahrik tekerleği: simülasyondaki tekerlek devri)
