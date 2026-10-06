@@ -1,5 +1,6 @@
 // Motor sesi: frekans formülleri ve ses grafiği (sahte AudioContext ile, Node'da).
 import { test } from 'node:test';
+import { crashSamples } from '../src/audio/crashSound.js';
 import assert from 'node:assert/strict';
 import { getEngine, ENGINES } from '../data/engines.js';
 import {
@@ -163,4 +164,19 @@ test('worklet kaynak kodu kendi başına çalışır (dış bağımlılık yok)'
   const out = [[new Float32Array(128)]];
   for (let k = 0; k < 200; k++) proc.process([], out);
   assert.ok(out[0][0].some(v => v !== 0));
+});
+
+test('çarpışma sesi: sınırlı genlik, güçlü darbe başlangıcı, sönen kuyruk, şiddetle uzar', () => {
+  const fs = 48000;
+  const a = crashSamples(fs, 1, 5);
+  const b = crashSamples(fs, 0.2, 5);
+  assert.ok(a.length > b.length, 'şiddetli çarpışma daha uzun');
+  let peak = 0;
+  for (const x of a) { assert.ok(Number.isFinite(x)); peak = Math.max(peak, Math.abs(x)); }
+  assert.ok(peak <= 0.9 + 1e-9 && peak > 0.3, `tepe ${peak}`);
+  const rms = (arr, i0, i1) => { let s2 = 0; for (let i = i0; i < i1; i++) s2 += arr[i] * arr[i]; return Math.sqrt(s2 / (i1 - i0)); };
+  const head = rms(a, 0, fs * 0.1);
+  const tail = rms(a, a.length - fs * 0.15, a.length);
+  assert.ok(head > tail * 4, `başlangıç ${head} > kuyruk ${tail}`);
+  assert.ok(Math.abs(a[a.length - 1]) < 1e-3, 'sonda tık olmaz');
 });

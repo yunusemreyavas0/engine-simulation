@@ -125,6 +125,114 @@ class Smoke {
   }
 }
 
+
+// Çarpışma parçacıkları: boya/cam/plastik parçaları (balistik + yere sekme), kıvılcımlar ve kısa ışık parlaması
+class Debris {
+  constructor(scene) {
+    this.scene = scene;
+    this.n = 70;
+    this.geo = new THREE.BoxGeometry(1, 1, 1);
+    this.paint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.4, roughness: 0.35 });
+    this.mesh = new THREE.InstancedMesh(this.geo, this.paint, this.n);
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3), 3);
+    this.items = [];
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.n; i++) { this.items.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: new THREE.Vector3(), life: 0, age: 1 }); this.mesh.setMatrixAt(i, hide); }
+    scene.add(this.mesh);
+    // kıvılcımlar
+    this.sparkN = 60;
+    this.sparkPos = new Float32Array(this.sparkN * 3);
+    this.sparkVel = new Float32Array(this.sparkN * 3);
+    this.sparkAge = new Float32Array(this.sparkN).fill(9);
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
+    this.sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffc35a, size: 0.12, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.sparks.frustumCulled = false;
+    scene.add(this.sparks);
+    this.flash = new THREE.PointLight(0xffd9a0, 0, 18, 2);
+    scene.add(this.flash);
+    this.flashT = 0;
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+  }
+
+  // x, z: sahne konumu; colors: parça renkleri; k: şiddet 0…1; vz: ilerleme hızı (sahne z yönünde)
+  burst(x, z, colors, k = 1, vz = 0) {
+    const c = new THREE.Color();
+    const cnt = Math.round(25 + 45 * k);
+    for (let i = 0; i < cnt; i++) {
+      const it = this.items[i % this.n];
+      const glass = i % 4 === 0;
+      it.p.set(x + (Math.random() - 0.5) * 1.2, 0.5 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.8);
+      const sp = (2 + Math.random() * 7) * (0.4 + 0.6 * k);
+      const a = Math.random() * Math.PI * 2;
+      it.v.set(Math.cos(a) * sp, 2 + Math.random() * 5 * k, Math.sin(a) * sp + vz * 0.4);
+      it.w.set(Math.random() * 20 - 10, Math.random() * 20 - 10, Math.random() * 20 - 10);
+      const sz = glass ? 0.05 + Math.random() * 0.08 : 0.06 + Math.random() * 0.22;
+      it.s.set(sz, glass ? 0.01 : sz * (0.15 + Math.random() * 0.4), sz * (0.5 + Math.random()));
+      it.age = 0;
+      it.life = 2.5 + Math.random() * 1.5;
+      c.setHex(glass ? 0xbfd8e6 : colors[i % colors.length]);
+      this.mesh.setColorAt(i % this.n, c);
+    }
+    this.mesh.instanceColor.needsUpdate = true;
+    for (let i = 0; i < this.sparkN; i++) {
+      this.sparkAge[i] = Math.random() * 0.1;
+      this.sparkPos.set([x, 0.5, z], i * 3);
+      const a = Math.random() * Math.PI * 2;
+      const sp = 3 + Math.random() * 9;
+      this.sparkVel.set([Math.cos(a) * sp, 1 + Math.random() * 4, Math.sin(a) * sp + vz * 0.3], i * 3);
+    }
+    this.flash.position.set(x, 1.2, z);
+    this.flashT = 0.25;
+  }
+
+  shift(dz) {
+    for (const it of this.items) it.p.z += dz;
+    for (let i = 0; i < this.sparkN; i++) this.sparkPos[i * 3 + 2] += dz;
+    this.flash.position.z += dz;
+  }
+
+  update(dt) {
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    let any = false;
+    for (let i = 0; i < this.n; i++) {
+      const it = this.items[i];
+      if (it.age >= it.life) continue;
+      any = true;
+      it.age += dt;
+      if (it.age >= it.life) { this.mesh.setMatrixAt(i, hide); continue; }
+      it.v.y -= 9.81 * dt;
+      it.p.addScaledVector(it.v, dt);
+      if (it.p.y < 0.02) { it.p.y = 0.02; it.v.y *= -0.3; it.v.x *= 0.6; it.v.z *= 0.6; it.w.multiplyScalar(0.6); }
+      it.r.x += it.w.x * dt; it.r.y += it.w.y * dt; it.r.z += it.w.z * dt;
+      const fade = Math.min(1, (it.life - it.age) * 2);
+      this.q.setFromEuler(it.r);
+      this.m.compose(it.p, this.q, it.s.clone().multiplyScalar(fade));
+      this.mesh.setMatrixAt(i, this.m);
+    }
+    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+    let sp = false;
+    for (let i = 0; i < this.sparkN; i++) {
+      if (this.sparkAge[i] > 0.7) { this.sparkPos[i * 3 + 1] = -10; continue; }
+      sp = true;
+      this.sparkAge[i] += dt;
+      this.sparkVel[i * 3 + 1] -= 9.81 * dt;
+      for (let j = 0; j < 3; j++) this.sparkPos[i * 3 + j] += this.sparkVel[i * 3 + j] * dt;
+      if (this.sparkPos[i * 3 + 1] < 0.02) { this.sparkPos[i * 3 + 1] = 0.02; this.sparkVel[i * 3 + 1] *= -0.4; }
+    }
+    this.sparks.geometry.attributes.position.needsUpdate = true;
+    this.sparks.visible = sp;
+    if (this.flashT > 0) { this.flashT -= dt; this.flash.intensity = Math.max(0, this.flashT / 0.25) * 80; } else this.flash.intensity = 0;
+  }
+
+  dispose() {
+    this.scene.remove(this.mesh, this.sparks, this.flash);
+    this.geo.dispose(); this.paint.dispose(); this.sparks.geometry.dispose(); this.sparks.material.dispose();
+  }
+}
+
 export class GameScene {
   constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
     this.quality = quality;
@@ -163,6 +271,7 @@ export class GameScene {
     this.camLook = new THREE.Vector3();
     this.camMode = 'chase';
     this.smoke = new Smoke(this.scene, quality === 'high' ? 80 : 40);
+    this.debris = new Debris(this.scene);
     this.shakeT = 0;
     this.setCar(vehicle, paint);
     this.unTheme = onThemeChange(() => this.applyTheme());
@@ -234,6 +343,14 @@ export class GameScene {
   // Çarpışmada kısa kamera sarsıntısı
   shake(t = 0.6) { this.shakeT = t; }
 
+  // Çarpışma efekti: oyun koordinatında (x, y) parça patlaması + kıvılcım + parlama + duman + sarsıntı
+  crashFx(x, y, otherColor, k = 1, v = 0) {
+    const z = -(y - (this.origin || 0));
+    this.debris.burst(x, z, [this.style.color, otherColor, 0x1a1c20, this.style.color], k, -v);
+    for (let i = 0; i < 10; i++) this.smoke.emit(x + (Math.random() - 0.5) * 1.5, z + (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2, -v * 0.2);
+    this.shake(0.5 + 0.6 * k);
+  }
+
   placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0, slip = 0, drive = 'RWD', v = 0 } = {}, dt = 0.016) {
     const g = this.car.group;
     g.position.set(pose.x, 0, -pose.y);
@@ -248,6 +365,7 @@ export class GameScene {
     this.viewer.sun.position.set(cx + 30, 60, cz + 20);
     // Patinajda tahrik tekerleklerinden duman
     this.smoke.update(dt);
+    this.debris.update(dt);
     if (Math.abs(slip) > 0.14 && Math.abs(v) > 0.3) {
       this.smoke.acc += dt * (20 + Math.abs(slip) * 60);
       const axes = drive === 'FWD' ? [this.style.wheelbase] : drive === 'AWD' ? [0, this.style.wheelbase] : [0];
@@ -297,6 +415,7 @@ export class GameScene {
   dispose() {
     this.unTheme();
     this.smoke.dispose();
+    this.debris.dispose();
     if (this.envRT) this.envRT.dispose();
     if (this.car) this.car.dispose();
     this.viewer.dispose();
@@ -540,6 +659,7 @@ export class DriveWorld extends GameScene {
       // trafik aracı konumu merkezde: arka aks = merkez − (L/2 − arka çıkıntı)
       const mid = car.style.length / 2 - car.style.rearOverhang;
       car.group.position.set(t.x, 0, -(t.y - mid - O));
+      car.group.rotation.y = -(t.psi || 0);
       car.wheel = (car.wheel || 0) + (t.v / car.style.wheelR) * dt * (game.state === 'run' ? 1 : 0);
       car.update({ wheelAngle: car.wheel, brake: false });
     }

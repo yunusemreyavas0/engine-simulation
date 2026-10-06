@@ -67,6 +67,26 @@ test('sürüş oyunu: öndeki araca çarpınca "crash"; bariyere çarpınca da',
   assert.match(h.crashInfo.msg, /bariyer/);
 });
 
+test('sürüş oyunu: çarpışmada motor stop eder, araç savrulur, çarpılan araç itilir', () => {
+  const g = new DrivingGame({ engine: getEngine('v8'), gearbox: AUTOMATICS[9], vehicle: getVehicle('spor') });
+  g.start();
+  run(g, 3.1);
+  g.traffic = [{ id: 99, lane: 1, x: LANES[1] + 0.6, y: 60, v: 5, len: 4.4, width: 1.85, passed: false, color: 0x2f6fd6 }];
+  run(g, 20, gg => { if (gg.state === 'run') { gg.input.throttle = 1; gg.traffic = gg.traffic.filter(t => t.id === 99); } });
+  assert.equal(g.state, 'crash');
+  assert.equal(g.pt.engineState, 'off', 'motor stop etti (ses kesilir)');
+  const ci = g.crashInfo;
+  assert.ok(ci.intensity > 0.25 && ci.intensity <= 1);
+  assert.ok(ci.point && Number.isFinite(ci.point.x) && Number.isFinite(ci.point.y));
+  const hit = g.traffic.find(t => t.id === 99);
+  assert.ok(hit && Math.abs(hit.psi) > 0.05, 'çarpılan araç döndü');
+  assert.ok(Math.abs(g.pose.psi) > 0.1, 'oyuncu aracı savruldu');
+  assert.ok(g.crashAnim.t > 2, 'animasyon bitti');
+  const p0 = { ...g.pose };
+  run(g, 1);
+  assert.ok(Math.abs(g.pose.x - p0.x) < 1e-6 && Math.abs(g.pose.psi - p0.psi) < 1e-6, 'animasyon sonunda araç durur');
+});
+
 test('sürüş oyunu: emniyet şeridi trafiğe kapalı, oyuncu orada sürebilir', () => {
   const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), seed: 3 });
   g.start();

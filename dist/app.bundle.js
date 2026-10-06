@@ -717,6 +717,72 @@ class EngineSound {
 }
 
 };
+__defs["src/audio/crashSound.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "crashSamples", { enumerable: true, get: () => crashSamples });
+// Çarpışma sesi sentezi (DOM'suz; Node'da test edilir). Tek seferlik örnek dizisi üretir:
+//   • gövde darbesi: 45–70 Hz sönümlü sinüs (araç kütlesinin "güm"ü)
+//   • darbe gürültüsü: hızla sönen geniş bant gürültü (ilk 80 ms)
+//   • sac metal çınlaması: uyumsuz (inharmonik) 6 mod, 0,3–0,9 s sönüm
+//   • cam kırılması: 3–9 kHz rastgele kısa çınlamalar (ilk 0,7 s, giderek seyrek)
+//   • sürtünme: alçak geçiren gürültü, araç savrulurken (0,1–1,1 s)
+// intensity: 0…1 (çarpma hızıyla); örnekler [-1, 1] aralığında.
+
+function crashSamples(fs = 48000, intensity = 1, seed = 1) {
+  const k = Math.max(0.15, Math.min(1, intensity));
+  const dur = 1.0 + 0.8 * k;
+  const n = Math.floor(fs * dur);
+  const out = new Float32Array(n);
+  let s = seed >>> 0 || 1;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const nz = () => rnd() * 2 - 1;
+  const TAU = Math.PI * 2;
+  // metal modları (frekans, sönüm süresi, genlik)
+  const modes = [];
+  for (let i = 0; i < 6; i++) modes.push([380 + rnd() * 2600 * (0.4 + i / 6), 0.25 + rnd() * 0.6, 0.06 + rnd() * 0.08]);
+  // cam çınlamaları (başlangıç zamanı, frekans, genlik)
+  const pings = [];
+  const nPing = Math.round(10 + 30 * k);
+  for (let i = 0; i < nPing; i++) {
+    const t = 0.02 + Math.pow(rnd(), 1.8) * 0.7;
+    pings.push([Math.floor(t * fs), 3000 + rnd() * 6000, (0.05 + rnd() * 0.1) * (1 - t)]);
+  }
+  const f0 = 45 + rnd() * 25;
+  let lp = 0;
+  let lp2 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / fs;
+    // gövde darbesi + gürültü
+    let x = 0.9 * Math.sin(TAU * f0 * t * (1 - 0.25 * t)) * Math.exp(-t / 0.18);
+    x += 0.8 * nz() * Math.exp(-t / 0.03);
+    // metal
+    for (const [f, tau, a] of modes) x += a * Math.sin(TAU * f * t + a * 40) * Math.exp(-t / tau) * (1 + 0.3 * Math.sin(TAU * 7 * t));
+    // sürtünme (savrulma): alçak geçiren gürültü, yükselip sönen zarf
+    lp += 0.08 * (nz() - lp);
+    lp2 += 0.3 * (lp - lp2);
+    const scrape = t > 0.08 ? Math.sin(Math.min(1, (t - 0.08) / 1.0) * Math.PI) : 0;
+    x += 1.6 * lp2 * scrape * k;
+    out[i] = x;
+  }
+  // cam: her çınlama 25–60 ms sönen yüksek sinüs + biraz gürültü
+  for (const [i0, f, a] of pings) {
+    const len = Math.floor(fs * 0.06);
+    for (let j = 0; j < len && i0 + j < n; j++) {
+      const t = j / fs;
+      out[i0 + j] += a * (Math.sin(TAU * f * t) + 0.4 * nz()) * Math.exp(-t / 0.018);
+    }
+  }
+  // genlik + yumuşak kırpma + sonda kısa kapanış rampası
+  const g = 0.55 + 0.45 * k;
+  const fade = Math.floor(fs * 0.05);
+  for (let i = 0; i < n; i++) {
+    let y = Math.tanh(out[i] * g * 1.2) * 0.9;
+    if (i > n - fade) y *= (n - i) / fade;
+    out[i] = y;
+  }
+  return out;
+}
+
+};
 __defs["src/ui/soundControl.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "initSound", { enumerable: true, get: () => initSound });
 Object.defineProperty(__exports, "feedSound", { enumerable: true, get: () => feedSound });
@@ -724,11 +790,13 @@ Object.defineProperty(__exports, "silenceSound", { enumerable: true, get: () => 
 Object.defineProperty(__exports, "soundControls", { enumerable: true, get: () => soundControls });
 Object.defineProperty(__exports, "feedPowertrain", { enumerable: true, get: () => feedPowertrain });
 Object.defineProperty(__exports, "beep", { enumerable: true, get: () => beep });
+Object.defineProperty(__exports, "crashSound", { enumerable: true, get: () => crashSound });
 // Motor sesi denetimi: tek bir EngineSound örneği, açık/kapalı + ses düzeyi (localStorage, try/catch).
 // AudioContext, tarayıcı kuralı gereği ilk kullanıcı hareketinden (tık/tuş/dokunma) sonra oluşturulur.
 // Sayfalar her karede feedSound(motor, durum) çağırır; sayfa değişince silenceSound().
 const { h } = __require("src/core/dom.js");
 const { EngineSound } = __require("src/audio/engineSound.js");
+const { crashSamples } = __require("src/audio/crashSound.js");
 
 const KEY = 'mss-sound';
 const S = { enabled: true, volume: 0.6, sound: null, failed: false, ui: null };
@@ -840,6 +908,24 @@ function beep(freq = 1800, dur = 0.07, vol = 0.18) {
     g.connect(ctx.destination);
     o.start(t);
     o.stop(t + dur + 0.03);
+  } catch { /* yok say */ }
+}
+
+// Çarpışma sesi (tek seferlik; intensity 0…1 çarpma hızıyla)
+function crashSound(intensity = 1) {
+  if (!S.sound || !S.enabled) return;
+  const ctx = S.sound.ctx;
+  try {
+    const data = crashSamples(ctx.sampleRate, intensity, (Math.random() * 1e9) | 0);
+    const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    buf.getChannelData(0).set(data);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = 0.9 * S.volume;
+    src.connect(g);
+    g.connect(ctx.destination);
+    src.start();
   } catch { /* yok say */ }
 }
 
@@ -14506,6 +14592,7 @@ class DrivingGame {
     this.passed = 0;
     this.score = 0;
     this.crashInfo = null;
+    this.crashAnim = null;
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: 0 };
     this.nextId = 1;
     this.autoShiftT = 0;
@@ -14574,6 +14661,7 @@ class DrivingGame {
     const rate = 1.6 * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     this.pose = bicycleStep(this.pose, v, this.delta, this.dims.wheelbase, dt);
+    if (this.state === 'crash') this.crashStep(dt);
     // Kendiliğinden düzelme (yön açısını yavaşça yola hizala; oyun hissi)
     if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
     this.time += dt;
@@ -14601,19 +14689,60 @@ class DrivingGame {
   checkCrash() {
     const pb = this.playerBox();
     for (const t of this.traffic) {
-      if (boxesOverlap(pb, this.trafficBox(t))) return this.crash(`Trafikteki bir araca çarptın (${Math.round(Math.abs(this.pt.v) * 3.6)} km/h).`);
+      if (boxesOverlap(pb, this.trafficBox(t))) return this.crash(`Trafikteki bir araca çarptın (${Math.round(Math.abs(this.pt.v) * 3.6)} km/h).`, t);
     }
     // Bariyer: araç köşelerinden biri bariyeri geçtiyse
     const hw = Math.abs(pb.hw * Math.cos(pb.psi)) + Math.abs(pb.hl * Math.sin(pb.psi));
-    if (pb.cx - hw < RAIL_L || pb.cx + hw > RAIL_R) return this.crash('Yol kenarındaki bariyere çarptın.');
+    if (pb.cx - hw < RAIL_L) return this.crash('Yol kenarındaki bariyere çarptın.', null, 1);
+    if (pb.cx + hw > RAIL_R) return this.crash('Yol kenarındaki bariyere çarptın.', null, -1);
     return false;
   }
 
-  crash(msg) {
+  // Çarpışma: motor stop eder, araç kalan hızla savrulur (≈ 2 s sönümlü kayma + dönme); çarpılan araç da itilir
+  crash(msg, hit = null, railSide = 0) {
+    const v = this.pt.v;
+    const kmh = Math.abs(v) * 3.6;
     this.state = 'crash';
-    this.crashInfo = { msg, kmh: Math.abs(this.pt.v) * 3.6, score: this.score, distance: this.pose.y };
+    const side = hit ? (this.pose.x >= hit.x ? 1 : -1) : railSide; // itilme yönü (x)
+    const sp = Math.min(1, Math.abs(v) / 35);
+    const turn = (hit ? -side : railSide) || 1;
+    this.crashAnim = { t: 0, vx: side * (0.8 + 4.5 * sp), vy: v * (hit ? 0.25 : 0.6), w: turn * (0.6 + 3.2 * sp) };
+    if (hit) {
+      hit.vx = -side * (0.6 + 3 * sp);
+      hit.w = side * (0.5 + 2.5 * sp);
+      hit.psi = 0;
+      hit.v = hit.v + Math.max(0, v - hit.v) * 0.5; // momentum aktarımı (kabaca)
+    }
+    const pb = this.playerBox();
+    const front = { x: pb.cx + Math.sin(this.pose.psi) * pb.hl, y: pb.cy + Math.cos(this.pose.psi) * pb.hl };
+    this.crashInfo = {
+      msg, kmh, score: this.score, distance: this.pose.y,
+      intensity: Math.min(1, 0.25 + kmh / 120),
+      point: hit ? { x: (front.x + hit.x) / 2, y: Math.min(front.y, hit.y - hit.len / 2) } : { x: railSide > 0 ? RAIL_L : RAIL_R, y: front.y },
+      hitColor: hit ? hit.color : 0xb5bdc6,
+      hitId: hit ? hit.id : null,
+    };
+    this.pt.stopEngine(); // motor stop eder: "Çarptın!" sonrası motor sesi kesilir
     this.pt.haltVehicle();
     return true;
+  }
+
+  // Çarpışma sonrası savrulma (görsel; fizik dışı basit sönümlü hareket)
+  crashStep(dt) {
+    const a = this.crashAnim;
+    if (!a || a.t > 2.2) return;
+    a.t += dt;
+    const d = Math.exp(-dt * 2.0);
+    this.pose = { x: this.pose.x + a.vx * dt, y: this.pose.y + a.vy * dt, psi: this.pose.psi + a.w * dt };
+    a.vx *= d; a.vy *= d; a.w *= d;
+    // bariyerin içinde kal
+    const lim = this.dims.width / 2 + 0.1;
+    this.pose.x = Math.max(RAIL_L + lim, Math.min(RAIL_R - lim, this.pose.x));
+    for (const t of this.traffic) {
+      if (t.w === undefined) continue;
+      t.x += t.vx * dt; t.psi += t.w * dt; t.y += t.v * dt * 0.3;
+      t.vx *= d; t.w *= d; t.v *= d;
+    }
   }
 
   // Vites isteği (manuel): otomatik debriyaj yardımı açıkken debriyajı kısa süre ayırır
@@ -15190,6 +15319,114 @@ class Smoke {
   }
 }
 
+
+// Çarpışma parçacıkları: boya/cam/plastik parçaları (balistik + yere sekme), kıvılcımlar ve kısa ışık parlaması
+class Debris {
+  constructor(scene) {
+    this.scene = scene;
+    this.n = 70;
+    this.geo = new THREE.BoxGeometry(1, 1, 1);
+    this.paint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.4, roughness: 0.35 });
+    this.mesh = new THREE.InstancedMesh(this.geo, this.paint, this.n);
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3), 3);
+    this.items = [];
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.n; i++) { this.items.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: new THREE.Vector3(), life: 0, age: 1 }); this.mesh.setMatrixAt(i, hide); }
+    scene.add(this.mesh);
+    // kıvılcımlar
+    this.sparkN = 60;
+    this.sparkPos = new Float32Array(this.sparkN * 3);
+    this.sparkVel = new Float32Array(this.sparkN * 3);
+    this.sparkAge = new Float32Array(this.sparkN).fill(9);
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
+    this.sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffc35a, size: 0.12, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.sparks.frustumCulled = false;
+    scene.add(this.sparks);
+    this.flash = new THREE.PointLight(0xffd9a0, 0, 18, 2);
+    scene.add(this.flash);
+    this.flashT = 0;
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+  }
+
+  // x, z: sahne konumu; colors: parça renkleri; k: şiddet 0…1; vz: ilerleme hızı (sahne z yönünde)
+  burst(x, z, colors, k = 1, vz = 0) {
+    const c = new THREE.Color();
+    const cnt = Math.round(25 + 45 * k);
+    for (let i = 0; i < cnt; i++) {
+      const it = this.items[i % this.n];
+      const glass = i % 4 === 0;
+      it.p.set(x + (Math.random() - 0.5) * 1.2, 0.5 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.8);
+      const sp = (2 + Math.random() * 7) * (0.4 + 0.6 * k);
+      const a = Math.random() * Math.PI * 2;
+      it.v.set(Math.cos(a) * sp, 2 + Math.random() * 5 * k, Math.sin(a) * sp + vz * 0.4);
+      it.w.set(Math.random() * 20 - 10, Math.random() * 20 - 10, Math.random() * 20 - 10);
+      const sz = glass ? 0.05 + Math.random() * 0.08 : 0.06 + Math.random() * 0.22;
+      it.s.set(sz, glass ? 0.01 : sz * (0.15 + Math.random() * 0.4), sz * (0.5 + Math.random()));
+      it.age = 0;
+      it.life = 2.5 + Math.random() * 1.5;
+      c.setHex(glass ? 0xbfd8e6 : colors[i % colors.length]);
+      this.mesh.setColorAt(i % this.n, c);
+    }
+    this.mesh.instanceColor.needsUpdate = true;
+    for (let i = 0; i < this.sparkN; i++) {
+      this.sparkAge[i] = Math.random() * 0.1;
+      this.sparkPos.set([x, 0.5, z], i * 3);
+      const a = Math.random() * Math.PI * 2;
+      const sp = 3 + Math.random() * 9;
+      this.sparkVel.set([Math.cos(a) * sp, 1 + Math.random() * 4, Math.sin(a) * sp + vz * 0.3], i * 3);
+    }
+    this.flash.position.set(x, 1.2, z);
+    this.flashT = 0.25;
+  }
+
+  shift(dz) {
+    for (const it of this.items) it.p.z += dz;
+    for (let i = 0; i < this.sparkN; i++) this.sparkPos[i * 3 + 2] += dz;
+    this.flash.position.z += dz;
+  }
+
+  update(dt) {
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    let any = false;
+    for (let i = 0; i < this.n; i++) {
+      const it = this.items[i];
+      if (it.age >= it.life) continue;
+      any = true;
+      it.age += dt;
+      if (it.age >= it.life) { this.mesh.setMatrixAt(i, hide); continue; }
+      it.v.y -= 9.81 * dt;
+      it.p.addScaledVector(it.v, dt);
+      if (it.p.y < 0.02) { it.p.y = 0.02; it.v.y *= -0.3; it.v.x *= 0.6; it.v.z *= 0.6; it.w.multiplyScalar(0.6); }
+      it.r.x += it.w.x * dt; it.r.y += it.w.y * dt; it.r.z += it.w.z * dt;
+      const fade = Math.min(1, (it.life - it.age) * 2);
+      this.q.setFromEuler(it.r);
+      this.m.compose(it.p, this.q, it.s.clone().multiplyScalar(fade));
+      this.mesh.setMatrixAt(i, this.m);
+    }
+    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+    let sp = false;
+    for (let i = 0; i < this.sparkN; i++) {
+      if (this.sparkAge[i] > 0.7) { this.sparkPos[i * 3 + 1] = -10; continue; }
+      sp = true;
+      this.sparkAge[i] += dt;
+      this.sparkVel[i * 3 + 1] -= 9.81 * dt;
+      for (let j = 0; j < 3; j++) this.sparkPos[i * 3 + j] += this.sparkVel[i * 3 + j] * dt;
+      if (this.sparkPos[i * 3 + 1] < 0.02) { this.sparkPos[i * 3 + 1] = 0.02; this.sparkVel[i * 3 + 1] *= -0.4; }
+    }
+    this.sparks.geometry.attributes.position.needsUpdate = true;
+    this.sparks.visible = sp;
+    if (this.flashT > 0) { this.flashT -= dt; this.flash.intensity = Math.max(0, this.flashT / 0.25) * 80; } else this.flash.intensity = 0;
+  }
+
+  dispose() {
+    this.scene.remove(this.mesh, this.sparks, this.flash);
+    this.geo.dispose(); this.paint.dispose(); this.sparks.geometry.dispose(); this.sparks.material.dispose();
+  }
+}
+
 class GameScene {
   constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
     this.quality = quality;
@@ -15228,6 +15465,7 @@ class GameScene {
     this.camLook = new THREE.Vector3();
     this.camMode = 'chase';
     this.smoke = new Smoke(this.scene, quality === 'high' ? 80 : 40);
+    this.debris = new Debris(this.scene);
     this.shakeT = 0;
     this.setCar(vehicle, paint);
     this.unTheme = onThemeChange(() => this.applyTheme());
@@ -15299,6 +15537,14 @@ class GameScene {
   // Çarpışmada kısa kamera sarsıntısı
   shake(t = 0.6) { this.shakeT = t; }
 
+  // Çarpışma efekti: oyun koordinatında (x, y) parça patlaması + kıvılcım + parlama + duman + sarsıntı
+  crashFx(x, y, otherColor, k = 1, v = 0) {
+    const z = -(y - (this.origin || 0));
+    this.debris.burst(x, z, [this.style.color, otherColor, 0x1a1c20, this.style.color], k, -v);
+    for (let i = 0; i < 10; i++) this.smoke.emit(x + (Math.random() - 0.5) * 1.5, z + (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2, -v * 0.2);
+    this.shake(0.5 + 0.6 * k);
+  }
+
   placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0, slip = 0, drive = 'RWD', v = 0 } = {}, dt = 0.016) {
     const g = this.car.group;
     g.position.set(pose.x, 0, -pose.y);
@@ -15313,6 +15559,7 @@ class GameScene {
     this.viewer.sun.position.set(cx + 30, 60, cz + 20);
     // Patinajda tahrik tekerleklerinden duman
     this.smoke.update(dt);
+    this.debris.update(dt);
     if (Math.abs(slip) > 0.14 && Math.abs(v) > 0.3) {
       this.smoke.acc += dt * (20 + Math.abs(slip) * 60);
       const axes = drive === 'FWD' ? [this.style.wheelbase] : drive === 'AWD' ? [0, this.style.wheelbase] : [0];
@@ -15362,6 +15609,7 @@ class GameScene {
   dispose() {
     this.unTheme();
     this.smoke.dispose();
+    this.debris.dispose();
     if (this.envRT) this.envRT.dispose();
     if (this.car) this.car.dispose();
     this.viewer.dispose();
@@ -15605,6 +15853,7 @@ class DriveWorld extends GameScene {
       // trafik aracı konumu merkezde: arka aks = merkez − (L/2 − arka çıkıntı)
       const mid = car.style.length / 2 - car.style.rearOverhang;
       car.group.position.set(t.x, 0, -(t.y - mid - O));
+      car.group.rotation.y = -(t.psi || 0);
       car.wheel = (car.wheel || 0) + (t.v / car.style.wheelR) * dt * (game.state === 'run' ? 1 : 0);
       car.update({ wheelAngle: car.wheel, brake: false });
     }
@@ -15799,7 +16048,7 @@ const { pageHeader, card, shouldIgnoreKey } = __require("src/ui/components.js");
 const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src/ui/gameUi.js");
 const { DrivingGame } = __require("src/game/driving.js");
 const { DriveWorld } = __require("src/three/gameScene.js");
-const { feedPowertrain, silenceSound } = __require("src/ui/soundControl.js");
+const { feedPowertrain, silenceSound, crashSound } = __require("src/ui/soundControl.js");
 const { viewModePref, qualityPref } = __require("src/ui/view3d.js");
 
 let best = 0;
@@ -15916,16 +16165,24 @@ function createDrivingGamePage() {
     inp.steer = steerS;
     if (game.paused) return;
     game.step(Math.min(dt, 0.05));
-    feedPowertrain(game.pt, game.pt.snapshot());
+    if (game.state !== 'crash') feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
       ui.crashShown = true;
-      if (world) world.shake(0.7);
+      const ci = game.crashInfo;
+      silenceSound(); // motor stop etti: ses hemen kesilir
+      crashSound(ci.intensity);
+      if (world) world.crashFx(ci.point.x, ci.point.y, ci.hitColor, ci.intensity, ci.kmh / 3.6);
       best = Math.max(best, game.crashInfo.score);
       try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
+      ui.hud.message('', '');
+    }
+    // Sonuç paneli savrulma görüldükten sonra (≈ 1 s) açılır
+    if (game.state === 'crash' && !ui.crashMsg && (!game.crashAnim || game.crashAnim.t > 1.0)) {
+      ui.crashMsg = true;
       ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
       ui.hud.center.appendChild(ui.restart);
     }
-    if (game.state !== 'crash') ui.crashShown = false;
+    if (game.state !== 'crash') { ui.crashShown = false; ui.crashMsg = false; }
   }
 
   function draw(dt = 1 / 60) {

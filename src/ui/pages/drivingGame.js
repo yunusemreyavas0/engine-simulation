@@ -7,7 +7,7 @@ import { pageHeader, card, shouldIgnoreKey } from '../components.js';
 import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi.js';
 import { DrivingGame } from '../../game/driving.js';
 import { DriveWorld } from '../../three/gameScene.js';
-import { feedPowertrain, silenceSound } from '../soundControl.js';
+import { feedPowertrain, silenceSound, crashSound } from '../soundControl.js';
 import { viewModePref, qualityPref } from '../view3d.js';
 
 let best = 0;
@@ -124,16 +124,24 @@ export function createDrivingGamePage() {
     inp.steer = steerS;
     if (game.paused) return;
     game.step(Math.min(dt, 0.05));
-    feedPowertrain(game.pt, game.pt.snapshot());
+    if (game.state !== 'crash') feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
       ui.crashShown = true;
-      if (world) world.shake(0.7);
+      const ci = game.crashInfo;
+      silenceSound(); // motor stop etti: ses hemen kesilir
+      crashSound(ci.intensity);
+      if (world) world.crashFx(ci.point.x, ci.point.y, ci.hitColor, ci.intensity, ci.kmh / 3.6);
       best = Math.max(best, game.crashInfo.score);
       try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
+      ui.hud.message('', '');
+    }
+    // Sonuç paneli savrulma görüldükten sonra (≈ 1 s) açılır
+    if (game.state === 'crash' && !ui.crashMsg && (!game.crashAnim || game.crashAnim.t > 1.0)) {
+      ui.crashMsg = true;
       ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
       ui.hud.center.appendChild(ui.restart);
     }
-    if (game.state !== 'crash') ui.crashShown = false;
+    if (game.state !== 'crash') { ui.crashShown = false; ui.crashMsg = false; }
   }
 
   function draw(dt = 1 / 60) {
