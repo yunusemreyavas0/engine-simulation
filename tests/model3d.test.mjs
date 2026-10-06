@@ -1,7 +1,7 @@
 // 3D modeller Node'da kurulabiliyor mu (DOM'suz), parçalar eksiksiz mi, geometri sayısal olarak sağlam mı?
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINES } from '../data/engines.js';
+import { ENGINES, getEngine } from '../data/engines.js';
 import { buildEngine3D } from '../src/three/engine3d.js';
 import { buildMotor3D } from '../src/three/motors3d.js';
 import { reducerRatio } from '../src/three/electric3d.js';
@@ -114,5 +114,37 @@ test('manuel şanzıman: her vites çiftinde alın modülü ortak eksen mesafesi
   for (const g of MANUAL_5.gears) {
     const mt = (2 * 78) / (g.z1 + g.z2);
     assert.ok(Math.abs(centerDistance(mt, g.z1, g.z2) - 78) < 1e-9);
+  }
+});
+
+test('BİRLİKTE 3D güç aktarma: her araç yerleşimi kurulur, simülasyonla güncellenir, tekerlekler döner', async () => {
+  const { buildPowertrain3D, layoutFor } = await import('../src/three/powertrain3d.js');
+  const { VEHICLES, getVehicle } = await import('../data/vehicles.js');
+  const { MANUAL_5, AUTOMATICS, EV_REDUCTION } = await import('../data/gearboxes.js');
+  const { Powertrain } = await import('../src/vehicle/powertrain.js');
+  assert.equal(layoutFor(getEngine('20tsi'), getVehicle('kompakt')), 'transverse');
+  assert.equal(layoutFor(getEngine('v8'), getVehicle('coupe')), 'long-front');
+  assert.equal(layoutFor(getEngine('f1'), getVehicle('f1')), 'mid');
+  assert.equal(layoutFor(getEngine('ev'), getVehicle('elektrikli')), 'ev-rear');
+  const combos = [['kompakt', '14tsi', MANUAL_5], ['coupe', 'v8', AUTOMATICS[9]], ['spor', 'w16', AUTOMATICS[5]], ['f1', 'f1', MANUAL_5], ['elektrikli', 'ev', EV_REDUCTION], ['suv', 'wankel', AUTOMATICS[4]]];
+  for (const [vid, eid, gb] of combos) {
+    const v = VEHICLES.find(x => x.id === vid);
+    const e = getEngine(eid);
+    const m = buildPowertrain3D({ engine: e, gearbox: gb, vehicle: v, quality: 'low' });
+    const ids = new Set(m.parts.map(p => p.id));
+    assert.equal(ids.size, m.parts.length, `${vid}/${eid}: parça kimlikleri benzersiz`);
+    assert.ok(ids.has('tekerlek') && ids.has('miller') && ids.has('arac'));
+    const pt = new Powertrain({ engine: e, gearbox: gb, vehicle: v, engineOn: true });
+    if (gb === MANUAL_5) pt.requestGear('1');
+    if (pt.isAuto) { pt.brake = 1; pt.requestSelector('D'); pt.brake = 0; }
+    pt.throttle = 0.6;
+    for (let i = 0; i < 120; i++) pt.step(1 / 60);
+    if (pt.v < 1) pt.v = 8; // manuelde kalkış debriyaj ister; yuvarlanan araçla dene
+    const spins = m.parts.find(p => p.id === 'tekerlek').group.children.map(g => g.children[0]);
+    for (let i = 0; i < 10; i++) m.update({ pt, snap: pt.snapshot(), dt: 1 / 60 });
+    let bad = 0;
+    m.root.traverse(o => { if (o.geometry) for (const x of o.geometry.attributes.position.array) if (!Number.isFinite(x)) bad++; });
+    assert.equal(bad, 0);
+    assert.ok(pt.v > 0.5 && Math.max(...spins.map(w => Math.abs(w.rotation.z))) > 0, `${vid}: tekerlek dönüyor`);
   }
 });

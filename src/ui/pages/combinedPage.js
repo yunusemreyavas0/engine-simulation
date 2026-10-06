@@ -16,6 +16,8 @@ import { drawGauge } from '../../render/gauge.js';
 import { drawRoadScene } from '../../render/roadScene.js';
 import { drawRoadRearScene } from '../../render/roadRearScene.js';
 import { carStyleFor } from '../../../data/carStyles.js';
+import { create3DPanel } from '../view3d.js';
+import { buildPowertrain3D } from '../../three/powertrain3d.js';
 import { Powertrain, clutchEngagement } from '../../vehicle/powertrain.js';
 import { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } from '../../vehicle/traction.js';
 import { axleLoads } from '../../vehicle/vehicle.js';
@@ -60,6 +62,10 @@ export function createCombinedPage() {
     feedPowertrain(pt, snap);
     if (ui.shiftBox) buildShifter();
     for (const c of Object.values(charts)) c.cacheKey = null;
+    // 3D güç aktarma modeli yalnızca motor/şanzıman/araç değişince yeniden kurulur
+    const key = `${pt.engine.id}|${pt.gb.id || pt.gb.name}|${pt.veh.id}`;
+    if (ui.p3d && ui.p3dKey && key !== ui.p3dKey) { ui.p3dKey = key; ui.p3d.rebuild(false); }
+    else if (ui.p3d && !ui.p3dKey) { ui.p3dKey = key; ui.p3d.setVisible(true); } // ilk kurulum (pt hazır)
   }
 
   function buildShifter() {
@@ -144,6 +150,15 @@ export function createCombinedPage() {
     const rearView = createCanvas(scCard, { aspect: 2.3, minHeight: 280, maxHeight: 460 });
     rearView.wrap.style.display = 'none';
     root.appendChild(h('div', { style: { marginTop: '14px' } }, scCard));
+
+    // ---------- 3D güç aktarma (2D sahneyle birlikte, aynı simülasyon) ----------
+    ui.p3d = create3DPanel({
+      title: '3D güç aktarma — motor + şanzıman + tekerlekler',
+      hint: '1. ve 2. menüdeki modellerin aynısı, araçtaki yerinde; simülasyonla eş zamanlı (dönüşler 40× yavaşlatılmış)',
+      build: q => buildPowertrain3D({ engine: pt.engine, gearbox: pt.gb, vehicle: pt.veh, quality: q }),
+      getState: () => ({ pt, snap }),
+    });
+    root.appendChild(h('div', { style: { marginTop: '14px' } }, ui.p3d.el));
 
     // ---------- Gösterge + tork zinciri ----------
     const gCard = card({ title: 'Gösterge paneli' });
@@ -267,8 +282,9 @@ export function createCombinedPage() {
     return S.style;
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (ui.ign) ui.ign.update();
+    if (ui.p3d) ui.p3d.draw(dt);
     const s = snap;
     const veh = pt.veh;
     const timer = { ...s.timer, now: s.timer.state === 'run' ? s.time - s.timer.t0 : 0 };
@@ -484,11 +500,12 @@ export function createCombinedPage() {
 
   function unmount() {
     views.forEach(v => v.destroy());
+    if (ui.p3d) ui.p3d.destroy();
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
   }
 
-  return { title: 'Birlikte', mount, update, draw, unmount, state: S, get pt() { return pt; } };
+  return { title: 'Birlikte', mount, update, draw, unmount, state: S, get pt() { return pt; }, get p3d() { return ui.p3d; } };
 }
 
 function checkboxEl(label, value, onChange) {
