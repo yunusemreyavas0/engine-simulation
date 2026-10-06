@@ -81,3 +81,70 @@ test('sürüş oyunu: manuel + otomatik debriyaj yardımı ile kalkış ve vites
   assert.ok(g.pt.running);
   assert.ok(g.pt.v * 3.6 > 30, `hız ${g.pt.v * 3.6}`);
 });
+
+import { ParkingGame, SCENARIOS, HOLD_TIME } from '../src/game/parking.js';
+import { boxCorners as corners, pointInBox as pin2 } from '../src/game/physics.js';
+
+function poseFor(slot) {
+  const mid = CAR_DIMS.length / 2 - CAR_DIMS.rearOverhang;
+  return { x: slot.cx - mid * Math.sin(slot.psi), y: slot.cy - mid * Math.cos(slot.psi), psi: slot.psi };
+}
+
+test('park senaryoları: başlangıçta çarpışma yok, yuva boş ve aracın sığacağı kadar büyük', () => {
+  assert.ok(SCENARIOS.length >= 6);
+  const types = new Set(SCENARIOS.map(s => s.type));
+  for (const t of ['perpendicular', 'parallel', 'angled45', 'reversePerp']) assert.ok(types.has(t), t);
+  for (const sc of SCENARIOS) {
+    const g = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: sc });
+    assert.ok(!sc.obstacles.some(o => boxesOverlap(g.box(), o)), `${sc.id} başlangıç`);
+    const inSlot = carBox(poseFor(sc.slot), CAR_DIMS);
+    assert.ok(!sc.obstacles.some(o => boxesOverlap(inSlot, o)), `${sc.id} yuva dolu`);
+    assert.ok(corners(inSlot).every(c => pin2(c, sc.slot)), `${sc.id} araç sığmıyor`);
+  }
+});
+
+test('park: yuvada, doğru açıda ve ~1 s durunca "Tebrikler" (success); yanlış açıda başarı yok', () => {
+  for (const sc of SCENARIOS) {
+    const g = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: sc });
+    g.start();
+    run(g, 3.1);
+    g.pose = poseFor(sc.slot);
+    g.lastFree = { ...g.pose };
+    const hold = gg => { gg.input.brake = 1; };
+    run(g, HOLD_TIME * 0.5, hold);
+    assert.equal(g.state, 'run', 'erken başarı olmamalı');
+    run(g, HOLD_TIME * 0.7, hold);
+    assert.equal(g.state, 'success', sc.id);
+    assert.equal(g.result.collisions, 0);
+  }
+  const sc = SCENARIOS[0];
+  const g = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: sc });
+  g.start();
+  run(g, 3.1);
+  g.pose = { ...poseFor(sc.slot), psi: sc.slot.psi + 0.35 };
+  g.lastFree = { ...g.pose };
+  run(g, 2, gg => { gg.input.brake = 1; });
+  assert.equal(g.state, 'run');
+});
+
+test('park: duvara çarpınca araç durur ve çarpışma bir kez sayılır; geri viteste araç geri gider', () => {
+  const sc = SCENARIOS[0];
+  const g = new ParkingGame({ engine: getEngine('20tdi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('sedan'), scenario: sc });
+  g.start();
+  run(g, 3.1);
+  g.shift('D');
+  // Komşu yuvadaki park etmiş araca doğru düz ilerle
+  g.pose = { x: -1, y: sc.slot.cy - 3.0, psi: Math.PI / 2 };
+  g.lastFree = { ...g.pose };
+  run(g, 12, gg => { gg.input.throttle = 0.5; });
+  assert.ok(g.collisions >= 1, `çarpışma ${g.collisions}`);
+  assert.ok(g.collisions <= 3, 'temas sürerken tekrar sayılmamalı');
+  const p = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: SCENARIOS[2] });
+  p.start();
+  run(p, 3.1);
+  p.shift('R');
+  const y0 = p.pose.y;
+  run(p, 3, gg => { gg.input.throttle = 0.2; });
+  assert.ok(p.pose.y < y0 - 0.5, `geri gitmedi: ${p.pose.y - y0}`);
+  assert.ok(p.sensor < 5);
+});

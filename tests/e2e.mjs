@@ -79,6 +79,8 @@ export const ROUTES = [
   ['birlikte', '#/birlikte', ACT.combined],
   ['birlikte-arka', '#/birlikte', `${ACT.combined} window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); ${wait}`],
   ['surus', '#/surus', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 2500));`],
+  ['park', '#/park', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 1500)); window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }));`],
+  ['park-ustten', '#/park', `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); await new Promise(r => setTimeout(r, 1200));`],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],
 ];

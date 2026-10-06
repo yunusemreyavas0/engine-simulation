@@ -3,12 +3,13 @@
 // yanal hareket bisiklet modeliyle (hıza duyarlı direksiyon sınırı) hesaplanır.
 import { Powertrain } from '../vehicle/powertrain.js';
 import { bicycleStep, steerLimit, carBox, boxesOverlap, rng, CAR_DIMS } from './physics.js';
+import { COUNTDOWN, applyClutch, requestShift, countdownStep, countdownText } from './controls.js';
 
 export const LANE_W = 3.6;
 export const LANES = [-LANE_W, 0, LANE_W];
 export const ROAD_HALF = LANE_W * 1.5; // yol yarı genişliği (kenar çizgileri)
 export const RAIL_X = ROAD_HALF + 1.2; // bariyerler
-export const COUNTDOWN = ['3', '2', '1', 'START'];
+export { COUNTDOWN };
 
 const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f99, 0x6b2fd6];
 
@@ -56,8 +57,7 @@ export class DrivingGame {
   }
 
   get countdownText() {
-    if (this.state !== 'countdown') return this.state === 'run' && this.time < 0.8 ? 'START' : '';
-    return COUNTDOWN[Math.min(3, Math.floor(this.cd))];
+    return countdownText(this);
   }
 
   playerBox() {
@@ -71,31 +71,12 @@ export class DrivingGame {
   step(dt) {
     const pt = this.pt;
     const inp = this.input;
-    if (this.state === 'countdown') {
-      this.cd += dt;
-      if (pt.engineState === 'off' && !pt.crank) pt.startEngine();
-      if (this.cd >= 3) {
-        this.state = 'run';
-        this.time = 0;
-        if (pt.isAuto) pt.requestSelector('D');
-      }
-    }
+    if (this.state === 'countdown' && countdownStep(this, dt) && pt.isAuto) pt.requestSelector('D');
     const live = this.state === 'run';
     pt.throttle = live ? inp.throttle : 0;
     pt.brake = live ? inp.brake : this.state === 'crash' ? 1 : 0.3;
     // Manuel + otomatik debriyaj yardımı: kalkışta santrifüj kavrama gibi devirle kavrar, vites değişiminde ayrılır
-    if (!pt.isAuto && !pt.isEV) {
-      if (this.cfg.autoClutch) {
-        let c = 0;
-        if (this.autoShiftT > 0) { this.autoShiftT -= dt; c = Math.min(1, this.autoShiftT / 0.3); }
-        else if (pt.gear !== 'N' && Math.abs(pt.v) < 4) {
-          const e = pt.engine;
-          c = Math.max(0, Math.min(1, 1 - (pt.rpm - e.idleRpm - 150) / 1300));
-          if (inp.throttle < 0.05 && Math.abs(pt.v) < 0.5) c = 1;
-        }
-        pt.clutch = Math.max(c, inp.clutch);
-      } else pt.clutch = inp.clutch;
-    }
+    applyClutch(pt, inp, this, this.cfg.autoClutch, dt);
     pt.step(dt);
     // Yanal: bisiklet modeli
     const v = pt.v;
@@ -148,9 +129,6 @@ export class DrivingGame {
 
   // Vites isteği (manuel): otomatik debriyaj yardımı açıkken debriyajı kısa süre ayırır
   shift(target) {
-    const pt = this.pt;
-    if (pt.isAuto || pt.isEV) return pt.isEV ? pt.requestEVSelector(target) : pt.requestSelector(target);
-    if (this.cfg.autoClutch) { this.autoShiftT = 0.65; pt.clutch = 1; }
-    return pt.requestGear(target);
+    return requestShift(this.pt, target, this, this.cfg.autoClutch);
   }
 }

@@ -349,3 +349,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
   .hud-center .hud-big { font-size: 46px; }
   .hud-bl { bottom: 84px; font-size: 12px; }
 }
+.park-sensor { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 6px; pointer-events: none; color: #fff; }
+.park-sensor:empty { display: none; }
+.park-sensor.green { background: rgba(63,207,110,.7); }
+.park-sensor.amber { background: rgba(245,176,65,.85); color: #1b1300; }
+.park-sensor.red { background: rgba(255,60,60,.9); }

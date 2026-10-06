@@ -201,6 +201,6 @@ export function buildTrafficCar(color, len = 4.4, width = 1.85) {
     l.position.set(-2.21, 0.72, s * 0.65);
     inner.add(l);
   }
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData.sharedGeom = true; } });
   return g;
 }

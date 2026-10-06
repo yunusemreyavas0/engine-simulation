@@ -1,7 +1,7 @@
 # İlerleme
 
 > **YARIM: 3. tur devam ediyor** — eksik aşamalar:
-> G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+> 3D-6 cila/docs (README, ekran görüntüleri, son kontroller). (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
 
 ## 3. tur özeti
 1. 2. tur PR'ı main'e birleştirilmişti; dal güncel main'den devam ediyor.
@@ -22,7 +22,11 @@
    direksiyon, trafik, SAT çarpışma, bariyer, skor, 3-2-1-START ve otomatik marş, manuelde otomatik debriyaj yardımı),
    `src/three/car3d.js` (kırmızı coupe + trafik araçları), `src/three/gameScene.js` (sonsuz yol, ağaçlar, tabelalar, takip
    kamerası, tema), `src/ui/gameUi.js` (kurulum, küçük HUD, dokunmatik düğmeler). Oyun testleri `tests/game.test.mjs`.
-8. Doğrulama: 107 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+8. **G2 tamam (Park Oyunu, 5. menü `#/park`):** `src/game/parking.js` — 6 senaryo (dik ileri, 45° çapraz, paralel orta,
+   geri geri dik, paralel dar, geri geri dik dar), bisiklet modeli (en çok ≈34° direksiyon), çarpışma sayımı (temas başına bir),
+   park sensörü + bip, başarı: 4 köşe yuvada + açı toleransı + 1 s durma + çarpışmasız → "Tebrikler!", sonraki/tekrar.
+   Takip/üstten kamera (V). Ortak kontroller `src/game/controls.js` (geri sayım, debriyaj yardımı, vites).
+9. Doğrulama: 110 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
 
 ## 3. tur bilinen sorunlar
 - BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
@@ -39,6 +43,8 @@
   Skor = gidilen mesafe/10 + geçilen araç × 25. Bariyere değmek de çarpışma sayılır. En iyi skor localStorage'da.
 - Varsayım: Manuelde "Otomatik debriyaj" varsayılan açıktır: kalkışta debriyaj devirle kavrar (santrifüj kavrama gibi), vites
   değiştirirken 0,65 s ayrılıp yumuşak kavranır. Kapatılırsa C tuşu tamamen oyuncudadır.
+- Varsayım: Park oyununda gaz pedalı %60 ile sınırlandı (park hızında hassas kontrol). Otomatikte vites değiştirirken fren basılı
+  sayılır (vites kilidi oyunda engel olmasın). START anında otomatik şanzıman D'ye alınır.
 - Varsayım: Oyunlarda direksiyon yalnızca ←/→ oklarıyla; W/S veya ↑/↓ gaz/fren; D/R/N/P otomatik seçici, 1–5/R/N manuel vites,
   C debriyaj, K marş (BİRLİKTE sayfasıyla aynı tuşlar korunur, A/D direksiyona verilmedi çünkü D = Drive).
 

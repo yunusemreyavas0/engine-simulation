@@ -94,3 +94,24 @@ export function feedPowertrain(pt, s) {
     boost: e.boostBar ? s.boostBar / e.boostBar : 0,
   });
 }
+
+// Kısa uyarı sesi (park sensörü)
+export function beep(freq = 1800, dur = 0.07, vol = 0.18) {
+  if (!S.sound || !S.enabled) return;
+  const ctx = S.sound.ctx;
+  try {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.value = freq;
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol * S.volume, t + 0.005);
+    g.gain.setValueAtTime(vol * S.volume, t + dur);
+    g.gain.linearRampToValueAtTime(0, t + dur + 0.01);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  } catch { /* yok say */ }
+}

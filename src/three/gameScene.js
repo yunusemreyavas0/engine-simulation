@@ -234,3 +234,108 @@ export class DriveWorld extends GameScene {
     this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R', accel: pt.aFilt }, dt);
   }
 }
+
+// ---------- Park dünyası ----------
+export class ParkWorld extends GameScene {
+  constructor(container, opts) {
+    super(container, opts);
+    this.scene.fog.near = 60;
+    this.scene.fog.far = 220;
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: GRASS.light, roughness: 1 }));
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    this.scene.add(this.ground);
+    this.lot = new THREE.Mesh(new THREE.PlaneGeometry(40, 70), new THREE.MeshStandardMaterial({ color: 0x353a41, roughness: 0.95 }));
+    this.lot.rotation.x = -Math.PI / 2;
+    this.lot.position.set(1, 0.01, -20);
+    this.lot.receiveShadow = true;
+    this.scene.add(this.lot);
+    this.items = [];
+    this.camBack = 7;
+    this.camUp = 4.2;
+  }
+
+  clearItems() {
+    for (const o of this.items) {
+      this.scene.remove(o);
+      o.traverse(c => { if (c.material && !c.userData.shared) c.material.dispose(); if (c.geometry && !c.userData.sharedGeom) c.geometry.dispose(); });
+    }
+    this.items = [];
+  }
+
+  add(o) { this.scene.add(o); this.items.push(o); return o; }
+
+  // Yuva çizgisi (U biçimli, ön tarafı açık) — kutu: { cx, cy, hw, hl, psi }
+  slotLines(b, color = 0xf2f4f7, w = 0.12, open = true) {
+    const g = new THREE.Group();
+    const m = new THREE.MeshBasicMaterial({ color });
+    const seg = (x, z, sx, sz) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), m); p.position.set(x, 0.025, z); g.add(p); };
+    // yerel: ileri −Z (ψ yönü), sağ +X
+    seg(-b.hw, 0, w, b.hl * 2);
+    seg(b.hw, 0, w, b.hl * 2);
+    seg(0, b.hl, b.hw * 2 + w, w); // arka (yuvanın dibi)
+    if (!open) seg(0, -b.hl, b.hw * 2 + w, w);
+    g.position.set(b.cx, 0, -b.cy);
+    g.rotation.y = -b.psi;
+    return g;
+  }
+
+  load(sc) {
+    this.clearItems();
+    this.sc = sc;
+    // Hedef yuva: yeşil yarı saydam zemin + çizgiler
+    const s = sc.slot;
+    this.slotMat = new THREE.MeshBasicMaterial({ color: 0x3fcf6e, transparent: true, opacity: 0.25, depthWrite: false });
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(s.hw * 2, s.hl * 2).rotateX(-Math.PI / 2), this.slotMat);
+    fill.position.set(s.cx, 0.02, -s.cy);
+    fill.rotation.y = -s.psi;
+    this.add(fill);
+    this.add(this.slotLines(s, 0xffd166, 0.14, sc.type === 'parallel' ? false : true));
+    // Yön oku (hedef: aracın burnu bu yöne)
+    // Ok ucu şekilde +y'de; rotateX(−90°) sonrası −Z'ye (aracın ileri yönü) bakar
+    const arrowShape = new THREE.Shape([new THREE.Vector2(0, 0.9), new THREE.Vector2(-0.45, -0.1), new THREE.Vector2(-0.15, -0.1), new THREE.Vector2(-0.15, -0.8), new THREE.Vector2(0.15, -0.8), new THREE.Vector2(0.15, -0.1), new THREE.Vector2(0.45, -0.1)]);
+    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8 }));
+    arrow.position.set(s.cx, 0.03, -s.cy);
+    arrow.rotation.y = -s.psi;
+    this.add(arrow);
+    for (const o of sc.obstacles) {
+      if (o.kind === 'car') {
+        const c = buildTrafficCar(o.color);
+        c.position.set(o.cx, 0, -o.cy);
+        c.rotation.y = -o.psi;
+        this.add(c);
+        this.add(this.slotLines({ ...o, hw: s.type === 'parallel' ? 1.2 : Math.min(1.5, s.hw), hl: Math.max(2.75, o.hl + 0.4) }, 0xf2f4f7, 0.12, sc.type !== 'parallel'));
+      } else {
+        const h2 = o.kind === 'curb' ? 0.16 : 1.3;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(o.hw * 2, h2, o.hl * 2), new THREE.MeshStandardMaterial({ color: o.kind === 'curb' ? 0xb9bec5 : 0x8d96a1, roughness: 0.9 }));
+        m.position.set(o.cx, h2 / 2, -o.cy);
+        m.rotation.y = -o.psi;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        this.add(m);
+      }
+    }
+    this.snap = true;
+  }
+
+  sync(game, dt) {
+    const pt = game.pt;
+    const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
+    if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
+    this.wheelAngle = (this.wheelAngle || 0) + (pt.v / 0.335) * dt;
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt }, dt);
+    if (this.camMode === 'top') {
+      // Üstten: araç ile yuvanın ortası, aradaki mesafeye göre yükseklik
+      const s = game.sc.slot;
+      const mx = (this.car.group.position.x + s.cx) / 2;
+      const mz = (this.car.group.position.z - s.cy) / 2;
+      const d = Math.hypot(this.car.group.position.x - s.cx, this.car.group.position.z + s.cy);
+      const hgt = Math.max(14, d * 1.25 + 8) * (this.camera.aspect < 1 ? 1.6 : 1);
+      this.camPos.set(mx, hgt, mz + 0.01);
+      this.camLook.set(mx, 0, mz);
+      this.camera.position.copy(this.camPos);
+      this.camera.up.set(0, 0, -1);
+      this.camera.lookAt(this.camLook);
+    }
+  }
+}
