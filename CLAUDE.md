@@ -22,7 +22,10 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
 - `src/render/` — Canvas çizimleri (kesit, dişliler, grafikler)
 - `src/ui/` — sayfalar ve arayüz bileşenleri
 - `src/audio/` — Web Audio motor sesi sentezi (yeniden kullanılabilir modül; ileride oyunlar da kullanacak)
-- `src/core/theme.js` — Koyu/Açık tema ve canvas renk jetonları (ileride 3D sahneler de kullanacak)
+- `src/core/theme.js` — Koyu/Açık tema ve canvas renk jetonları (3D sahneler de kullanır)
+- `src/vendor/` — üçüncü taraf hazır dosyalar (Three.js r160, MIT; elle düzenlenmez)
+- `src/three/` — 3D görüntüleyici ve prosedürel modeller (motorlar, şanzımanlar, araç)
+- `src/game/` — oyun mantığı (sürüş/park fiziği, trafik, çarpışma, başarı koşulu; DOM'suz, test edilir)
 - `data/` — motor, şanzıman, araç ve sözlük verileri (JS modülü; JSON değil, file:// için)
 - `tests/` — `node --test tests/*.test.mjs` ile birim testleri; `tests/e2e.mjs` Playwright ile ekran görüntüsü
 - `tools/bundle.mjs` — bağımlılıksız paketleyici; `docs/` — plan, ilerleme, formüller
@@ -42,4 +45,6 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
   (konsol hatası kontrolü + `docs/screenshots/` ekran görüntüleri), sonra commit + push.
 - İlerleme ve varsayımlar `docs/PROGRESS.md`'de; formüller `docs/FORMULLER.md`'de.
 - Yalnızca `claude/zen-faraday-35cs4b` dalında çalış; main'e dokunma. PR yalnızca turun en sonunda açılır.
-- 3D modeller ve oyunlar ayrı bir turda yapılacak.
+- 3D: Three.js yalnızca `src/vendor/three.module.min.js` üzerinden içe aktarılır; model dosyası yok, her şey prosedürel.
+  WebGL bağlamı yalnızca 3D sekmesi veya oyun açıkken yaşar (kapatınca `dispose`).
+- E2E'de 3D için headless Chromium yazılım GL (SwiftShader) ile çalışır.

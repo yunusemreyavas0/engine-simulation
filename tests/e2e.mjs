@@ -30,6 +30,7 @@ const WIDTH = Number(argVal('--width', 1440));
 
 const wait = 'await new Promise(r => setTimeout(r, 400));';
 // Etkileşim senaryoları (sayfa içinde çalışır)
+const click3d = `[...document.querySelectorAll('.view-tabs button')].find(b => b.textContent.includes('3D')).click();`;
 const ACT = {
   engine: `const p = window.__sim.page; p.state.eng = 'crank'; await new Promise(r => setTimeout(r, 1600)); p.state.speed = 0.1; ${wait} p.state.paused = true; p.state.deg = 375; ${wait}`,
   manual: `const p = window.__sim.page; p.pt.startEngine(); p.state.clutchHold = true; await new Promise(r => setTimeout(r, 1200)); p.pt.requestGear('1'); ${wait} p.state.throttle = 0.5; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 2500));`,
@@ -42,6 +43,19 @@ const ACT = {
 export const ROUTES = [
   ['home', '#/'],
   ['motor-14tsi', '#/motor/14tsi', ACT.engine],
+  ['motor-14tsi-3d', '#/motor/14tsi', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1500));`],
+  ['motor-v8-3d', '#/motor/v8', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-w16-3d', '#/motor/w16', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-b4-3d', '#/motor/b4', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-v6-3d', '#/motor/v6', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-20tdi-3d', '#/motor/20tdi', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-wankel-3d', '#/motor/wankel', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-hibrit-3d', '#/motor/hibrit', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
+  ['motor-ev-3d', '#/motor/ev', `${click3d} ${ACT.ev} await new Promise(r => setTimeout(r, 1500));`],
+  ['sanziman-manuel-3d', '#/sanziman/manuel', `${click3d} ${ACT.manual} await new Promise(r => setTimeout(r, 1500));`],
+  ['sanziman-otomatik9-3d', '#/sanziman/otomatik/9', `${click3d} ${ACT.auto} await new Promise(r => setTimeout(r, 1500));`],
+  ['motor-14tsi-3d-patlat', '#/motor/14tsi', `${click3d} ${ACT.engine} const ex = document.querySelector('.v3-controls input[type=range]'); ex.value = 60; ex.dispatchEvent(new Event('input')); [...document.querySelectorAll('.v3-item')].find(b => b.textContent.startsWith('Piston'))?.click(); await new Promise(r => setTimeout(r, 2500));`],
+  ['motor-14tsi-3d-kesit', '#/motor/14tsi', `${click3d} ${ACT.engine} const cb = document.querySelector('.v3-controls input[type=checkbox]'); cb.checked = true; cb.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 2500));`],
   ['motor-16tdi', '#/motor/16tdi'],
   ['motor-20tdi', '#/motor/20tdi'],
   ['motor-20tsi', '#/motor/20tsi'],
@@ -64,6 +78,9 @@ export const ROUTES = [
   ['sanziman-otomatik9', '#/sanziman/otomatik/9', ACT.auto],
   ['birlikte', '#/birlikte', ACT.combined],
   ['birlikte-arka', '#/birlikte', `${ACT.combined} window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); ${wait}`],
+  ['surus', '#/surus', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 2500));`],
+  ['park', '#/park', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 1500)); window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }));`],
+  ['park-ustten', '#/park', `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); await new Promise(r => setTimeout(r, 1200));`],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],
 ];
@@ -92,7 +109,8 @@ async function run() {
   const srv = await startServer();
   const base = `http://127.0.0.1:${srv.address().port}/index.html`;
   const fileBase = pathToFileURL(join(ROOT, 'index.html')).href;
-  const browser = await playwright.chromium.launch();
+  // 3D/oyunlar için yazılım GL (SwiftShader)
+  const browser = await playwright.chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const ctx = await browser.newContext(MOBILE
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
     : { viewport: { width: WIDTH, height: 1000 }, deviceScaleFactor: 1 });

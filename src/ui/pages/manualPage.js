@@ -1,5 +1,7 @@
 // ŞANZIMAN → Manuel: debriyaj, giriş/çıkış milleri, dişliler, senkromeç, vites kolu, diferansiyel.
 // Altta gerçek zamanlı güç aktarma simülasyonu çalışır (motor + debriyaj + şanzıman + araç).
+import { viewTabs, viewModePref, create3DPanel } from '../view3d.js';
+import { buildManual3D, buildAuto3D } from '../../three/gearbox3d.js';
 import { feedPowertrain } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
@@ -107,7 +109,26 @@ export function createManualPage() {
       { key: 'acc', label: '[[ivme|İvme]]', unit: 'm/s²' },
     ]);
     gCard.appendChild(ui.stats.el);
-    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, schCard, gCard));
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, schCard, gCard);
+    ui.p3d = create3DPanel({
+      title: '3D model — 5 ileri manuel şanzıman',
+      phaseToggle: false,
+      hint: 'Gerçek diş sayılı evolvent helis dişliler, simülasyonla eş zamanlı',
+      build: q => buildManual3D(gb, { quality: q }),
+      getState: () => ({ angles: S.angles, engagement: clutchEngagement(pt.clutch), gear: pt.gear, shiftTarget: pt.shift ? pt.shift.target : null, dt: 1 / 60 }),
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      ui.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
 
     // ---------- Ayrıntılar ----------
     const meshCard = card({ title: 'Kim kimi sürüyor? (dişliler önden)', hint: '[[disliorani|Oran]] = sürülen / süren · dönüş görseli yavaşlatıldı' });
@@ -139,7 +160,7 @@ export function createManualPage() {
         'toplam oran = vites oranı × son tahrik oranı.'))));
 
     charts.sr = new Chart(srView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Motor devri [d/dk]' });
-    views = [schView, gaugeView, meshView, syncView, srView, difView];
+    views = [schView, gaugeView, meshView, syncView, srView, difView, { destroy: () => ui.p3d.destroy() }];
     Object.assign(ui, { schView, gaugeView, meshView, syncView, srView, difView });
 
     keyDown = e => {
@@ -184,15 +205,17 @@ export function createManualPage() {
     a.output += rpmToRadS(snap.outputRpm) * k;
     a.ring += rpmToRadS(snap.wheelRpm) * k;
     a.wheel += rpmToRadS(snap.wheelRpm) * k;
+    a.engine = (a.engine || 0) + rpmToRadS(snap.rpm) * k;
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (ui.ign) ui.ign.update();
+    if (ui.is3d) ui.p3d.draw(dt);
     const s = snap;
     const e = clutchEngagement(pt.clutch);
     const slipRpm = s.rpm - Math.abs(s.inputRpm);
     const slipping = e > 0.02 && e < 0.999 && Math.abs(slipRpm) > 30 && pt.gear !== 'N' && !s.locked;
-    drawGearboxSchematic(ui.schView, {
+    if (!ui.is3d) drawGearboxSchematic(ui.schView, {
       gb, engagement: e, slipping, gear: pt.gear, shift: pt.shift, inputRpm: s.inputRpm, outputRpm: s.outputRpm,
       wheelRpm: s.wheelRpm, engineRpm: s.rpm, running: s.running, kmh: s.kmh, angles: S.angles,
       flow: pt.gear !== 'N' && e > 0.05,

@@ -19,7 +19,7 @@ function frame(t) {
   if (active) {
     try {
       if (active.update) active.update(dt);
-      if (active.draw) active.draw();
+      if (active.draw) active.draw(dt);
     } catch (err) {
       console.error(err);
       active = null; // sonsuz hata döngüsünü engelle

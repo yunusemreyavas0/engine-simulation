@@ -119,6 +119,16 @@ export class Powertrain {
     if (this.messages.length > 6) this.messages.shift();
   }
 
+  // Çarpışma (oyunlar): araç ve tekerlekler aniden durur. Manuelde kavrama kilidi açılır (gerekirse motor stop eder).
+  haltVehicle() {
+    this.v = 0;
+    this.ww = 0;
+    this.accel = 0;
+    this.aFilt = 0;
+    if (!this.isEV && !this.isAuto) this.locked = false;
+    if (this.isAuto && this.auto.effectiveRatio() !== 0) this.wt = 0;
+  }
+
   get rpm() {
     return radSToRpm(Math.abs(this.we));
   }

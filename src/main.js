@@ -14,6 +14,8 @@ import { createManualPage } from './ui/pages/manualPage.js';
 import { createAutomaticPage } from './ui/pages/automaticPage.js';
 import { createCombinedPage } from './ui/pages/combinedPage.js';
 import { createFormulasPage } from './ui/pages/formulas.js';
+import { createDrivingGamePage } from './ui/pages/drivingGame.js';
+import { createParkingGamePage } from './ui/pages/parkingGame.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -33,6 +35,10 @@ function pageFor(route) {
         : createManualPage();
     case 'birlikte':
       return createCombinedPage();
+    case 'surus':
+      return createDrivingGamePage();
+    case 'park':
+      return createParkingGamePage();
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':

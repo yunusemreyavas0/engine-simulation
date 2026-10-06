@@ -3,6 +3,8 @@
 Araç motoru ve şanzımanı için tarayıcıda çalışan, **fiziğe dayalı ve eğitici** bir simülasyon.
 Arayüz Türkçedir; altı çizili terimlerin üzerine gelince (veya Tab ile odaklanınca / dokununca) Wikipedia önizlemesi gibi kısa bir açıklama kartı çıkar.
 Sağ üstte **motor sesi** (aç/kapat, düzey) ve **Koyu/Açık tema** düğmeleri vardır.
+Motor ve şanzıman sayfalarında **2D Kesit | 3D Model** sekmesi vardır; ayrıca **Sürüş Oyunu** ve **Park Oyunu** menüleri bulunur.
+3D için yerel Three.js r160 kopyası kullanılır (CDN yok, model dosyası yok: tüm parçalar parametrik üretilir).
 
 > ≈ Tüm motor, şanzıman ve araç verileri **gerçeğe yakın temsili (yaklaşık) değerlerdir**;
 > belirli bir modelin resmi verisi değildir. Formüller: [docs/FORMULLER.md](docs/FORMULLER.md)
@@ -36,12 +38,18 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 | **2 · ŞANZIMAN – Manuel** | Debriyaj (kayma dahil), giriş/çıkış milleri, 5 ileri + geri dişli çiftleri, senkromeç kesiti, H vites kolu, diferansiyel; "kim kimi sürüyor" dişli çizimi, hız–devir diyagramı ve oran tablosu. |
 | **2 · ŞANZIMAN – Otomatik** | Tork konvertörü (pompa/türbin/stator/kilitleme), 4 / 5 / 9 ileri seçenekleri (Ravigneaux + arka planet setleri; oranlar diş sayılarından Willis denklemleriyle), kavrama/fren şeması ve tablosu, sadeleştirilmiş hidrolik, geçiş evreleri, vites geçiş haritası, planet dişli laboratuvarı. |
 | **3 · BİRLİKTE** | Motor + şanzıman + araç seç; gaz, fren, debriyaj ve vitesle sür. Yandan görünüm (kırmızı spor coupe) ve arkadan 3 şeritli yol görünümü (<kbd>V</kbd>), kuvvet okları, tork zinciri (motordan yola canlı hesap), çekiş kuvveti–hız diyagramı, son 30 s grafiği. |
+| **3D Model sekmesi** | Her motorun parametrik 3D modeli: blok, kapak, conta, cıvatalar, piston + segman + pim, biyel + kapak + yatak, krank + karşı ağırlık + ana yataklar, volan, eksantrik + kam lobları, supap + yay + tutucu, zamanlama zinciri, buji/enjektör/kızdırma, turbo (çarklar, wastegate), yağ pompası; Wankel (rotor, eksantrik mil, gövde), elektrik motoru (stator sargıları, mıknatıslar, inverter, redüktör), hibrit. Şanzımanlar: debriyaj, miller, gerçek diş sayılı evolvent helis dişliler, senkromeçler, çatallar, diferansiyel; tork konvertörü, planet setleri, kavrama/fren paketleri, valf gövdesi (4/5/9 ileri). Döndür/yakınlaştır/kaydır, patlatılmış görünüm, parça listesi + açıklama, kesit düzlemi, saydam/tel kafes, 4 zaman renkleri, düşük kalite anahtarı. |
+| **4 · SÜRÜŞ OYUNU** | 3D kırmızı coupe (logosuz), 3 şeritli sonsuz yol, farklı hızlarda trafik, çarpışma ve skor. Motor/şanzıman seçimi gerçek simülasyona bağlı; 3-2-1-START; küçük HUD; dokunmatik düğmeler. |
+| **5 · PARK OYUNU** | Dik, paralel, 45° çapraz, geri geri dik park — kolaydan zora 6 senaryo; bisiklet modeli direksiyon; takip/üstten kamera; çarpışma sayısı, süre, park sensörü bip sesi; başarıda "Tebrikler!". |
 | **Sözlük / Formüller** | Terimlerin kısa açıklamaları; simülasyonda kullanılan formüller ve varsayımlar. |
 
 ## Klavye kısayolları
 - Her yerde: <kbd>K</kbd> motoru çalıştır/durdur (elektrikli araçta "Hazır")
 - Motor sayfası: <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım
 - BİRLİKTE: <kbd>V</kbd> yandan / arkadan görünüm
+- Oyunlar: <kbd>↑</kbd>/<kbd>W</kbd> gaz, <kbd>↓</kbd>/<kbd>S</kbd> fren, <kbd>←</kbd>/<kbd>→</kbd> direksiyon, <kbd>K</kbd> marş, otomatikte <kbd>D</kbd>/<kbd>R</kbd>/<kbd>N</kbd>/<kbd>P</kbd>,
+  manuelde <kbd>1</kbd>–<kbd>5</kbd>/<kbd>R</kbd>/<kbd>N</kbd> ve <kbd>C</kbd> debriyaj, <kbd>Boşluk</kbd> başla/tekrar; park oyununda <kbd>V</kbd> kamera
+- 3D görünüm: sürükle döndür, tekerlek/iki parmak yakınlaştır, sağ tık veya Shift+sürükle kaydır, tıkla parça seç
 - Sürüş (Manuel/Otomatik/Birlikte): <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut),
   <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu)
 
@@ -54,6 +62,9 @@ index.html            giriş (file:// → dist/app.bundle.js, http → src/main.
 css/main.css          stiller
 src/core/             döngü, yönlendirici, canvas, matematik, biçimlendirme, tema (theme.js), alt indis
 src/audio/            Web Audio motor sesi sentezi (engineSound.js, yeniden kullanılabilir)
+src/vendor/           Three.js r160 (MIT) yerel kopya — dist paketine dahil edilir
+src/three/            3D görüntüleyici, prosedürel motor/şanzıman/araç modelleri, oyun sahneleri
+src/game/             oyun mantığı (bisiklet modeli, SAT çarpışma, trafik, park senaryoları; DOM'suz, testli)
 src/engine/           kinematik, termodinamik çevrim, tork modeli, ateşleme, supaplar, turbo, elektrik motoru, Wankel, hibrit
 src/gearbox/          manuel, planet dişli çözücü, tork konvertörü, otomatik mantık, diferansiyel
 src/vehicle/          araç dinamiği, güç aktarma simülasyonu, çekiş diyagramı
@@ -68,7 +79,7 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 ## Geliştirici notları
 - `src/` veya `data/` değişince çift tıklama sürümünü güncellemek için: `node tools/bundle.mjs`
 - Birim testleri (fizik): `node --test tests/*.test.mjs`
-- Uçtan uca test + ekran görüntüleri: `node tests/e2e.mjs [--file] [--mobile] [--light] [--perf]` (Playwright + Chromium gerekir)
+- Uçtan uca test + ekran görüntüleri: `node tests/e2e.mjs [--file] [--mobile] [--light] [--perf]` (3D için SwiftShader yazılım GL ile) (Playwright + Chromium gerekir)
 - Hiçbir npm paketi gerekmez; testler Node 18+ ile çalışır.
 
 ## Ekran görüntüleri
@@ -80,3 +91,7 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 | ![Wankel](docs/screenshots/motor-wankel.jpg) | ![Hibrit](docs/screenshots/motor-hibrit.jpg) |
 | ![Otomatik 9 ileri](docs/screenshots/sanziman-otomatik9.jpg) | ![Arkadan yol görünümü](docs/screenshots/birlikte-arka.jpg) |
 | ![Açık tema](docs/screenshots/acik-tema-birlikte.jpg) | ![Mobil](docs/screenshots/mobil-birlikte.jpg) |
+| ![3D motor](docs/screenshots/3d-motor-14tsi.jpg) | ![3D patlatılmış](docs/screenshots/3d-motor-patlatilmis.jpg) |
+| ![3D Wankel](docs/screenshots/3d-motor-wankel.jpg) | ![3D elektrik motoru](docs/screenshots/3d-motor-ev.jpg) |
+| ![3D manuel şanzıman](docs/screenshots/3d-sanziman-manuel.jpg) | ![3D otomatik 9 ileri](docs/screenshots/3d-sanziman-otomatik9.jpg) |
+| ![Sürüş oyunu](docs/screenshots/oyun-surus.jpg) | ![Park oyunu](docs/screenshots/oyun-park.jpg) |

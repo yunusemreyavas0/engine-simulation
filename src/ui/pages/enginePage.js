@@ -2,6 +2,8 @@
 // göstergeler ve grafikler (P-V, P-α, tork/güç, anlık tork). Motor bir dinamometrede
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
 import { feedSound } from '../soundControl.js';
+import { viewTabs, viewModePref, create3DPanel } from '../view3d.js';
+import { buildMotor3D } from '../../three/motors3d.js';
 import { h, setText } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -190,9 +192,30 @@ export function createEnginePage(engine) {
       isW ? 'Her rotorun 3 yüzü 3 ayrı odacıktır; renkler o anki zamanı gösterir. Bir odacığa tıklayarak kesitte göster.'
         : 'Renkler her silindirin o anki zamanını gösterir. Bir silindire tıklayarak kesitte göster.'));
 
-    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } },
+    // 2D kesit ↔ 3D model sekmesi (2D görünüm olduğu gibi korunur)
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } },
       secCard,
-      h('div', { class: 'grid' }, gaugeCard, fireCard, boostCard)));
+      h('div', { class: 'grid' }, gaugeCard, fireCard, boostCard));
+    ui.p3d = create3DPanel({
+      title: `3D model — ${engine.name}`,
+      build: q => buildMotor3D(engine, { quality: q }),
+      getState: () => ({
+        theta: S.deg, load: S.load, running: S.eng === 'run',
+        turboSpeed: S.eng === 'run' ? 8 + 40 * (engine.boostBar ? clamp(op.boostBar / engine.boostBar, 0, 1) : 0) * Math.min(1, S.speed * 20) : 0,
+      }),
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      ui.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
 
     // ---------- Ne oluyor? ----------
     ui.whatBox = h('div', { class: 'info' });
@@ -252,6 +275,7 @@ export function createEnginePage(engine) {
     charts.it = new Chart(itView, { xLabel: isW ? 'Çevrim açısı α [°]  (mil açısı = 1,5·α)' : 'Krank açısı [°]', yLabel: 'Tork [Nm]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
 
     views = [sectionView, gaugeView, boostView, layoutView, pvView, paView, tqView, itView];
+    views.push({ destroy: () => ui.p3d.destroy() });
     if (hyView) views.push(hyView);
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
@@ -291,18 +315,19 @@ export function createEnginePage(engine) {
     }
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (!cycle) return;
     const alpha = selAlpha();
-    if (isW) {
+    if (ui.is3d) ui.p3d.draw(dt);
+    // 2D kesit sekmesi gizliyken onun tuvalleri çizilmez (performans)
+    if (ui.is3d) { /* 3D açık */ } else if (isW) {
       drawWankelSection(ui.views.sectionView, engine, { globalDeg: S.deg, cylNo: S.cyl, cycle, load: S.load, showLabels: S.labels, running: S.eng === 'run' });
       layoutBoxes = drawWankelLayout(ui.views.layoutView, engine, { globalDeg: S.deg, selected: S.cyl });
     } else {
       drawEngineSection(ui.views.sectionView, engine, geo, { alpha, cycle, load: S.load, showLabels: S.labels, cylNo: S.cyl, running: S.eng === 'run' });
       layoutBoxes = drawEngineLayout(ui.views.layoutView, engine, geo, { globalDeg: S.deg, selected: S.cyl });
     }
-    drawGauges(alpha);
-    drawBoostPanel();
+    if (!ui.is3d) { drawGauges(alpha); drawBoostPanel(); }
     updateTexts(alpha);
     drawPV(alpha);
     drawPA(alpha);

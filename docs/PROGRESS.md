@@ -1,5 +1,46 @@
 # İlerleme
 
+> **TÜM İŞ BİTTİ, merge edilebilir.** (3. tur: B2 3D modeller, B6 Sürüş Oyunu, B7 Park Oyunu + cila/docs tamam.)
+
+## 3. tur özeti (10 satır)
+1. **3D altyapı:** yerel Three.js r160 (`src/vendor/`, dist paketine dahil, file:// çalışır), kendi yörünge kontrolü, tema uyumlu sahne.
+2. **2D Kesit | 3D Model** sekmesi motor, elektrik motoru, manuel ve otomatik şanzıman sayfalarında; 2D görünümler aynen duruyor.
+3. **Motorlar 3D:** tüm 17 içten yanmalı motor (sıra/V/W/boxer, turbo/kompresör, dizel), Wankel, elektrik motoru, hibrit — parametrik.
+4. **Şanzımanlar 3D:** manuel 5+R ve otomatik 4/5/9; gerçek diş sayılı evolvent helis dişliler, devredeki paketler yeşil.
+5. **Etkileşim:** döndür/yakınlaştır/kaydır (fare + dokunma), patlatma, parça listesi + açıklama kartı, kesit, saydam/tel kafes, kalite, FPS.
+6. **Sürüş Oyunu (4. menü):** 3D kırmızı coupe, sonsuz 3 şeritli yol, trafik, çarpışma, skor; gerçek Powertrain + ses + marş + 3-2-1-START.
+7. **Park Oyunu (5. menü):** 6 senaryo (dik, 45°, paralel, geri geri dik; kolaydan zora), bisiklet modeli, sensör bip, "Tebrikler!".
+8. **Doğrulama:** 110 birim testi (dişli profili, 3D kinematik, model kurulumu, oyun fiziği/çarpışma/başarı); e2e http + file:// + mobil + açık tema.
+9. **Bilinen sınır:** headless yazılım GL'de (SwiftShader) 3D 3–5 fps; gerçek GPU'da 60 fps beklenir (JS ≈0,1 ms/kare, ≈150 çizim çağrısı).
+10. **Belgeler:** README, `docs/FORMULLER.md` §13–14, uygulama içi Formüller §9–10, `docs/screenshots/` (3D ve oyun görüntüleri).
+
+## 3. tur ayrıntılar
+## 3. tur bilinen sorunlar
+- BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
+  60 fps ölçülemez. JS tarafı güncelleme ≈ 0,1 ms/kare, model ≈ 150 çizim çağrısı / 50 bin üçgen → gerçek GPU'da 60 fps
+  beklenir. Telefon/tablette varsayılan kalite "Düşük".
+
+## 3. tur varsayımları
+- Varsayım: Three.js r160 seçildi (tek dosyalık ES modülü, ek import yok); OrbitControls gibi eklentiler yerine kendi küçük
+  yörünge kontrolümüz yazıldı (eklentiler 'three' çıplak içe aktarma kullandığından file:// paketine uymaz).
+- Varsayım: 3D modeller temsili oranlardadır (çap, strok, biyel boyu gerçek veriden; blok/kapak/turbo ölçüleri çapla orantılı).
+  Blok, kapak ve karter varsayılan olarak yarı saydamdır (içi görünsün diye); "Saydam" modu hepsini saydamlaştırır.
+- Varsayım: Manuel şanzıman iki milli (önden çekiş tipi) olduğundan ayrı bir "ara mil" yoktur; geri vites ara dişlisinin mili
+  gösterilir. Otomatikte B1 dahil frenler plaka paketi olarak çizildi (bazı şanzımanlardaki bant fren yerine).
+- Varsayım: Supaplar silindir eksenine paralel çizildi (gerçekte birkaç derece eğiktir); kam lobu fazı gerçek supap zamanlamasından.
+- Varsayım: Sürüş oyununda trafik araçları sabit hızlıdır ama öndeki araca yaklaşınca onun hızına iner (birbirine çarpmaz).
+  Skor = gidilen mesafe/10 + geçilen araç × 25. Bariyere değmek de çarpışma sayılır. En iyi skor localStorage'da.
+- Varsayım: Manuelde "Otomatik debriyaj" varsayılan açıktır: kalkışta debriyaj devirle kavrar (santrifüj kavrama gibi), vites
+  değiştirirken 0,65 s ayrılıp yumuşak kavranır. Kapatılırsa C tuşu tamamen oyuncudadır.
+- Varsayım: Park oyununda gaz pedalı %60 ile sınırlandı (park hızında hassas kontrol). Otomatikte vites değiştirirken fren basılı
+  sayılır (vites kilidi oyunda engel olmasın). START anında otomatik şanzıman D'ye alınır.
+- Varsayım: Oyunlarda direksiyon yalnızca ←/→ oklarıyla; W/S veya ↑/↓ gaz/fren; D/R/N/P otomatik seçici, 1–5/R/N manuel vites,
+  C debriyaj, K marş (BİRLİKTE sayfasıyla aynı tuşlar korunur, A/D direksiyona verilmedi çünkü D = Drive).
+
+---
+
+# 2. tur kaydı
+
 > **TÜM İŞ BİTTİ, merge edilebilir.** (2. tur: A1–A8 revizyonlar + B1, B3, B4, B5 eklemeler + R5 cila tamam.)
 
 ## 2. tur özeti (10 satır)

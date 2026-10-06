@@ -1,6 +1,8 @@
 // MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
 // sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
 import { feedSound } from '../soundControl.js';
+import { viewTabs, viewModePref, create3DPanel } from '../view3d.js';
+import { buildMotor3D } from '../../three/motors3d.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -68,7 +70,29 @@ export function createElectricPage(motor) {
     gCard.appendChild(ui.stats.el);
     const flowCard = card({ title: 'Enerji akışı', hint: `[[inverter]] · ${fmt(motor.batteryV, 0)} V batarya` });
     const flowView = createCanvas(flowCard, { height: 150 });
-    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, motorCard, h('div', { class: 'grid' }, gCard, flowCard)));
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, motorCard, h('div', { class: 'grid' }, gCard, flowCard));
+    ui.p3d = create3DPanel({
+      title: `3D model — ${motor.name}`,
+      phaseToggle: false,
+      hint: 'Stator, sargılar (faz akımıyla parlar), mıknatıslı rotor, inverter ve redüktör',
+      build: q => buildMotor3D(motor, { quality: q }),
+      getState: () => {
+        const cur = op ? phaseCurrents(motor, S.theta, op.phaseCurrent, op.regen) : { a: 0, b: 0, c: 0 };
+        return { theta: S.theta, ready: S.ready, currents: [cur.a, cur.b, cur.c].map(c => c / Math.max(1, iMax)) };
+      },
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      ui.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
 
     ui.what = h('div', { class: 'info' });
     root.appendChild(card({ title: 'Şu an ne oluyor?' }, ui.what));
@@ -95,7 +119,7 @@ export function createElectricPage(motor) {
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', y2Label: 'Güç [kW]', xMin: 0, xMax: motor.maxRpm, y2Min: -1, y2Max: 1 });
     charts.ph = new Chart(phView, { xLabel: 'Elektriksel açı θe [°]', yLabel: 'Faz akımı [A]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
     charts.eff = new Chart(effView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', xMin: 0, xMax: motor.maxRpm, yMin: -motor.regenTorque * 1.1, yMax: motor.peakTorque * 1.1 });
-    views = [motorView, gaugeView, flowView, tqView, phView, effView];
+    views = [motorView, gaugeView, flowView, tqView, phView, effView, { destroy: () => ui.p3d.destroy() }];
     Object.assign(ui, { motorView, gaugeView, flowView });
     ui.key = e => { if (!shouldIgnoreKey(e) && e.key.toLowerCase() === 'k') toggleReady(); };
     window.addEventListener('keydown', ui.key);
@@ -119,10 +143,11 @@ export function createElectricPage(motor) {
     }
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (!op) return;
     const cur = phaseCurrents(motor, S.theta, op.phaseCurrent, op.regen);
-    drawEvMotor(ui.motorView, motor, { thetaMech: S.theta, currents: cur, iMax, showLabels: S.labels });
+    if (ui.is3d) ui.p3d.draw(dt);
+    if (!ui.is3d) drawEvMotor(ui.motorView, motor, { thetaMech: S.theta, currents: cur, iMax, showLabels: S.labels });
     drawEnergyFlow(ui.flowView, { pBattery: op.pBattery, pMech: op.pMech, loss: op.loss.total, t: S.t, soc: 0.72 });
     const gv = ui.gaugeView;
     const ctx = gv.begin('#151b23');
