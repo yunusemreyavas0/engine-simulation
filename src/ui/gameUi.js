@@ -4,8 +4,9 @@ import { h, setText } from '../core/dom.js';
 import { fmt } from '../core/format.js';
 import { ENGINES, getEngine } from '../../data/engines.js';
 import { VEHICLES } from '../../data/vehicles.js';
+import { PAINTS } from '../../data/carStyles.js';
 import { MANUAL_5, AUTOMATICS, EV_REDUCTION } from '../../data/gearboxes.js';
-import { drawGauge } from '../render/gauge.js';
+import { drawGameTach } from '../render/gameTach.js';
 import { TH } from '../core/theme.js';
 
 const SUGGEST = {
@@ -16,7 +17,7 @@ const SUGGEST = {
 let saved = null; // oturum içinde son seçim
 
 export function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} }) {
-  const S = saved || { engineId: '20tsi', gbId: 'otomatik9', vehId: 'coupe', autoClutch: true, ...defaults };
+  const S = saved || { engineId: '20tsi', gbId: 'otomatik9', vehId: 'coupe', paint: 'auto', autoClutch: true, ...defaults };
   const sel = (label, opts, value, onChange) => {
     const s = h('select', { 'aria-label': label }, opts.map(([v, t]) => h('option', { value: v }, t)));
     s.value = value;
@@ -30,7 +31,8 @@ export function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} })
     sync();
   });
   const gbs = sel('Şanzıman', [['manuel', 'Manuel 5 ileri'], ['otomatik4', 'Otomatik 4 ileri'], ['otomatik5', 'Otomatik 5 ileri'], ['otomatik9', 'Otomatik 9 ileri (spor)']], S.gbId, v => { S.gbId = v; sync(); });
-  const veh = sel('Araç (fizik verisi)', VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; });
+  const veh = sel('Araç (görünüm + fizik)', VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; });
+  const paint = sel('Renk', PAINTS, S.paint || 'auto', v => { S.paint = v; });
   const ac = h('input', { type: 'checkbox' });
   ac.checked = S.autoClutch;
   ac.addEventListener('change', () => { S.autoClutch = ac.checked; });
@@ -45,10 +47,10 @@ export function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} })
   function config() {
     const engine = getEngine(S.engineId);
     const gearbox = engine.type === 'electric' ? EV_REDUCTION : S.gbId === 'manuel' ? MANUAL_5 : AUTOMATICS[Number(S.gbId.slice(8))];
-    return { engine, gearbox, vehicle: VEHICLES.find(v => v.id === S.vehId), autoClutch: S.autoClutch };
+    return { engine, gearbox, vehicle: VEHICLES.find(v => v.id === S.vehId), autoClutch: S.autoClutch, paint: S.paint || 'auto' };
   }
   sync();
-  return { el: h('div', { class: 'controls game-setup' }, eng.el, gbs.el, veh.el, h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Yardım'), acLbl), h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, ' '), btn)), config, btn };
+  return { el: h('div', { class: 'controls game-setup' }, eng.el, gbs.el, veh.el, paint.el, h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Yardım'), acLbl), h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, ' '), btn)), config, btn };
 }
 
 // Küçük HUD: sol üstte devir göstergesi, sağ üstte hız + vites
@@ -76,11 +78,7 @@ export function gameHud() {
       const ctx = tach.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, 120, 120);
-      const mk = Math.ceil((maxRpm || 7000) / 1000);
-      drawGauge(ctx, 60, 62, 52, {
-        min: 0, max: mk * 1000, value: rpm, redFrom: redline, majorStep: 1000, minorStep: 500, scaleDiv: 1000,
-        label: '', unit: running ? 'd/dk' : 'KAPALI', valueText: fmt(rpm, 0),
-      });
+      drawGameTach(ctx, 120, { rpm, maxRpm: maxRpm || 7000, redline, running, ev: redline === null });
       void TH;
     },
     message(html, cls = '') {
@@ -116,4 +114,29 @@ export function gearLabel(pt) {
     return a.selector === 'D' || a.selector === 'M' ? `${a.selector}${a.gear}` : a.selector;
   }
   return pt.gear;
+}
+
+// Duraklatma: HUD'da ⏸ düğmesi + orta menü (Devam, Yeniden başlat, Kurulum)
+export function pauseUi({ onToggle, onRestart, onSetup, extra = [] }) {
+  const btn = h('button', { type: 'button', class: 'hud-pause', title: 'Duraklat / devam (Esc)', 'aria-label': 'Duraklat' }, '⏸');
+  btn.addEventListener('click', e => { e.stopPropagation(); onToggle(); });
+  const resume = h('button', { type: 'button', class: 'btn primary' }, '▶ Devam et');
+  resume.addEventListener('click', () => onToggle(false));
+  const restart = h('button', { type: 'button', class: 'btn' }, '↺ Yeniden başlat');
+  restart.addEventListener('click', onRestart);
+  const setup = h('button', { type: 'button', class: 'btn' }, '⚙ Kurulum');
+  setup.addEventListener('click', onSetup);
+  const menu = h('div', { class: 'pause-menu', hidden: true },
+    h('div', { class: 'pause-title' }, 'Duraklatıldı'),
+    h('div', { class: 'pause-sub' }, 'Oyun, fizik ve motor sesi durdu. Devam etmek için Esc.'),
+    h('div', { class: 'pause-btns' }, resume, restart, setup, ...extra));
+  return {
+    btn, menu,
+    set(paused) {
+      menu.hidden = !paused;
+      btn.textContent = paused ? '▶' : '⏸';
+      btn.setAttribute('aria-label', paused ? 'Devam et' : 'Duraklat');
+      if (paused) resume.focus({ preventScroll: true });
+    },
+  };
 }

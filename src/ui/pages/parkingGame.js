@@ -4,10 +4,10 @@ import { h } from '../../core/dom.js';
 import { fmt } from '../../core/format.js';
 import { rich } from '../../../data/glossary.js';
 import { pageHeader, card, shouldIgnoreKey, segmented } from '../components.js';
-import { gameSetup, gameHud, touchControls, gearLabel } from '../gameUi.js';
+import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi.js';
 import { ParkingGame, SCENARIOS } from '../../game/parking.js';
 import { ParkWorld } from '../../three/gameScene.js';
-import { feedPowertrain, beep } from '../soundControl.js';
+import { feedPowertrain, beep, silenceSound } from '../soundControl.js';
 
 let lastScenario = 0;
 
@@ -41,17 +41,26 @@ export function createParkingGamePage() {
     sensCb.checked = true;
     sensCb.addEventListener('change', () => { sensorOn = sensCb.checked; });
     ui.desc = h('p', { class: 'game-keys' });
-    root.appendChild(card({ title: 'Kurulum' }, ui.setup.el,
+    root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
       h('div', { class: 'controls', style: { marginTop: '10px' } },
         h('label', { class: 'ctrl' }, h('span', { class: 'lbl' }, 'Senaryo (kolaydan zora)'), scSel), ui.camSeg.el,
         h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Park sensörü'), h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, sensCb, 'Bip sesi'))),
       ui.desc,
       h('p', { class: 'game-keys', html: rich(
-        '<kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
+        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
         'Otomatik: <kbd>D</kbd> ileri, <kbd>R</kbd> geri · Manuel: <kbd>1</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> · <kbd>V</kbd> kamera · <kbd>Boşluk</kbd> başla/tekrar') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
+    ui.pause = pauseUi({
+      onToggle: v => togglePause(v),
+      onRestart: () => newGame(ui.setup.config(), true),
+      onSetup: () => { togglePause(true); ui.setupCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    });
+    ui.stage.appendChild(ui.pause.btn);
+    ui.stage.appendChild(ui.pause.menu);
+    ui.vis = () => { if (document.hidden && game) togglePause(true); };
+    document.addEventListener('visibilitychange', ui.vis);
     ui.sensor = h('div', { class: 'park-sensor' });
     ui.stage.appendChild(ui.sensor);
     let coarse = false;
@@ -85,7 +94,7 @@ export function createParkingGamePage() {
     ui.desc.innerHTML = `<b>${sc.level}. ${sc.title}:</b> ${sc.desc}`;
     if (!world && !failed) {
       try {
-        world = new ParkWorld(ui.stage, { quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -93,9 +102,11 @@ export function createParkingGamePage() {
         console.warn(err);
       }
     }
+    if (world && world.carKey !== `${cfg.vehicle && cfg.vehicle.id}|${cfg.paint}`) world.setCar(cfg.vehicle, cfg.paint);
     if (world) { world.load(sc); world.camMode = camMode; }
     ui.successShown = false;
     ui.hud.message(autostart ? '' : `<div class="hud-big" style="font-size:40px">${sc.level}. ${sc.title}</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>`, autostart ? '' : 'show');
+    if (ui.pause) ui.pause.set(false);
     if (autostart) game.start();
   }
 
@@ -106,12 +117,21 @@ export function createParkingGamePage() {
     newGame(ui.setup.config(), true);
   }
 
+  function togglePause(v) {
+    if (!game) return;
+    const p = game.togglePause(v);
+    ui.pause.set(p);
+    if (p) { silenceSound(); ui.hud.message('', ''); ui.cdShown = true; }
+  }
+
   function onKey(e, down) {
     if (shouldIgnoreKey(e)) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape') { if (down) { e.preventDefault(); togglePause(); } return; }
     const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
     if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
     if (!down) return;
+    if (game && game.paused && (k === ' ' || k === 'enter')) { e.preventDefault(); togglePause(false); return; }
     if (k === ' ' || k === 'enter') {
       e.preventDefault();
       if (!game || game.state === 'success') newGame(ui.setup.config(), true);
@@ -135,6 +155,7 @@ export function createParkingGamePage() {
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
     steerS += (want - steerS) * Math.min(1, dt * 10);
     inp.steer = steerS;
+    if (game.paused) return;
     game.step(Math.min(dt, 0.05));
     feedPowertrain(game.pt, game.pt.snapshot());
     // Park sensörü bip
@@ -159,7 +180,7 @@ export function createParkingGamePage() {
     if (!game) return;
     const pt = game.pt;
     const cd = game.countdownText;
-    if (game.state === 'countdown' || (game.state === 'run' && cd)) {
+    if (game.paused) { /* duraklatma menüsü görünür */ } else if (game.state === 'countdown' || (game.state === 'run' && cd)) {
       ui.hud.message(`<div class="hud-big ${cd === 'START' ? 'go' : ''}">${cd}</div>`, 'show');
       ui.cdShown = true;
     } else if (ui.cdShown && game.state === 'run') { ui.hud.message('', ''); ui.cdShown = false; }
@@ -180,9 +201,10 @@ export function createParkingGamePage() {
   function unmount() {
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
+    document.removeEventListener('visibilitychange', ui.vis);
     if (world) world.dispose();
     world = null;
   }
 
-  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; } };
+  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; }, get world() { return world; } };
 }

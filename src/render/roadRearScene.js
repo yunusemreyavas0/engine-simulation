@@ -6,6 +6,7 @@
 import { fmt } from '../core/format.js';
 import { clamp, TAU } from '../core/math.js';
 import { COUPE, drawCoupeRear } from './sportsCar.js';
+import { drawCarRear2D } from './carSide2d.js';
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 const LANE_W = 3.5; // m
@@ -91,6 +92,8 @@ export function drawRoadRearScene(view, s) {
   const ppm = f / CAR_Z;
   const [cx, gy] = proj(0, CAR_Z);
   const squat = clamp(s.accel * 0.004, -0.05, 0.05) * ppm;
+  const generic = s.style && s.style.type !== 'coupe';
+  const track = generic ? s.style.track : COUPE.trackRear;
   // Patinaj dumanı (arka tekerlekler)
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
   if (rearDrive && s.slip > 0.15) {
@@ -99,14 +102,15 @@ export function drawRoadRearScene(view, s) {
         const ph = (s.distance * 3 + i * 0.7) % 4;
         ctx.fillStyle = `rgba(200,205,210,${0.35 * (1 - ph / 4)})`;
         ctx.beginPath();
-        ctx.arc(cx + side * (COUPE.trackRear / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
+        ctx.arc(cx + side * (track / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
         ctx.fill();
       }
     }
   }
   ctx.save();
   ctx.translate(0, squat);
-  drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
+  if (generic) drawCarRear2D(ctx, s.style, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse });
+  else drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
   ctx.restore();
 
   // Kuvvet okları: yukarı = ileri (çekiş), aşağı = geri (dirençler)
@@ -128,8 +132,8 @@ export function drawRoadRearScene(view, s) {
   };
   const F = s.forces;
   const dir = s.kmh < -0.5 ? -1 : 1;
-  const top = gy - 1.25 * ppm + squat;
-  const wX = (COUPE.width / 2) * ppm;
+  const top = gy - (generic ? s.style.height + 0.03 : 1.25) * ppm + squat;
+  const wX = ((generic ? s.style.width : COUPE.width) / 2) * ppm;
   vArrow(cx, top - 4, F.traction, '#3fcf6e', `Çekiş ${fmt(F.traction / 1000, 2)} kN`, 'left');
   vArrow(cx - wX - 22, gy - 0.6 * ppm, -dir * F.aero, '#6fb6ff', `Hava ${fmt(F.aero, 0)} N`, 'right');
   vArrow(cx + wX + 22, gy - 0.6 * ppm, -dir * Math.abs(F.rolling), '#9aa5b1', `${narrow ? 'Yuv.' : 'Yuvarlanma'} ${fmt(Math.abs(F.rolling), 0)} N`, 'left');

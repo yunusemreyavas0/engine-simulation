@@ -88,10 +88,11 @@ export function feedPowertrain(pt, s) {
   const e = pt.engine;
   feedSound(e, {
     rpm: s.rpm,
-    load: pt.isEV ? Math.max(pt.throttle, pt.brake * 0.6) : s.load || 0,
+    load: pt.isEV ? Math.min(1, Math.abs(s.engineTorque || 0) / (e.peakTorque || 300)) : s.load || 0,
     throttle: pt.throttle,
     state: s.engineState,
     boost: e.boostBar ? s.boostBar / e.boostBar : 0,
+    kmh: s.kmh,
   });
 }
 

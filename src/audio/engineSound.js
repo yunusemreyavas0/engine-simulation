@@ -1,5 +1,7 @@
 // Motor sesi sentezi (Web Audio API, ses dosyası yok) — yeniden kullanılabilir modül (oyunlar da kullanacak).
 //
+// Sentez src/audio/engineSynth.js'te (silindir ateşleme darbeleri + egzoz rezonansı; EV: elektromanyetik/inverter/dişli
+// vınlaması). Tarayıcıda AudioWorklet içinde (Blob URL ile, file:// uyumlu), olmazsa ScriptProcessor ile çalışır.
 // Temel fikir: 4 zamanlı motorda her silindir 2 turda bir ateşler →
 //   ateşleme frekansı f₀ = (n / 60) · (z / 2)   [Hz]   (n: d/dk, z: silindir sayısı)
 // Wankel: her rotor milin her turunda bir kez ateşler → f₀ = (n / 60) · rotor = (n / 60) · (z / 2) / 1,5
@@ -11,6 +13,8 @@
 //   const s = new EngineSound({ AudioContextClass: window.AudioContext });  // kullanıcı hareketinden SONRA
 //   s.setEngine(engine);  s.update({ rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1 });
 //   s.setVolume(0.6);  s.setEnabled(false);  s.dispose();
+
+import { EngineSynth, buildSynthProfile } from './engineSynth.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -63,212 +67,106 @@ export function soundProfile(engine) {
 
 // ---------- Ses grafiği ----------
 
+// Worklet kaynak kodu: sentezleyici sınıfı + işlemci (tek dosya, Blob URL olarak yüklenir)
+export function workletSource() {
+  return `${EngineSynth.toString()}
+class EngineSynthProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.s = new EngineSynth(sampleRate);
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d.profile !== undefined) this.s.setProfile(d.profile);
+      if (d.params) this.s.setParams(d.params);
+    };
+  }
+  process(inputs, outputs) {
+    const o = outputs[0] && outputs[0][0];
+    if (o) this.s.process(o, o.length);
+    return true;
+  }
+}
+registerProcessor('engine-synth', EngineSynthProcessor);
+`;
+}
+
 export class EngineSound {
   constructor({ AudioContextClass = (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) || null, context = null } = {}) {
     this.ctx = context || (AudioContextClass ? new AudioContextClass() : null);
     if (!this.ctx) throw new Error('Web Audio desteklenmiyor');
     this.engine = null;
-    this.nodes = null;
     this.volume = 0.6;
     this.enabled = true;
-    this.lastThrottle = 0;
+    this.mode = null;
+    this.node = null;
+    this.synth = null;
+    this.profile = null;
+    this.params = null;
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
     this.comp = this.ctx.createDynamicsCompressor ? this.ctx.createDynamicsCompressor() : null;
     if (this.comp) { this.master.connect(this.comp); this.comp.connect(this.ctx.destination); } else this.master.connect(this.ctx.destination);
-    this.noiseBuf = this.makeNoise();
     this.applyVolume();
+    this.ready = this.init();
   }
 
-  makeNoise() {
-    const len = Math.floor(this.ctx.sampleRate * 2);
-    const b = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = b.getChannelData(0);
-    let seed = 12345;
-    for (let i = 0; i < len; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; d[i] = (seed / 0x3fffffff) - 1; }
-    return b;
+  async init() {
+    try {
+      if (!this.ctx.audioWorklet || typeof Blob === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL || typeof AudioWorkletNode === 'undefined') throw new Error('worklet yok');
+      // Önce Blob URL; file:// altında Chrome Blob'u reddeder → data: URL ile yeniden dene
+      const src = workletSource();
+      const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+      try { await this.ctx.audioWorklet.addModule(url); } catch { await this.ctx.audioWorklet.addModule(`data:application/javascript,${encodeURIComponent(src)}`); }
+      URL.revokeObjectURL(url);
+      this.node = new AudioWorkletNode(this.ctx, 'engine-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+      this.mode = 'worklet';
+    } catch (err) {
+      // Yedek: ana iş parçacığında ScriptProcessor (eski ama her yerde çalışır)
+      this.synth = new EngineSynth(this.ctx.sampleRate);
+      const sp = this.ctx.createScriptProcessor(1024, 0, 1);
+      sp.onaudioprocess = ev => this.synth.process(ev.outputBuffer.getChannelData(0));
+      this.node = sp;
+      this.mode = 'script';
+    }
+    this.node.connect(this.master);
+    if (this.profile) this.post({ profile: this.profile });
+    if (this.params) this.post({ params: this.params });
+    return this.mode;
   }
 
-  noise() {
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    s.loop = true;
-    return s;
-  }
-
-  osc(type, f) {
-    const o = this.ctx.createOscillator();
-    o.type = type;
-    o.frequency.value = f;
-    return o;
-  }
-
-  gain(v = 0) {
-    const g = this.ctx.createGain();
-    g.gain.value = v;
-    return g;
-  }
-
-  filter(type, f, q = 0.8) {
-    const fl = this.ctx.createBiquadFilter();
-    fl.type = type;
-    fl.frequency.value = f;
-    fl.Q.value = q;
-    return fl;
+  post(msg) {
+    if (this.mode === 'worklet') this.node.port.postMessage(msg);
+    else if (this.synth) {
+      if (msg.profile !== undefined) this.synth.setProfile(msg.profile);
+      if (msg.params) this.synth.setParams(msg.params);
+    }
   }
 
   setEngine(engine) {
     if (engine === this.engine) return;
-    this.teardown();
     this.engine = engine;
-    if (!engine) return;
-    const P = soundProfile(engine);
-    const N = { profile: P, sources: [], harm: [] };
-    const out = this.gain(0); // motor seviyesi (durum + yük)
-    out.connect(this.master);
-    N.out = out;
-    const start = n => { n.start(); N.sources.push(n); return n; };
-
-    if (P.kind === 'ev') {
-      N.whine = start(this.osc('sine', 100));
-      N.whineG = this.gain(0);
-      N.whine.connect(N.whineG); N.whineG.connect(out);
-      N.elec = start(this.osc('triangle', 50));
-      N.elecG = this.gain(0);
-      N.elec.connect(N.elecG); N.elecG.connect(out);
-      N.inv = start(this.osc('sine', 7800)); // inverter anahtarlama tonu (çok hafif)
-      N.invG = this.gain(0);
-      N.inv.connect(N.invG); N.invG.connect(out);
-      this.nodes = N;
-      return;
-    }
-    // Harmonikler → alçak geçiren süzgeç
-    N.lp = this.filter('lowpass', P.cutoff, 0.9);
-    N.lp.connect(out);
-    for (const [k, a] of P.harmonics) {
-      const o = start(this.osc(k === 1 ? P.wave : 'sine', 50 * k));
-      const g = this.gain(a * (k === 1 ? 0.5 : 0.35));
-      o.connect(g); g.connect(N.lp);
-      N.harm.push({ o, k });
-    }
-    if (P.sub) {
-      N.sub = start(this.osc('triangle', 25));
-      N.subG = this.gain(P.sub * 0.45);
-      N.sub.connect(N.subG); N.subG.connect(N.lp);
-    }
-    // Egzoz darbesi: gürültü × (f₀ ritminde kare dalga)
-    const nz = start(this.noise());
-    N.exBp = this.filter('bandpass', 260, 0.7);
-    N.exAm = this.gain(P.noise * 0.25);
-    N.exLfo = start(this.osc('square', 50));
-    N.exLfoG = this.gain(P.noise * 0.25);
-    N.exLfo.connect(N.exLfoG); N.exLfoG.connect(N.exAm.gain);
-    nz.connect(N.exBp); N.exBp.connect(N.exAm); N.exAm.connect(out);
-    if (P.clatter) {
-      N.clBp = this.filter('bandpass', 2600, 1.2);
-      N.clAm = this.gain(0);
-      N.clLfo = start(this.osc('square', 50));
-      N.clLfoG = this.gain(P.clatter * 0.18);
-      N.clLfo.connect(N.clLfoG); N.clLfoG.connect(N.clAm.gain);
-      nz.connect(N.clBp); N.clBp.connect(N.clAm); N.clAm.connect(out);
-    }
-    if (P.turbo || P.supercharger) {
-      N.tu = start(this.osc('sine', 3000));
-      N.tuG = this.gain(0);
-      N.tu.connect(N.tuG); N.tuG.connect(this.master);
-    }
-    if (P.turbo) {
-      // "Psşt": gaz kesilince basınç tahliye valfi (blow-off) — yüksek geçiren gürültü patlaması
-      N.bovHp = this.filter('highpass', 1800, 0.7);
-      N.bovG = this.gain(0);
-      nz.connect(N.bovHp); N.bovHp.connect(N.bovG); N.bovG.connect(this.master);
-    }
-    // Marş motoru vınlaması
-    N.st = start(this.osc('sawtooth', starterFrequency()));
-    N.stLp = this.filter('lowpass', 700, 1);
-    N.stG = this.gain(0);
-    N.st.connect(N.stLp); N.stLp.connect(N.stG); N.stG.connect(this.master);
-    this.nodes = N;
+    this.profile = buildSynthProfile(engine);
+    this.post({ profile: this.profile });
   }
 
-  teardown() {
-    if (!this.nodes) return;
-    for (const s of this.nodes.sources) { try { s.stop(); } catch { /* zaten durmuş */ } }
-    try { this.nodes.out.disconnect(); } catch { /* yok say */ }
-    for (const k of ['tuG', 'bovG', 'stG']) if (this.nodes[k]) { try { this.nodes[k].disconnect(); } catch { /* yok say */ } }
-    this.nodes = null;
+  // { rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1, kmh }
+  update(params = {}) {
+    this.params = { ...this.params, ...params };
+    this.post({ params });
   }
 
-  // Parametre yumuşak geçişi (tıkırtısız)
-  ramp(param, v, tau = 0.04) {
+  silence() {
+    this.update({ state: 'off', throttle: 0, load: 0, kmh: 0 });
+  }
+
+  ramp(param, v, tau = 0.05) {
     const t = this.ctx.currentTime;
     if (param.setTargetAtTime) param.setTargetAtTime(v, t, tau);
     else param.value = v;
   }
 
-  update({ rpm = 0, load = 0, throttle = load, state = 'run', boost = 0 } = {}) {
-    const N = this.nodes;
-    const e = this.engine;
-    if (!N || !e) return;
-    const P = N.profile;
-    const L = clamp(load, 0, 1);
-    if (P.kind === 'ev') {
-      const on = state === 'run';
-      const [fs, fe] = evWhineFrequencies(e, rpm);
-      const sp = clamp(Math.abs(rpm) / (e.maxRpm || 16000), 0, 1);
-      this.ramp(N.whine.frequency, Math.max(20, fs));
-      this.ramp(N.elec.frequency, Math.max(20, fe));
-      this.ramp(N.whineG.gain, on ? (0.04 + 0.22 * L) * Math.min(1, sp * 8) : 0);
-      this.ramp(N.elecG.gain, on ? 0.05 * Math.min(1, sp * 6) : 0);
-      this.ramp(N.invG.gain, on ? 0.006 + 0.01 * L : 0);
-      this.ramp(N.out.gain, on ? 0.9 : 0, 0.1);
-      return;
-    }
-    const crank = state === 'crank';
-    const run = state === 'run';
-    const n = crank ? STARTER_RPM : rpm;
-    const f0 = Math.max(4, firingFrequency(e, n));
-    for (const { o, k } of N.harm) this.ramp(o.frequency, f0 * k);
-    if (N.sub) this.ramp(N.sub.frequency, f0 / 2);
-    this.ramp(N.exLfo.frequency, f0);
-    this.ramp(N.exBp.frequency, clamp(120 + f0 * 1.6, 120, 2400));
-    if (N.clLfo) {
-      this.ramp(N.clLfo.frequency, f0);
-      this.ramp(N.clAm.gain, run ? P.clatter * (0.12 + 0.08 * (1 - L)) : 0);
-    }
-    this.ramp(N.lp.frequency, P.cutoff + P.cutoffLoad * L + f0 * 2);
-    // Seviye: rölantide sakin, yük ve devirle artar; marşta alçak
-    const level = run ? 0.35 + 0.45 * L + 0.2 * clamp(rpm / (e.redline || 7000), 0, 1) : crank ? 0.22 : 0;
-    this.ramp(N.out.gain, level, run || crank ? 0.05 : 0.25);
-    this.ramp(N.stG.gain, crank ? 0.12 : 0, 0.03);
-    if (N.tu) {
-      const tf = P.supercharger ? superchargerWhineFrequency(rpm) : turboWhistleFrequency(boost);
-      this.ramp(N.tu.frequency, Math.min(12000, tf));
-      this.ramp(N.tuG.gain, run ? (P.supercharger ? 0.012 * L * clamp(rpm / 4000, 0, 1.5) : 0.03 * clamp(boost, 0, 1) ** 1.5) : 0, 0.15);
-    }
-    if (N.bovG && run && this.lastThrottle > 0.5 && throttle < 0.15 && boost > 0.3) this.blowOff(boost);
-    this.lastThrottle = throttle;
-  }
-
-  blowOff(boost) {
-    const g = this.nodes.bovG.gain;
-    const t = this.ctx.currentTime;
-    if (g.cancelScheduledValues) g.cancelScheduledValues(t);
-    if (g.setValueAtTime) {
-      g.setValueAtTime(0, t);
-      g.linearRampToValueAtTime(0.25 * boost, t + 0.02);
-      g.setTargetAtTime(0, t + 0.05, 0.12);
-    }
-  }
-
-  silence() {
-    if (this.nodes) this.ramp(this.nodes.out.gain, 0, 0.1);
-    if (this.nodes && this.nodes.tuG) this.ramp(this.nodes.tuG.gain, 0, 0.1);
-    if (this.nodes && this.nodes.stG) this.ramp(this.nodes.stG.gain, 0, 0.05);
-  }
-
   applyVolume() {
-    this.ramp(this.master.gain, this.enabled ? this.volume * 0.5 : 0, 0.05);
+    this.ramp(this.master.gain, this.enabled ? this.volume * 0.9 : 0, 0.05);
   }
 
   setVolume(v) {
@@ -288,7 +186,7 @@ export class EngineSound {
   }
 
   dispose() {
-    this.teardown();
+    try { if (this.node) this.node.disconnect(); } catch { /* yok say */ }
     try { this.ctx.close(); } catch { /* yok say */ }
   }
 }

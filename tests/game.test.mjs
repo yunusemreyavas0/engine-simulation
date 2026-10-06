@@ -148,3 +148,69 @@ test('park: duvara çarpınca araç durur ve çarpışma bir kez sayılır; geri
   assert.ok(p.pose.y < y0 - 0.5, `geri gitmedi: ${p.pose.y - y0}`);
   assert.ok(p.sensor < 5);
 });
+
+test('duraklat/devam: duraklatınca fizik, trafik ve süre durur; devamda kaldığı yerden sürer', () => {
+  const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt') });
+  g.start();
+  assert.ok(g.togglePause(), 'geri sayımda duraklar');
+  run(g, 5);
+  assert.equal(g.cd, 0, 'geri sayım donar');
+  assert.ok(!g.togglePause());
+  run(g, 3.2);
+  run(g, 3, gg => { gg.input.throttle = 1; });
+  const snap = { y: g.pose.y, v: g.pt.v, t: g.time, ty: g.traffic.map(t => t.y) };
+  g.togglePause(true);
+  assert.equal(g.state, 'paused');
+  run(g, 4, gg => { gg.input.throttle = 1; });
+  assert.equal(g.pose.y, snap.y);
+  assert.equal(g.pt.v, snap.v);
+  assert.equal(g.time, snap.t);
+  assert.deepEqual(g.traffic.map(t => t.y), snap.ty);
+  g.togglePause(false);
+  assert.equal(g.state, 'run');
+  run(g, 1, gg => { gg.input.throttle = 1; });
+  assert.ok(g.pose.y > snap.y);
+  const p = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: SCENARIOS[0] });
+  assert.ok(!p.togglePause(), 'hazır durumdayken duraklamaz');
+  p.start();
+  run(p, 3.2);
+  p.togglePause(true);
+  const t0 = p.time;
+  run(p, 2);
+  assert.equal(p.time, t0);
+});
+
+import { carDimsFor, carStyleFor, npcVehicle } from '../data/carStyles.js';
+import { VEHICLES } from '../data/vehicles.js';
+
+test('araç görünümü/ölçüleri: her araç her park yuvasına sığar; NPC çarpışma kutusu görünüm ölçüsüyle aynı', () => {
+  for (const v of VEHICLES) {
+    const d = carDimsFor(v);
+    const st = carStyleFor(v);
+    assert.ok(Math.abs(d.length - st.length) < 1e-9 && d.wheelbase === v.wheelbase);
+    assert.ok(st.rearOverhang > 0.5 && st.frontOverhang > 0.5, `${v.id} çıkıntılar`);
+    for (const sc of SCENARIOS) {
+      const mid = d.length / 2 - d.rearOverhang;
+      const pose = { x: sc.slot.cx - mid * Math.sin(sc.slot.psi), y: sc.slot.cy - mid * Math.cos(sc.slot.psi), psi: sc.slot.psi };
+      const b = carBox(pose, d);
+      assert.ok(corners(b).every(c => pin2(c, sc.slot)), `${v.id} → ${sc.id}`);
+      assert.ok(!sc.obstacles.some(o => boxesOverlap(b, o)), `${v.id} → ${sc.id} engel`);
+    }
+  }
+  const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('suv') });
+  assert.equal(g.dims.length, carStyleFor(getVehicle('suv')).length);
+  for (const t of g.traffic) assert.equal(t.len, carDimsFor(npcVehicle(t.id)).length);
+});
+
+test('3D araç modeli: tüm gövde tipleri kurulur, sayısal olarak sağlam, renk uygulanır', async () => {
+  const { buildCarModel } = await import('../src/three/carModel.js');
+  for (const v of VEHICLES) {
+    const m = buildCarModel(carStyleFor(v, 'blue'), { quality: 'low' });
+    m.update({ wheelAngle: 1, steer: 0.3, brake: true, reverse: true });
+    let bad = 0;
+    m.group.traverse(o => { if (o.geometry) for (const x of o.geometry.attributes.position.array) if (!Number.isFinite(x)) bad++; });
+    assert.equal(bad, 0, v.id);
+    assert.equal(m.paint.color.getHex(), 0x1f5fd0);
+    m.dispose();
+  }
+});

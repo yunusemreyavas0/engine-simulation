@@ -3,6 +3,7 @@
 import { fmt } from '../core/format.js';
 import { clamp, TAU } from '../core/math.js';
 import { COUPE, drawCoupeSide, drawSportWheel } from './sportsCar.js';
+import { drawCarSide2D } from './carSide2d.js';
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 
@@ -57,11 +58,16 @@ export function drawRoadScene(view, s) {
     ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
     ctx.fillText(`${fmt(d, 0)} m`, x, -44);
   }
-  // Araç: kırmızı spor coupe (görünüm sabit; araç seçimi yalnızca fiziği değiştirir)
-  const L = COUPE.length * ppm;
-  const wheelR = Math.max(9, COUPE.wheelR * ppm);
-  const xR = COUPE.rearAxle * ppm;
-  const xF = COUPE.frontAxle * ppm;
+  // Araç: seçilen araca göre çizim (s.style); stil yoksa veya coupe ise elle çizilmiş kırmızı coupe
+  const generic = s.style && s.style.type !== 'coupe';
+  const L = (generic ? s.style.length : COUPE.length) * ppm;
+  const wheelR = Math.max(9, (generic ? s.style.wheelR : COUPE.wheelR) * ppm);
+  let xR = COUPE.rearAxle * ppm;
+  let xF = COUPE.frontAxle * ppm;
+  if (generic) {
+    xR = (-s.style.length / 2 + s.style.rearOverhang) * ppm;
+    xF = xR + s.style.wheelbase * ppm;
+  }
   const pitch = clamp(-s.accel * 0.007, -0.06, 0.06);
   // Duman (patinaj)
   if (s.smoke) {
@@ -74,7 +80,8 @@ export function drawRoadScene(view, s) {
   ctx.translate(0, -wheelR);
   ctx.rotate(pitch);
   ctx.translate(0, wheelR);
-  drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
+  if (generic) drawCarSide2D(ctx, s.style, { ppm, brake: s.brakeOn, reverse: s.reverse });
+  else drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
   ctx.restore();
   const frontDrive = s.drive === 'FWD' || s.drive === 'AWD';
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';

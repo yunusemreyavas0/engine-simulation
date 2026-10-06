@@ -15,6 +15,7 @@ import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawRoadScene } from '../../render/roadScene.js';
 import { drawRoadRearScene } from '../../render/roadRearScene.js';
+import { carStyleFor } from '../../../data/carStyles.js';
 import { Powertrain, clutchEngagement } from '../../vehicle/powertrain.js';
 import { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } from '../../vehicle/traction.js';
 import { axleLoads } from '../../vehicle/vehicle.js';
@@ -260,6 +261,12 @@ export function createCombinedPage() {
     if (ui.viewSeg) ui.viewSeg.set(v);
   }
 
+  // Araç görünümü (araç değişince yeniden hesaplanır)
+  function styleOf(veh) {
+    if (S.styleFor !== veh) { S.styleFor = veh; S.style = carStyleFor(veh); }
+    return S.style;
+  }
+
   function draw() {
     if (ui.ign) ui.ign.update();
     const s = snap;
@@ -268,7 +275,7 @@ export function createCombinedPage() {
     (S.view === 'rear' ? drawRoadRearScene : drawRoadScene)(S.view === 'rear' ? ui.rearView : ui.sceneView, {
       distance: s.distance, kmh: s.kmh, accel: s.accel, gradeRad: pt.grade, wheelAngleDrive: S.wheelA, wheelAngleFree: S.freeA,
       slip: s.slip, drive: veh.drive, surface: S.surface, timer, tcs: s.tcsActive, brakeOn: pt.brake > 0.02, reverse: s.gear === 'R',
-      forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke,
+      forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke, style: styleOf(veh),
     });
     drawDashboard();
     if (ui.shifter) ui.shifter.set(pt.gear, pt.shift ? pt.shift.target : null);

@@ -354,3 +354,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .park-sensor.green { background: rgba(63,207,110,.7); }
 .park-sensor.amber { background: rgba(245,176,65,.85); color: #1b1300; }
 .park-sensor.red { background: rgba(255,60,60,.9); }
+.hud-pause { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,.45); background: rgba(13,17,23,.5); color: #fff; font-size: 16px; cursor: pointer; z-index: 3; }
+.hud-pause:hover { background: rgba(79,179,255,.5); }
+.pause-menu { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: rgba(8,11,15,.62); backdrop-filter: blur(3px); color: #f2f5f8; text-align: center; padding: 16px; }
+.pause-menu[hidden] { display: none; }
+.pause-title { font-size: 40px; font-weight: 900; }
+.pause-sub { font-size: 14px; opacity: .85; }
+.pause-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.pause-btns .btn { min-width: 150px; padding: 10px 16px; font-size: 15px; }

@@ -127,6 +127,17 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - Mekanik kompresör: f = (n/60)·2,5·8; elektrik motoru: oluk frekansı f = oluk·n/60, elektriksel f<sub>e</sub> = p·n/60
 - Marş: krank ~200 d/dk, armatür vınlaması ≈ 120 Hz
 
+### 11a. Gerçekçi ses sentezi (`src/audio/engineSynth.js`, 4. tur)
+- Krank açısı her örnekte ilerler: θ += 360·(n/60)/f<sub>s</sub> (Wankel: ÷ 1,5). Sıradaki k. silindir θ = 360° + k·720°/z'de ateşler
+- Her ateşlemede egzoz darbesi: genlik a = (0,22 + 0,78·yük)·kazanç<sub>c</sub>·(1 ± %6–15 rastgele), zarf e<sup>−t/τ</sup>, τ ∝ silindir hacmi ve 1/devir
+- V8 (düzlemsiz krank): ikinci bank kazancı 0,68 ve 1,1 ms gecikme → düzensiz darbe dizisi ("gurultu"); boxer: silindir başına farklı manifold gecikmesi
+- Egzoz borusu: tarak süzgeç y[n] = x[n] + g·y[n − D] (D = boru gidiş-dönüş süresi); 3 bant geçiren rezonans (gövde ~80–160 Hz, orta, tıslama)
+- Susturucu: iki kademe alçak geçiren, kesim f<sub>c</sub> = f<sub>m</sub>·(0,55 + 0,45·yük)·(0,7 + n/6000)
+- Ek kaynaklar: emme hışırtısı (gazla), supap tıkırtısı, dizel vuruntusu (2,6 kHz), gaz kesince egzoz patlamaları, turbo ıslığı + blow-off, kompresör vınlaması
+- Elektrik motoru: f<sub>e</sub> = p·n/60; 6·f<sub>e</sub>, 12·f<sub>e</sub>, 24·f<sub>e</sub> harmonikleri (tork dalgalanması, yükle artar), redüktör kavrama z<sub>1</sub>·n/60 ve 2. kademe, PWM taşıyıcı ± 2·f<sub>e</sub>
+- Her iki tür: lastik/yol gürültüsü ∝ v, rüzgâr ∝ v²; çıkış tanh yumuşak kırpma
+- Tarayıcıda AudioWorklet içinde çalışır (file:// için data: URL yedeği; yoksa ScriptProcessor)
+
 ## 12. Arkadan yol görünümü (`src/render/roadRearScene.js`)
 - Perspektif izdüşüm: x = x<sub>0</sub> + f·X/z, y = y<sub>ufuk</sub> + f·h<sub>kamera</sub>/z (h<sub>kamera</sub> = 1,9 m, araç z = 7,5 m)
 - Şerit genişliği 3,5 m, kesikli çizgi 3 m dolu + 9 m boş; çizgiler alınan yolla kayar
@@ -150,3 +161,10 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - Park sensörü: en yakın engel mesafesi d; bip aralığı 0,08 + 0,5·(d − 0,3) s (d < 1,5 m), d < 0,3 m sürekli ses
 - Sürüş skoru: mesafe/10 + 25 × geçilen araç
 
+
+## 15. Araç görünümleri (`data/carStyles.js`, `src/three/carModel.js`, `src/render/carSide2d.js`, 4. tur)
+- Her araç verisi için gövde tipi (hatchback, sedan, SUV, süper/hiper otomobil, elektrikli, coupe), ölçüler ve jant tipi; dingil mesafesi araç verisinden
+- Lastik yarıçapı: r = jant·25,4/2000 + genişlik·oran/10⁵ (m) (ör. 225/45 R17 → 0,317 m)
+- Gövde: süperelips kesitlerden (|y/a|ⁿ + |z/b|ᵐ = 1, n≈3, m≈2,6) boyuna "loft"; tekerlek davlumbazları alt çizgiden çember kesilerek
+- Oyun çarpışma kutusu ve trafik araçları görünümle aynı ölçüden gelir (uzunluk, genişlik, arka çıkıntı)
+- BİRLİKTE 2D yan/arka çizimleri 3D modelle aynı gövde profillerinden üretilir (coupe elle çizilmiş görünümü korur)

@@ -2,6 +2,7 @@
 // Başarı: araç gövdesinin 4 köşesi yuvanın içinde, yön açısı toleransta, ~1 s durmuş ve o an çarpışma yok → "Tebrikler!"
 import { Powertrain } from '../vehicle/powertrain.js';
 import { bicycleStep, steerLimit, carBox, boxCorners, boxesOverlap, boxDistance, pointInBox, angleDiff, CAR_DIMS } from './physics.js';
+import { carDimsFor } from '../../data/carStyles.js';
 import { applyClutch, requestShift, countdownStep, countdownText } from './controls.js';
 
 const D2R = Math.PI / 180;
@@ -71,6 +72,7 @@ export class ParkingGame {
     const { engine, gearbox, vehicle } = this.cfg;
     this.sc = scenario;
     this.pt = new Powertrain({ engine, gearbox, vehicle, engineOn: false });
+    this.dims = vehicle ? carDimsFor(vehicle) : CAR_DIMS;
     this.pose = { ...scenario.start };
     this.lastFree = { ...this.pose };
     this.delta = 0;
@@ -86,6 +88,17 @@ export class ParkingGame {
     this.result = null;
   }
 
+
+  // Duraklat / devam: yalnızca geri sayım veya sürüş sırasında
+  get paused() { return this.state === 'paused'; }
+
+  togglePause(force) {
+    const want = force === undefined ? this.state !== 'paused' : force;
+    if (want && (this.state === 'countdown' || this.state === 'run')) { this.prevState = this.state; this.state = 'paused'; }
+    else if (!want && this.state === 'paused') this.state = this.prevState || 'run';
+    return this.state === 'paused';
+  }
+
   start() {
     if (this.state !== 'ready') return;
     this.state = 'countdown';
@@ -95,7 +108,7 @@ export class ParkingGame {
 
   get countdownText() { return countdownText(this); }
 
-  box() { return carBox(this.pose, CAR_DIMS); }
+  box() { return carBox(this.pose, this.dims); }
 
   // Yuva içinde mi ve açı toleransta mı?
   parkedCheck() {
@@ -107,6 +120,7 @@ export class ParkingGame {
   }
 
   step(dt) {
+    if (this.state === 'paused') return;
     const pt = this.pt;
     const inp = this.input;
     if (this.state === 'countdown' && countdownStep(this, dt) && pt.isAuto) this.shift('D');
@@ -120,9 +134,9 @@ export class ParkingGame {
     const target = (live ? inp.steer : 0) * lim;
     const rate = (Math.abs(inp.steer) > 0.05 ? 0.9 : 0.5) * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
-    const next = bicycleStep(this.pose, pt.v, this.delta, CAR_DIMS.wheelbase, dt);
+    const next = bicycleStep(this.pose, pt.v, this.delta, this.dims.wheelbase, dt);
     // Çarpışma: hareketi geri al, aracı durdur, sayacı artır (temas başına bir kez)
-    const nb = carBox(next, CAR_DIMS);
+    const nb = carBox(next, this.dims);
     const hit = this.sc.obstacles.some(o => boxesOverlap(nb, o));
     if (hit) {
       if (!this.colliding && live) this.collisions++;
