@@ -78,6 +78,7 @@ export const ROUTES = [
   ['sanziman-otomatik9', '#/sanziman/otomatik/9', ACT.auto],
   ['birlikte', '#/birlikte', ACT.combined],
   ['birlikte-arka', '#/birlikte', `${ACT.combined} window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); ${wait}`],
+  ['surus', '#/surus', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 2500));`],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],
 ];

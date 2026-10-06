@@ -1,7 +1,7 @@
 # İlerleme
 
 > **YARIM: 3. tur devam ediyor** — eksik aşamalar:
-> G1 sürüş oyunu, G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+> G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
 
 ## 3. tur özeti
 1. 2. tur PR'ı main'e birleştirilmişti; dal güncel main'den devam ediyor.
@@ -18,7 +18,11 @@
    rulman + çatal, giriş/çıkış milleri, gerçek diş sayılı helis dişliler, geri ara dişlisi, senkromeç göbek/manşon/halkaları,
    çatallar + raylar, son tahrik, diferansiyel) ve otomatik 4/5/9 (konvertör pompa/türbin/stator/kilitleme, gerotor pompa,
    kavrama/fren paketleri devredeyken yeşil, Ravigneaux + arka setler, tek yönlü kavrama, valf gövdesi + solenoidler).
-7. Doğrulama: 102 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+7. **G1 tamam (Sürüş Oyunu, 4. menü `#/surus`):** `src/game/driving.js` (Powertrain'e bağlı boyuna hareket, bisiklet modeli
+   direksiyon, trafik, SAT çarpışma, bariyer, skor, 3-2-1-START ve otomatik marş, manuelde otomatik debriyaj yardımı),
+   `src/three/car3d.js` (kırmızı coupe + trafik araçları), `src/three/gameScene.js` (sonsuz yol, ağaçlar, tabelalar, takip
+   kamerası, tema), `src/ui/gameUi.js` (kurulum, küçük HUD, dokunmatik düğmeler). Oyun testleri `tests/game.test.mjs`.
+8. Doğrulama: 107 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
 
 ## 3. tur bilinen sorunlar
 - BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
@@ -31,6 +35,10 @@
 - Varsayım: 3D modeller temsili oranlardadır (çap, strok, biyel boyu gerçek veriden; blok/kapak/turbo ölçüleri çapla orantılı).
   Blok, kapak ve karter varsayılan olarak yarı saydamdır (içi görünsün diye); "Saydam" modu hepsini saydamlaştırır.
 - Varsayım: Supaplar silindir eksenine paralel çizildi (gerçekte birkaç derece eğiktir); kam lobu fazı gerçek supap zamanlamasından.
+- Varsayım: Sürüş oyununda trafik araçları sabit hızlıdır ama öndeki araca yaklaşınca onun hızına iner (birbirine çarpmaz).
+  Skor = gidilen mesafe/10 + geçilen araç × 25. Bariyere değmek de çarpışma sayılır. En iyi skor localStorage'da.
+- Varsayım: Manuelde "Otomatik debriyaj" varsayılan açıktır: kalkışta debriyaj devirle kavrar (santrifüj kavrama gibi), vites
+  değiştirirken 0,65 s ayrılıp yumuşak kavranır. Kapatılırsa C tuşu tamamen oyuncudadır.
 - Varsayım: Oyunlarda direksiyon yalnızca ←/→ oklarıyla; W/S veya ↑/↓ gaz/fren; D/R/N/P otomatik seçici, 1–5/R/N manuel vites,
   C debriyaj, K marş (BİRLİKTE sayfasıyla aynı tuşlar korunur, A/D direksiyona verilmedi çünkü D = Drive).
 

@@ -1140,6 +1140,14 @@ function buildSidebar(root) {
       h('a', { class: 'nav-head', href: '#/birlikte', 'data-section': 'birlikte' }, h('span', { class: 'num' }, '3'), 'BİRLİKTE'),
       h('ul', { class: 'nav-list' },
         h('li', null, h('a', { href: '#/birlikte', 'data-route': 'birlikte' }, h('span', null, 'Motor + şanzıman + araç'))))),
+    h('nav', { class: 'nav-section' },
+      h('a', { class: 'nav-head', href: '#/surus', 'data-section': 'surus' }, h('span', { class: 'num' }, '4'), 'SÜRÜŞ OYUNU'),
+      h('ul', { class: 'nav-list' },
+        h('li', null, h('a', { href: '#/surus', 'data-route': 'surus' }, h('span', null, '3D otoyol sürüşü'), h('span', { class: 'tag' }, '3D'))))),
+    h('nav', { class: 'nav-section' },
+      h('a', { class: 'nav-head', href: '#/park', 'data-section': 'park' }, h('span', { class: 'num' }, '5'), 'PARK OYUNU'),
+      h('ul', { class: 'nav-list' },
+        h('li', null, h('a', { href: '#/park', 'data-route': 'park' }, h('span', null, 'Park senaryoları'), h('span', { class: 'tag' }, '3D'))))),
     h('div', { class: 'nav-foot' },
       h('a', { href: '#/sozluk', 'data-route': 'sozluk' }, '📖 Sözlük (terimler)'),
       h('a', { href: '#/formuller', 'data-route': 'formuller' }, '∑ Formüller ve varsayımlar'),
@@ -13439,6 +13447,1015 @@ function createFormulasPage() {
 }
 
 };
+__defs["src/ui/gameUi.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "gameSetup", { enumerable: true, get: () => gameSetup });
+Object.defineProperty(__exports, "gameHud", { enumerable: true, get: () => gameHud });
+Object.defineProperty(__exports, "touchControls", { enumerable: true, get: () => touchControls });
+Object.defineProperty(__exports, "gearLabel", { enumerable: true, get: () => gearLabel });
+// Oyunlar için ortak arayüz: kurulum (motor/şanzıman/araç seçimi), küçük HUD (devir göstergesi, hız, vites),
+// orta ekran mesajları ve dokunmatik düğmeler.
+const { h, setText } = __require("src/core/dom.js");
+const { fmt } = __require("src/core/format.js");
+const { ENGINES, getEngine } = __require("data/engines.js");
+const { VEHICLES } = __require("data/vehicles.js");
+const { MANUAL_5, AUTOMATICS, EV_REDUCTION } = __require("data/gearboxes.js");
+const { drawGauge } = __require("src/render/gauge.js");
+const { TH } = __require("src/core/theme.js");
+
+const SUGGEST = {
+  '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli',
+  '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan',
+};
+
+let saved = null; // oturum içinde son seçim
+
+function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} }) {
+  const S = saved || { engineId: '20tsi', gbId: 'otomatik9', vehId: 'coupe', autoClutch: true, ...defaults };
+  const sel = (label, opts, value, onChange) => {
+    const s = h('select', { 'aria-label': label }, opts.map(([v, t]) => h('option', { value: v }, t)));
+    s.value = value;
+    s.addEventListener('change', () => onChange(s.value));
+    return { el: h('label', { class: 'ctrl' }, h('span', { class: 'lbl' }, label), s), s };
+  };
+  const eng = sel('Motor', ENGINES.map(e => [e.id, e.name]), S.engineId, v => {
+    S.engineId = v;
+    S.vehId = SUGGEST[v] || S.vehId;
+    veh.s.value = S.vehId;
+    sync();
+  });
+  const gbs = sel('Şanzıman', [['manuel', 'Manuel 5 ileri'], ['otomatik4', 'Otomatik 4 ileri'], ['otomatik5', 'Otomatik 5 ileri'], ['otomatik9', 'Otomatik 9 ileri (spor)']], S.gbId, v => { S.gbId = v; sync(); });
+  const veh = sel('Araç (fizik verisi)', VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; });
+  const ac = h('input', { type: 'checkbox' });
+  ac.checked = S.autoClutch;
+  ac.addEventListener('change', () => { S.autoClutch = ac.checked; });
+  const acLbl = h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' }, title: 'Manuelde kalkışta ve vites değiştirirken debriyajı oyun yönetir' }, ac, 'Otomatik debriyaj (kolay)');
+  const btn = h('button', { type: 'button', class: 'btn primary game-start' }, startLabel);
+  btn.addEventListener('click', () => { saved = { ...S }; onStart(config()); });
+  function sync() {
+    const ev = getEngine(S.engineId).type === 'electric';
+    gbs.s.disabled = ev;
+    acLbl.style.display = !ev && S.gbId === 'manuel' ? '' : 'none';
+  }
+  function config() {
+    const engine = getEngine(S.engineId);
+    const gearbox = engine.type === 'electric' ? EV_REDUCTION : S.gbId === 'manuel' ? MANUAL_5 : AUTOMATICS[Number(S.gbId.slice(8))];
+    return { engine, gearbox, vehicle: VEHICLES.find(v => v.id === S.vehId), autoClutch: S.autoClutch };
+  }
+  sync();
+  return { el: h('div', { class: 'controls game-setup' }, eng.el, gbs.el, veh.el, h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Yardım'), acLbl), h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, ' '), btn)), config, btn };
+}
+
+// Küçük HUD: sol üstte devir göstergesi, sağ üstte hız + vites
+function gameHud() {
+  const tach = h('canvas', { class: 'hud-tach', width: 120, height: 120 });
+  const speed = h('div', { class: 'hud-speed' }, '0');
+  const unit = h('div', { class: 'hud-unit' }, 'km/h');
+  const gear = h('div', { class: 'hud-gear' }, 'N');
+  const extra = h('div', { class: 'hud-extra' });
+  const center = h('div', { class: 'hud-center' });
+  const el = h('div', { class: 'hud' },
+    h('div', { class: 'hud-tl' }, tach),
+    h('div', { class: 'hud-tr' }, h('div', { class: 'hud-sp' }, speed, unit), gear),
+    h('div', { class: 'hud-bl' }, extra),
+    center);
+  let dpr = 1;
+  return {
+    el, center,
+    update({ rpm, maxRpm, redline, kmh, gearLabel, info, running }) {
+      setText(speed, fmt(Math.abs(kmh), 0));
+      setText(gear, gearLabel);
+      if (info !== undefined) extra.innerHTML = info;
+      const d = Math.min(window.devicePixelRatio || 1, 2);
+      if (d !== dpr || tach.width !== 120 * d) { dpr = d; tach.width = 120 * d; tach.height = 120 * d; }
+      const ctx = tach.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, 120, 120);
+      const mk = Math.ceil((maxRpm || 7000) / 1000);
+      drawGauge(ctx, 60, 62, 52, {
+        min: 0, max: mk * 1000, value: rpm, redFrom: redline, majorStep: 1000, minorStep: 500, scaleDiv: 1000,
+        label: '', unit: running ? 'd/dk' : 'KAPALI', valueText: fmt(rpm, 0),
+      });
+      void TH;
+    },
+    message(html, cls = '') {
+      center.className = `hud-center ${cls}`;
+      center.innerHTML = html;
+    },
+  };
+}
+
+// Dokunmatik düğmeler (kaba işaretçili cihazlarda gösterilir)
+function touchControls(input, extraButtons = []) {
+  const mk = (label, key, cls = '') => {
+    const b = h('button', { type: 'button', class: `touch-btn ${cls}` }, label);
+    const on = e => { e.preventDefault(); input[key] = 1; b.classList.add('on'); };
+    const off = e => { e.preventDefault(); input[key] = 0; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointerleave', off);
+    b.addEventListener('pointercancel', off);
+    return b;
+  };
+  const left = mk('◀', 'left');
+  const right = mk('▶', 'right');
+  const gas = mk('Gaz', 'gas', 'gas');
+  const brake = mk('Fren', 'brakeT', 'brk');
+  return h('div', { class: 'touch-pad' }, h('div', { class: 'tp-l' }, left, right), h('div', { class: 'tp-m' }, ...extraButtons), h('div', { class: 'tp-r' }, brake, gas));
+}
+
+function gearLabel(pt) {
+  if (pt.isEV) return pt.gear;
+  if (pt.isAuto) {
+    const a = pt.auto;
+    return a.selector === 'D' || a.selector === 'M' ? `${a.selector}${a.gear}` : a.selector;
+  }
+  return pt.gear;
+}
+
+};
+__defs["src/game/physics.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "steerLimit", { enumerable: true, get: () => steerLimit });
+Object.defineProperty(__exports, "bicycleStep", { enumerable: true, get: () => bicycleStep });
+Object.defineProperty(__exports, "turnRadius", { enumerable: true, get: () => turnRadius });
+Object.defineProperty(__exports, "carBox", { enumerable: true, get: () => carBox });
+Object.defineProperty(__exports, "boxCorners", { enumerable: true, get: () => boxCorners });
+Object.defineProperty(__exports, "boxesOverlap", { enumerable: true, get: () => boxesOverlap });
+Object.defineProperty(__exports, "pointInBox", { enumerable: true, get: () => pointInBox });
+Object.defineProperty(__exports, "boxDistance", { enumerable: true, get: () => boxDistance });
+Object.defineProperty(__exports, "angleDiff", { enumerable: true, get: () => angleDiff });
+Object.defineProperty(__exports, "rng", { enumerable: true, get: () => rng });
+Object.defineProperty(__exports, "STEER_MAX_DEG", { enumerable: true, get: () => STEER_MAX_DEG });
+Object.defineProperty(__exports, "CAR_DIMS", { enumerable: true, get: () => CAR_DIMS });
+// Oyunlar için DOM'suz araç geometrisi: bisiklet (tek iz) direksiyon modeli ve dönmüş dikdörtgen (OBB) çarpışması.
+// Koordinatlar: x sağa, y ileri (metre); yön açısı ψ: 0 = +y yönü, pozitif = sağa (saat yönü) dönüş.
+//   Bisiklet modeli: dψ/dt = v · tan δ / L,  dx/dt = v · sin ψ,  dy/dt = v · cos ψ
+//   (δ: ön tekerlek direksiyon açısı, L: dingil mesafesi, v: hız; geri giderken v < 0)
+
+const STEER_MAX_DEG = 34; // park manevrasında ön tekerlek en çok ≈ 34°
+
+// Hıza duyarlı direksiyon sınırı (otoyolda küçük açılar yeter, aracı kontrol etmek kolaylaşır)
+function steerLimit(vAbs, maxDeg = STEER_MAX_DEG, vRef = 9) {
+  return ((maxDeg * Math.PI) / 180) / (1 + (vAbs / vRef) ** 2);
+}
+
+// Arka aks merkezli bisiklet modeli adımı; pose: { x, y, psi } (arka aks merkezi), L: dingil mesafesi
+function bicycleStep(pose, v, delta, L, dt) {
+  const psi = pose.psi + ((v * Math.tan(delta)) / L) * dt;
+  const mid = (pose.psi + psi) / 2;
+  return { x: pose.x + v * Math.sin(mid) * dt, y: pose.y + v * Math.cos(mid) * dt, psi };
+}
+
+// Dönme yarıçapı (arka aks merkezine göre): R = L / tan δ
+function turnRadius(L, delta) {
+  return Math.abs(delta) < 1e-6 ? Infinity : L / Math.tan(Math.abs(delta));
+}
+
+// Aracın gövde dikdörtgeni: merkez (cx, cy), yarı boyutlar, yön
+function carBox(pose, dims) {
+  // dims: { length, width, rearOverhang } — pose arka aks merkezinde; gövde merkezi ileri kaydırılır
+  const fwd = dims.length / 2 - dims.rearOverhang;
+  return {
+    cx: pose.x + fwd * Math.sin(pose.psi),
+    cy: pose.y + fwd * Math.cos(pose.psi),
+    hw: dims.width / 2,
+    hl: dims.length / 2,
+    psi: pose.psi,
+  };
+}
+
+function boxCorners(b) {
+  const s = Math.sin(b.psi);
+  const c = Math.cos(b.psi);
+  // yerel eksenler: ileri f = (s, c), sağ r = (c, −s)
+  const pts = [];
+  for (const [kf, kr] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) {
+    pts.push([b.cx + kf * b.hl * s + kr * b.hw * c, b.cy + kf * b.hl * c - kr * b.hw * s]);
+  }
+  return pts;
+}
+
+// Ayırma ekseni teoremi (SAT): iki dikdörtgen çakışıyor mu?
+function boxesOverlap(a, b) {
+  const ca = boxCorners(a);
+  const cb = boxCorners(b);
+  const axes = [];
+  for (const bx of [a, b]) axes.push([Math.sin(bx.psi), Math.cos(bx.psi)], [Math.cos(bx.psi), -Math.sin(bx.psi)]);
+  for (const [ax, ay] of axes) {
+    let minA = Infinity; let maxA = -Infinity; let minB = Infinity; let maxB = -Infinity;
+    for (const [x, y] of ca) { const p = x * ax + y * ay; minA = Math.min(minA, p); maxA = Math.max(maxA, p); }
+    for (const [x, y] of cb) { const p = x * ax + y * ay; minB = Math.min(minB, p); maxB = Math.max(maxB, p); }
+    if (maxA < minB || maxB < minA) return false;
+  }
+  return true;
+}
+
+// Nokta dikdörtgenin içinde mi (kenar payı tol)?
+function pointInBox(p, b, tol = 0) {
+  const dx = p[0] - b.cx;
+  const dy = p[1] - b.cy;
+  const f = dx * Math.sin(b.psi) + dy * Math.cos(b.psi);
+  const r = dx * Math.cos(b.psi) - dy * Math.sin(b.psi);
+  return Math.abs(f) <= b.hl + tol && Math.abs(r) <= b.hw + tol;
+}
+
+// İki dikdörtgen arasındaki yaklaşık en kısa mesafe (köşe → dikdörtgen); park sensörü için
+function boxDistance(a, b) {
+  if (boxesOverlap(a, b)) return 0;
+  let d = Infinity;
+  for (const [p, q] of [[a, b], [b, a]]) {
+    for (const c of boxCorners(p)) {
+      const dx = c[0] - q.cx;
+      const dy = c[1] - q.cy;
+      const f = Math.abs(dx * Math.sin(q.psi) + dy * Math.cos(q.psi)) - q.hl;
+      const r = Math.abs(dx * Math.cos(q.psi) - dy * Math.sin(q.psi)) - q.hw;
+      d = Math.min(d, Math.hypot(Math.max(0, f), Math.max(0, r)));
+    }
+  }
+  return d;
+}
+
+// Açı farkı (−π..π)
+function angleDiff(a, b) {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+// Tekrarlanabilir rastgele sayı (testler için)
+function rng(seed = 1) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Oyuncu aracı ölçüleri (kırmızı coupe) — 3D model ile aynı
+const CAR_DIMS = { length: 4.55, width: 1.96, wheelbase: 2.65, rearOverhang: 0.9, height: 1.22 };
+
+};
+__defs["src/game/driving.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "DrivingGame", { enumerable: true, get: () => DrivingGame });
+Object.defineProperty(__exports, "LANE_W", { enumerable: true, get: () => LANE_W });
+Object.defineProperty(__exports, "LANES", { enumerable: true, get: () => LANES });
+Object.defineProperty(__exports, "ROAD_HALF", { enumerable: true, get: () => ROAD_HALF });
+Object.defineProperty(__exports, "RAIL_X", { enumerable: true, get: () => RAIL_X });
+Object.defineProperty(__exports, "COUNTDOWN", { enumerable: true, get: () => COUNTDOWN });
+// Sürüş oyunu mantığı (DOM'suz): 3 şeritli sonsuz yol, trafik, çarpışma, skor, geri sayım.
+// Boyuna hareket gerçek simülasyondan (Powertrain: tork eğrisi, vites oranları, marş, devir sınırlayıcı) gelir;
+// yanal hareket bisiklet modeliyle (hıza duyarlı direksiyon sınırı) hesaplanır.
+const { Powertrain } = __require("src/vehicle/powertrain.js");
+const { bicycleStep, steerLimit, carBox, boxesOverlap, rng, CAR_DIMS } = __require("src/game/physics.js");
+
+const LANE_W = 3.6;
+const LANES = [-LANE_W, 0, LANE_W];
+const ROAD_HALF = LANE_W * 1.5; // yol yarı genişliği (kenar çizgileri)
+const RAIL_X = ROAD_HALF + 1.2; // bariyerler
+const COUNTDOWN = ['3', '2', '1', 'START'];
+
+const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f99, 0x6b2fd6];
+
+class DrivingGame {
+  constructor({ engine, gearbox, vehicle, seed = 7, autoClutch = true } = {}) {
+    this.cfg = { engine, gearbox, vehicle, seed, autoClutch };
+    this.reset();
+  }
+
+  reset() {
+    const { engine, gearbox, vehicle, seed } = this.cfg;
+    this.pt = new Powertrain({ engine, gearbox, vehicle, engineOn: false });
+    this.rand = rng(seed);
+    this.pose = { x: 0, y: 0, psi: 0 };
+    this.delta = 0;
+    this.state = 'ready'; // ready → countdown → run → crash
+    this.cd = 0;
+    this.time = 0;
+    this.traffic = [];
+    this.passed = 0;
+    this.score = 0;
+    this.crashInfo = null;
+    this.input = { throttle: 0, brake: 0, steer: 0, clutch: 0 };
+    this.nextId = 1;
+    this.autoShiftT = 0;
+    for (let i = 0; i < 7; i++) this.spawn(60 + i * 45 + this.rand() * 20);
+  }
+
+  // Trafik aracı: şerit, konum, sabit hız (bazıları yavaş, bazıları hızlı)
+  spawn(y) {
+    const lane = Math.floor(this.rand() * 3);
+    for (const t of this.traffic) if (t.lane === lane && Math.abs(t.y - y) < 22) return null;
+    const fast = this.rand() < 0.35;
+    const v = (fast ? 105 + this.rand() * 40 : 45 + this.rand() * 45) / 3.6;
+    const car = { id: this.nextId++, lane, x: LANES[lane], y, v, len: 4.4, width: 1.85, color: TRAFFIC_COLORS[Math.floor(this.rand() * TRAFFIC_COLORS.length)], passed: false };
+    this.traffic.push(car);
+    return car;
+  }
+
+  start() {
+    if (this.state !== 'ready') return;
+    this.state = 'countdown';
+    this.cd = 0;
+    if (this.pt.engineState === 'off') this.pt.startEngine();
+  }
+
+  get countdownText() {
+    if (this.state !== 'countdown') return this.state === 'run' && this.time < 0.8 ? 'START' : '';
+    return COUNTDOWN[Math.min(3, Math.floor(this.cd))];
+  }
+
+  playerBox() {
+    return carBox(this.pose, CAR_DIMS);
+  }
+
+  trafficBox(t) {
+    return { cx: t.x, cy: t.y, hw: t.width / 2, hl: t.len / 2, psi: 0 };
+  }
+
+  step(dt) {
+    const pt = this.pt;
+    const inp = this.input;
+    if (this.state === 'countdown') {
+      this.cd += dt;
+      if (pt.engineState === 'off' && !pt.crank) pt.startEngine();
+      if (this.cd >= 3) {
+        this.state = 'run';
+        this.time = 0;
+        if (pt.isAuto) pt.requestSelector('D');
+      }
+    }
+    const live = this.state === 'run';
+    pt.throttle = live ? inp.throttle : 0;
+    pt.brake = live ? inp.brake : this.state === 'crash' ? 1 : 0.3;
+    // Manuel + otomatik debriyaj yardımı: kalkışta santrifüj kavrama gibi devirle kavrar, vites değişiminde ayrılır
+    if (!pt.isAuto && !pt.isEV) {
+      if (this.cfg.autoClutch) {
+        let c = 0;
+        if (this.autoShiftT > 0) { this.autoShiftT -= dt; c = Math.min(1, this.autoShiftT / 0.3); }
+        else if (pt.gear !== 'N' && Math.abs(pt.v) < 4) {
+          const e = pt.engine;
+          c = Math.max(0, Math.min(1, 1 - (pt.rpm - e.idleRpm - 150) / 1300));
+          if (inp.throttle < 0.05 && Math.abs(pt.v) < 0.5) c = 1;
+        }
+        pt.clutch = Math.max(c, inp.clutch);
+      } else pt.clutch = inp.clutch;
+    }
+    pt.step(dt);
+    // Yanal: bisiklet modeli
+    const v = pt.v;
+    const lim = steerLimit(Math.abs(v), 30, 7);
+    const target = (live ? inp.steer : 0) * lim;
+    const rate = 1.6 * dt;
+    this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
+    this.pose = bicycleStep(this.pose, v, this.delta, CAR_DIMS.wheelbase, dt);
+    // Kendiliğinden düzelme (yön açısını yavaşça yola hizala; oyun hissi)
+    if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
+    this.time += dt;
+    // Trafik
+    for (const t of this.traffic) t.y += t.v * dt;
+    const py = this.pose.y;
+    this.traffic = this.traffic.filter(t => t.y > py - 80 && t.y < py + 420);
+    while (this.traffic.length < 9) {
+      const ahead = this.rand() < 0.8;
+      const y = ahead ? py + 180 + this.rand() * 220 : py - 70 - this.rand() * 5;
+      if (!ahead && Math.abs(v) < 20) break; // arkadan gelen hızlı araçlar yalnızca oyuncu hızlıyken
+      this.spawn(y);
+    }
+    // Trafik araçları önlerindeki araca çarpmasın: yavaşlar
+    for (const t of this.traffic) {
+      for (const o of this.traffic) if (o !== t && o.lane === t.lane && o.y > t.y && o.y - t.y < 14) t.v = Math.min(t.v, o.v);
+    }
+    if (live) {
+      for (const t of this.traffic) if (!t.passed && t.y < py - 3) { t.passed = true; this.passed++; }
+      this.score = Math.max(0, Math.floor(this.pose.y / 10) + this.passed * 25);
+      this.checkCrash();
+    }
+  }
+
+  checkCrash() {
+    const pb = this.playerBox();
+    for (const t of this.traffic) {
+      if (boxesOverlap(pb, this.trafficBox(t))) return this.crash(`Trafikteki bir araca çarptın (${Math.round(Math.abs(this.pt.v) * 3.6)} km/h).`);
+    }
+    // Bariyer: araç köşelerinden biri bariyeri geçtiyse
+    const hw = Math.abs(pb.hw * Math.cos(pb.psi)) + Math.abs(pb.hl * Math.sin(pb.psi));
+    if (Math.abs(pb.cx) + hw > RAIL_X) return this.crash('Yol kenarındaki bariyere çarptın.');
+    return false;
+  }
+
+  crash(msg) {
+    this.state = 'crash';
+    this.crashInfo = { msg, kmh: Math.abs(this.pt.v) * 3.6, score: this.score, distance: this.pose.y };
+    this.pt.haltVehicle();
+    return true;
+  }
+
+  // Vites isteği (manuel): otomatik debriyaj yardımı açıkken debriyajı kısa süre ayırır
+  shift(target) {
+    const pt = this.pt;
+    if (pt.isAuto || pt.isEV) return pt.isEV ? pt.requestEVSelector(target) : pt.requestSelector(target);
+    if (this.cfg.autoClutch) { this.autoShiftT = 0.65; pt.clutch = 1; }
+    return pt.requestGear(target);
+  }
+}
+
+};
+__defs["src/three/car3d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildCoupe3D", { enumerable: true, get: () => buildCoupe3D });
+Object.defineProperty(__exports, "buildTrafficCar", { enumerable: true, get: () => buildTrafficCar });
+// Prosedürel 3D araçlar (metre): kırmızı Ferrari tarzı spor coupe (logo/amblem yok) ve basit trafik araçları.
+// Yerel eksen: ileri +X, yukarı +Y; oyun sahnesinde grup Y ekseninde döndürülür (ileri = −Z).
+const { THREE } = __require("src/three/viewer.js");
+const { CAR_DIMS } = __require("src/game/physics.js");
+
+const TAU = Math.PI * 2;
+
+function mat(color, metal = 0.3, rough = 0.5, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
+}
+
+// Yan profilden genişlik boyunca çekilmiş gövde (kenarları yuvarlatılmış)
+function profileBody(pts, width, bevel = 0.1) {
+  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(s, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 12 });
+  g.translate(0, 0, -(width - 2 * bevel) / 2);
+  return g;
+}
+
+function wheel(r, w, rimColor = 0xd0d4da, spokes = 5, seg = 24) {
+  const g = new THREE.Group();
+  const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, seg), mat(0x16181b, 0, 0.9));
+  tire.rotation.x = Math.PI / 2;
+  g.add(tire);
+  const rimM = mat(rimColor, 0.85, 0.25);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.66, r * 0.66, w + 0.01, seg), mat(0x2a2d31, 0.6, 0.4));
+  rim.rotation.x = Math.PI / 2;
+  g.add(rim);
+  for (let i = 0; i < spokes; i++) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(r * 1.25, r * 0.13, 0.03), rimM);
+    sp.rotation.z = (i / spokes) * Math.PI;
+    sp.position.z = w / 2 + 0.005;
+    g.add(sp);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.15, r * 0.15, w + 0.04, 12), rimM);
+  hub.rotation.x = Math.PI / 2;
+  g.add(hub);
+  const cal = new THREE.Mesh(new THREE.BoxGeometry(r * 0.5, r * 0.32, 0.05), mat(0xd8a20d, 0.4, 0.4));
+  cal.position.set(r * 0.25, r * 0.28, w / 2 - 0.06);
+  g.add(cal);
+  return g;
+}
+
+// Gövdeyi yuvarlat: üst kısım içe (cam evi daralır), alt eşik hafif içe, ön/arka uçlar daralır (üstten bakışta)
+function shapeCoupe(g, L2) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const ty = y > 0.55 ? 1 - 0.42 * ((y - 0.55) / 0.66) ** 1.25 : y < 0.34 ? 0.9 + 0.1 * (y / 0.34) : 1;
+    const tx = 1 - 0.2 * (Math.abs(x) / L2) ** 5;
+    p.setZ(i, p.getZ(i) * ty * tx);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// Kırmızı spor coupe. Dönen: { group, update({ wheelAngle, steer, brake, reverse }) }
+function buildCoupe3D({ color = 0xc8141c, quality = 'high' } = {}) {
+  const D = CAR_DIMS;
+  const L2 = D.length / 2;
+  const W = D.width;
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const paint = mat(color, 0.55, 0.28);
+  // Yan profil (x ileri, y yukarı), tekerlek yuvaları için alt kenarda girintiler
+  const rx = -1.38;
+  const fx = 1.27;
+  const wr = 0.335;
+  const arch = (cx, from, to, n = 10) => {
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI - (i / n) * Math.PI;
+      out.push([cx + Math.cos(a) * (wr + 0.06), 0.12 + Math.sin(a) * (wr + 0.08)]);
+    }
+    return from < to ? out : out.reverse();
+  };
+  const prof = [
+    [-L2 + 0.05, 0.2], [-L2 - 0.02, 0.48], [-L2 + 0.02, 0.74], [-L2 + 0.22, 0.83], [-1.55, 0.88], [-1.15, 0.92],
+    [-0.62, 1.16], [0.05, 1.21], [0.55, 1.12], [1.0, 0.9], [1.6, 0.78], [2.05, 0.7], [L2, 0.5], [L2 - 0.05, 0.24], [L2 - 0.4, 0.13],
+    ...arch(fx, 1, 0), [-0.7, 0.13], ...arch(rx, 1, 0), [-L2 + 0.4, 0.14],
+  ];
+  const bodyMesh = new THREE.Mesh(shapeCoupe(profileBody(prof, W, 0.12), L2), paint);
+  body.add(bodyMesh);
+  // Cam ev (daha dar)
+  const glass = mat(0x0e141c, 0.2, 0.08, { transparent: true, opacity: 0.88 });
+  const gh = [[-1.12, 0.93], [-0.6, 1.14], [0.05, 1.19], [0.52, 1.11], [0.95, 0.91], [0.3, 0.9], [-0.7, 0.9]];
+  const ghost = new THREE.Mesh(shapeCoupe(profileBody(gh, W * 0.93, 0.06), L2), glass);
+  ghost.position.y = 0.012;
+  body.add(ghost);
+  // Yan hava girişi, eşik, ön splitter, arka difüzör
+  const black = mat(0x15171a, 0.3, 0.6);
+  for (const s of [-1, 1]) {
+    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.05), black);
+    intake.position.set(-0.75, 0.5, s * (W / 2 + 0.005));
+    body.add(intake);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.07, 0.06), black);
+    sill.position.set(-0.05, 0.19, s * (W / 2 - 0.02));
+    body.add(sill);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.14), paint);
+    mirror.position.set(0.72, 0.98, s * (W / 2 + 0.03));
+    body.add(mirror);
+  }
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, W * 0.92), black);
+  splitter.position.set(L2 - 0.12, 0.15, 0);
+  body.add(splitter);
+  const diff = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, W * 0.8), black);
+  diff.position.set(-L2 + 0.18, 0.2, 0);
+  body.add(diff);
+  // Işıklar
+  const tailMat = mat(0x8a0b0b, 0.2, 0.4, { emissive: new THREE.Color(0xff1a1a), emissiveIntensity: 0.35 });
+  for (const s of [-1, 1]) for (const k of [0, 1]) {
+    const tl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 16), tailMat);
+    tl.rotation.z = Math.PI / 2;
+    tl.position.set(-L2 + 0.02, 0.68, s * (W / 2 - 0.22 - k * 0.22));
+    body.add(tl);
+  }
+  const revMat = mat(0x666666, 0, 0.4, { emissive: new THREE.Color(0xffffff), emissiveIntensity: 0 });
+  const rev = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.28), revMat);
+  rev.position.set(-L2 + 0.0, 0.45, 0);
+  body.add(rev);
+  const headMat = mat(0xdde6f0, 0.2, 0.2, { emissive: new THREE.Color(0xeaf3ff), emissiveIntensity: 0.6 });
+  for (const s of [-1, 1]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.32), headMat);
+    hl.position.set(L2 - 0.32, 0.64, s * (W / 2 - 0.32));
+    hl.rotation.z = -0.35;
+    body.add(hl);
+  }
+  // Egzozlar
+  const chrome = mat(0xc9ced6, 0.9, 0.2);
+  for (const z of [-0.42, -0.28, 0.28, 0.42]) {
+    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 12), chrome);
+    ex.rotation.z = Math.PI / 2;
+    ex.position.set(-L2 + 0.02, 0.28, z);
+    body.add(ex);
+  }
+  // Tekerlekler
+  const wheels = [];
+  for (const [x, front] of [[rx, false], [fx, true]]) {
+    for (const s of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, wr, s * (1.74 / 2));
+      const wg = wheel(wr, 0.27, 0xd0d4da, 5, quality === 'high' ? 28 : 16);
+      if (s < 0) wg.rotation.y = Math.PI;
+      const spin = new THREE.Group();
+      spin.add(wg);
+      pivot.add(spin);
+      root.add(pivot);
+      wheels.push({ pivot, spin, front, side: s });
+    }
+  }
+  root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  // Yerel +X ileri → oyunda ileri −Z
+  const holder = new THREE.Group();
+  holder.add(root);
+  root.rotation.y = Math.PI / 2;
+  // Arka aks merkezi oyun pozunun referansı: gövdeyi ileri kaydır (arka aks x = rx → 0)
+  root.position.z = rx; // ileri −Z: arka aks orijine gelsin
+  return {
+    group: holder,
+    update({ wheelAngle = 0, steer = 0, brake = false, reverse = false, pitch = 0 } = {}) {
+      for (const w of wheels) {
+        w.spin.rotation.z = -wheelAngle;
+        w.pivot.rotation.y = w.front ? steer : 0;
+      }
+      tailMat.emissiveIntensity = brake ? 1.6 : 0.35;
+      revMat.emissiveIntensity = reverse ? 1.2 : 0;
+      body.rotation.z = pitch;
+    },
+    dispose() { holder.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); },
+  };
+}
+
+// Basit trafik aracı (paylaşılan geometri, renk başına malzeme)
+const TRAFFIC_GEOM = {};
+function buildTrafficCar(color, len = 4.4, width = 1.85) {
+  if (!TRAFFIC_GEOM.body) {
+    TRAFFIC_GEOM.body = profileBody([[-2.2, 0.25], [-2.2, 0.8], [-1.6, 0.9], [-1.1, 1.42], [0.6, 1.45], [1.2, 0.95], [2.2, 0.8], [2.2, 0.25]], 1.85, 0.08);
+    TRAFFIC_GEOM.glass = profileBody([[-1.55, 0.93], [-1.05, 1.38], [0.55, 1.41], [1.1, 0.96]], 1.6, 0.03);
+    TRAFFIC_GEOM.tire = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14).rotateX(Math.PI / 2);
+    TRAFFIC_GEOM.light = new THREE.BoxGeometry(0.03, 0.12, 0.3);
+  }
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  g.add(inner);
+  inner.rotation.y = Math.PI / 2;
+  const body = new THREE.Mesh(TRAFFIC_GEOM.body, mat(color, 0.4, 0.4));
+  body.scale.set(len / 4.4, 1, width / 1.85);
+  inner.add(body);
+  inner.add(new THREE.Mesh(TRAFFIC_GEOM.glass, mat(0x111820, 0.2, 0.1)));
+  const tm = mat(0x16181b, 0, 0.9);
+  for (const x of [-1.35, 1.35]) for (const s of [-1, 1]) {
+    const t = new THREE.Mesh(TRAFFIC_GEOM.tire, tm);
+    t.position.set(x, 0.33, s * 0.8);
+    inner.add(t);
+  }
+  const red = mat(0x880000, 0, 0.5, { emissive: new THREE.Color(0xff2020), emissiveIntensity: 0.6 });
+  for (const s of [-1, 1]) {
+    const l = new THREE.Mesh(TRAFFIC_GEOM.light, red);
+    l.position.set(-2.21, 0.72, s * 0.65);
+    inner.add(l);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+};
+__defs["src/three/gameScene.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "GameScene", { enumerable: true, get: () => GameScene });
+Object.defineProperty(__exports, "DriveWorld", { enumerable: true, get: () => DriveWorld });
+// Oyun sahneleri (metre): ortak temel (görüntüleyici, gökyüzü, sis, ışık, oyuncu aracı, takip kamerası)
+// + sürüş dünyası (3 şeritli sonsuz yol, bariyer, direkler, ağaçlar, trafik) + park dünyası (park alanı, çizgiler, duvar).
+// Oyun koordinatı (x sağ, y ileri) → Three: (x, 0, −y).
+const { THREE, Viewer } = __require("src/three/viewer.js");
+const { TH, onThemeChange } = __require("src/core/theme.js");
+const { buildCoupe3D, buildTrafficCar } = __require("src/three/car3d.js");
+const { LANE_W, ROAD_HALF, RAIL_X } = __require("src/game/driving.js");
+const { CAR_DIMS } = __require("src/game/physics.js");
+
+const SKY = { dark: 0x1b2533, light: 0xbfdcf5 };
+const GRASS = { dark: 0x22301f, light: 0x7fa86a };
+
+class GameScene {
+  constructor(container, { quality = 'high' } = {}) {
+    this.viewer = new Viewer(container, { quality, orbit: false, fov: 55 });
+    const v = this.viewer;
+    this.scene = v.scene;
+    this.camera = v.camera;
+    this.camera.near = 0.1;
+    this.camera.far = 900;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog = new THREE.Fog(0xbfdcf5, 120, 420);
+    this.car = buildCoupe3D({ quality });
+    this.scene.add(this.car.group);
+    v.sun.position.set(30, 60, 20);
+    v.sun.target = this.car.group;
+    const sc = v.sun.shadow.camera;
+    sc.left = -25; sc.right = 25; sc.top = 25; sc.bottom = -25; sc.near = 1; sc.far = 200;
+    sc.updateProjectionMatrix();
+    this.camPos = new THREE.Vector3(0, 4, 9);
+    this.camLook = new THREE.Vector3();
+    this.camMode = 'chase';
+    this.unTheme = onThemeChange(() => this.applyTheme());
+    this.applyTheme();
+  }
+
+  applyTheme() {
+    const t = TH.name === 'light' ? 'light' : 'dark';
+    this.scene.background = new THREE.Color(SKY[t]);
+    this.scene.fog.color = new THREE.Color(SKY[t]);
+    this.viewer.hemi.intensity = t === 'light' ? 1.25 : 0.75;
+    this.viewer.sun.intensity = t === 'light' ? 2.4 : 1.2;
+    if (this.ground) this.ground.material.color.setHex(GRASS[t]);
+    if (this.onTheme) this.onTheme(t);
+  }
+
+  // Oyuncu aracını yerleştir ve kamerayı güncelle; pose: arka aks merkezi
+  placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0 } = {}, dt = 0.016) {
+    const g = this.car.group;
+    g.position.set(pose.x, 0, -pose.y);
+    g.rotation.y = -pose.psi;
+    this.car.update({ wheelAngle, steer: -steer, brake, reverse, pitch: Math.max(-0.03, Math.min(0.03, -accel * 0.004)) });
+    const s = Math.sin(pose.psi);
+    const c = Math.cos(pose.psi);
+    const mid = CAR_DIMS.length / 2 - CAR_DIMS.rearOverhang;
+    const cx = pose.x + s * mid;
+    const cz = -(pose.y + c * mid);
+    let want;
+    let look;
+    if (this.camMode === 'top') {
+      want = new THREE.Vector3(cx, 22, cz + 0.01);
+      look = new THREE.Vector3(cx, 0, cz);
+    } else {
+      // Dikey (telefon) ekranda kamera biraz daha geride ve yüksekte
+      const narrow = this.camera.aspect < 1 ? 1.45 : 1;
+      const back = (this.camBack || 8.5) * narrow;
+      const up = (this.camUp || 3.4) * narrow;
+      want = new THREE.Vector3(cx - s * back, up, cz + c * back);
+      look = new THREE.Vector3(cx + s * 9, 1.0, cz - c * 9);
+    }
+    const k = this.snap ? 1 : 1 - Math.exp(-dt * 6);
+    this.snap = false;
+    this.camPos.lerp(want, k);
+    this.camLook.lerp(look, k);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+    if (this.camMode === 'top') this.camera.up.set(0, 0, -1); else this.camera.up.set(0, 1, 0);
+  }
+
+  render() { this.viewer.render(); }
+
+  dispose() {
+    this.unTheme();
+    this.viewer.dispose();
+  }
+}
+
+// ---------- Sürüş dünyası ----------
+class DriveWorld extends GameScene {
+  constructor(container, opts) {
+    super(container, opts);
+    const S = this.scene;
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: GRASS.light, roughness: 1 }));
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    S.add(this.ground);
+    const roadW = ROAD_HALF * 2 + 1.6;
+    this.road = new THREE.Mesh(new THREE.PlaneGeometry(roadW, 900), new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.9 }));
+    this.road.rotation.x = -Math.PI / 2;
+    this.road.position.y = 0.01;
+    this.road.receiveShadow = true;
+    S.add(this.road);
+    const white = new THREE.MeshStandardMaterial({ color: 0xe9edf2, roughness: 0.6 });
+    for (const s of [-1, 1]) {
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 900), white);
+      edge.rotation.x = -Math.PI / 2;
+      edge.position.set(s * (ROAD_HALF - 0.15), 0.02, 0);
+      S.add(edge);
+      this[`edge${s}`] = edge;
+    }
+    // Kesikli şerit çizgileri (3 m çizgi, 9 m boşluk)
+    this.dashStep = 12;
+    this.nDash = 70;
+    this.dashes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.15, 3).rotateX(-Math.PI / 2), white, this.nDash * 2);
+    S.add(this.dashes);
+    // Bariyerler + direkler
+    const rail = new THREE.MeshStandardMaterial({ color: 0xa9b1bb, metalness: 0.7, roughness: 0.35 });
+    this.rails = [];
+    for (const s of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 900), rail);
+      r.position.set(s * RAIL_X, 0.6, 0);
+      r.castShadow = true;
+      S.add(r);
+      this.rails.push(r);
+    }
+    this.postStep = 4;
+    this.nPost = 120;
+    this.posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.75, 0.1), rail, this.nPost * 2);
+    S.add(this.posts);
+    // Ağaçlar (gövde + taç), konumlar dizinden türetilir (tekrarlanabilir)
+    this.treeStep = 9;
+    this.nTree = 60;
+    this.trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.25, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x5b3d22, roughness: 1 }), this.nTree * 2);
+    this.crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x2f6b34, roughness: 1 }), this.nTree * 2);
+    this.trunks.castShadow = true;
+    this.crowns.castShadow = true;
+    S.add(this.trunks, this.crowns);
+    // Mesafe tabelaları (her 100 m)
+    this.signs = [];
+    for (let i = 0; i < 6; i++) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 64;
+      const tex = new THREE.CanvasTexture(c);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: tex }));
+      m.userData = { canvas: c, tex, km: null };
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.08), rail);
+      pole.position.y = -1.0;
+      m.add(pole);
+      S.add(m);
+      this.signs.push(m);
+    }
+    this.trafficMeshes = new Map();
+    this.mtx = new THREE.Matrix4();
+    this.camBack = 9.2;
+    this.camUp = 3.7;
+  }
+
+  sync(game, dt) {
+    const py = game.pose.y;
+    const z0 = -py;
+    this.ground.position.z = z0;
+    this.road.position.z = z0;
+    for (const s of [-1, 1]) this[`edge${s}`].position.z = z0;
+    for (const r of this.rails) r.position.z = z0;
+    const m = this.mtx;
+    // şerit çizgileri
+    const base = Math.floor((py - 60) / this.dashStep) * this.dashStep;
+    let i = 0;
+    for (let k = 0; k < this.nDash; k++) {
+      const y = base + k * this.dashStep + 1.5;
+      for (const x of [-LANE_W / 2, LANE_W / 2]) { m.makeTranslation(x, 0.02, -y); this.dashes.setMatrixAt(i++, m); }
+    }
+    this.dashes.instanceMatrix.needsUpdate = true;
+    // direkler
+    const pb = Math.floor((py - 40) / this.postStep) * this.postStep;
+    i = 0;
+    for (let k = 0; k < this.nPost; k++) {
+      const y = pb + k * this.postStep;
+      for (const s of [-1, 1]) { m.makeTranslation(s * (RAIL_X + 0.06), 0.37, -y); this.posts.setMatrixAt(i++, m); }
+    }
+    this.posts.instanceMatrix.needsUpdate = true;
+    // ağaçlar
+    const tb = Math.floor((py - 60) / this.treeStep);
+    i = 0;
+    for (let k = 0; k < this.nTree; k++) {
+      const idx = tb + k;
+      for (const s of [-1, 1]) {
+        const h = Math.sin(idx * 12.9898 + s * 78.233) * 43758.5453;
+        const f = h - Math.floor(h);
+        const x = s * (RAIL_X + 4 + f * 16);
+        const y = idx * this.treeStep + f * 5;
+        const sc = 0.75 + f * 0.6;
+        m.makeScale(sc, sc, sc).setPosition(x, 1.1 * sc, -y);
+        this.trunks.setMatrixAt(i, m);
+        m.makeScale(sc, sc, sc).setPosition(x, (2.2 + 2.1) * sc, -y);
+        this.crowns.setMatrixAt(i, m);
+        i++;
+      }
+    }
+    this.trunks.instanceMatrix.needsUpdate = true;
+    this.crowns.instanceMatrix.needsUpdate = true;
+    // tabelalar
+    const sb = Math.floor(py / 100) * 100;
+    this.signs.forEach((sg, k) => {
+      const d = sb + (k + 1) * 100 - 100;
+      sg.position.set(RAIL_X + 1.5, 2.2, -d);
+      if (sg.userData.km !== d) {
+        sg.userData.km = d;
+        const ctx = sg.userData.canvas.getContext('2d');
+        ctx.fillStyle = '#1f6f3a'; ctx.fillRect(0, 0, 128, 64);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.strokeRect(3, 3, 122, 58);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${d} m`, 64, 34);
+        sg.userData.tex.needsUpdate = true;
+      }
+    });
+    // trafik
+    const seen = new Set();
+    for (const t of game.traffic) {
+      seen.add(t.id);
+      let mesh = this.trafficMeshes.get(t.id);
+      if (!mesh) { mesh = buildTrafficCar(t.color, t.len, t.width); this.scene.add(mesh); this.trafficMeshes.set(t.id, mesh); }
+      mesh.position.set(t.x, 0, -t.y);
+    }
+    for (const [id, mesh] of this.trafficMeshes) {
+      if (!seen.has(id)) {
+        this.scene.remove(mesh);
+        mesh.traverse(o => { if (o.material) o.material.dispose(); });
+        this.trafficMeshes.delete(id);
+      }
+    }
+    const pt = game.pt;
+    this.wheelAngle = (this.wheelAngle || 0) + (pt.v / 0.335) * dt;
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R', accel: pt.aFilt }, dt);
+  }
+}
+
+};
+__defs["src/ui/pages/drivingGame.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "createDrivingGamePage", { enumerable: true, get: () => createDrivingGamePage });
+// 4. menü: Sürüş Oyunu — 3D, üst-arka kamera, 3 şeritli sonsuz yol, trafik, çarpışma, skor.
+// Motor/şanzıman seçimi gerçek simülasyona (Powertrain) bağlıdır: tork eğrisi, oranlar, marş, devir sınırlayıcı, ses.
+const { h } = __require("src/core/dom.js");
+const { fmt } = __require("src/core/format.js");
+const { rich } = __require("data/glossary.js");
+const { pageHeader, card, shouldIgnoreKey } = __require("src/ui/components.js");
+const { gameSetup, gameHud, touchControls, gearLabel } = __require("src/ui/gameUi.js");
+const { DrivingGame } = __require("src/game/driving.js");
+const { DriveWorld } = __require("src/three/gameScene.js");
+const { feedPowertrain } = __require("src/ui/soundControl.js");
+const { viewModePref } = __require("src/ui/view3d.js");
+
+let best = 0;
+try { best = Number(window.localStorage.getItem('mss-drive-best')) || 0; } catch { /* yok say */ }
+
+function createDrivingGamePage() {
+  const ui = {};
+  let game = null;
+  let world = null;
+  let failed = false;
+  const keys = { gas: 0, brake: 0, left: 0, right: 0, clutch: 0 };
+  const touch = { gas: 0, brakeT: 0, left: 0, right: 0 };
+  let keyDown = null;
+  let keyUp = null;
+  let steerS = 0;
+
+  function mount(root) {
+    root.appendChild(pageHeader({
+      crumbs: 'Oyun', title: 'Sürüş Oyunu',
+      desc: 'Seçtiğin motor ve şanzımanla 3 şeritli yolda sür. Hız ve ivme gerçek simülasyondan gelir: tork eğrisi, vites oranları, devir sınırlayıcı ve motor sesi.',
+    }));
+    ui.setup = gameSetup({ onStart: cfg => newGame(cfg, true) });
+    root.appendChild(card({ title: 'Kurulum' }, ui.setup.el,
+      h('p', { class: 'game-keys', html: rich(
+        '<kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
+        'Manuel: <kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> debriyaj · Otomatik: <kbd>D</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>P</kbd> · ' +
+        '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma!') })));
+    ui.stage = h('div', { class: 'game-stage' });
+    ui.hud = gameHud();
+    ui.stage.appendChild(ui.hud.el);
+    ui.restart = h('button', { type: 'button', class: 'btn primary hud-btn' }, '↺ Yeniden başlat');
+    ui.restart.addEventListener('click', () => newGame(ui.setup.config(), true));
+    let coarse = false;
+    try { coarse = window.matchMedia('(pointer: coarse)').matches; } catch { /* yok */ }
+    if (coarse) ui.stage.appendChild(touchControls(touch));
+    root.appendChild(h('section', { class: 'card game-card' }, ui.stage));
+    root.appendChild(card({ title: 'Nasıl çalışıyor?' }, h('div', { class: 'info', html: rich(
+      'Gaz pedalı motorun [[tork|torkunu]] ister; tork vites ve [[sontahrik|son tahrik]] oranlarıyla çarpılıp tekerleğe gelir. ' +
+      'Lastik bunu [[cekis|çekiş kuvvetine]] çevirir; [[aero|hava direnci]] hızla karesiyle arttığı için en yüksek hız bir yerde dengelenir. ' +
+      'Direksiyon bir bisiklet modeliyle hesaplanır: dönüş yarıçapı R = L / tan δ (L dingil mesafesi, δ tekerlek açısı). ' +
+      'Yüksek hızda direksiyon açısı otomatik olarak sınırlanır (gerçek araçlarda da hızla direksiyon hassasiyeti azalır).') })));
+    keyDown = e => onKey(e, true);
+    keyUp = e => onKey(e, false);
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
+    newGame(ui.setup.config(), false);
+    void viewModePref;
+  }
+
+  function newGame(cfg, autostart) {
+    game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
+    if (!world && !failed) {
+      try {
+        world = new DriveWorld(ui.stage, { quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world.viewer.canvas.classList.add('game-canvas');
+      } catch (err) {
+        failed = true;
+        ui.hud.message('Bu tarayıcıda 3D (WebGL) kullanılamıyor.', 'show');
+        console.warn(err);
+      }
+    }
+    if (world) world.snap = true;
+    ui.hud.message(autostart ? '' : '<div class="hud-big">Hazır?</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>', autostart ? '' : 'show');
+    if (autostart) game.start();
+  }
+
+  function onKey(e, down) {
+    if (shouldIgnoreKey(e)) return;
+    const k = e.key.toLowerCase();
+    const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
+    if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
+    if (!down) return;
+    if (k === ' ' || k === 'enter') {
+      e.preventDefault();
+      if (!game || game.state === 'crash') newGame(ui.setup.config(), true);
+      else if (game.state === 'ready') game.start();
+      return;
+    }
+    if (!game) return;
+    const pt = game.pt;
+    if (k === 'k') { pt.toggleEngine(); return; }
+    if (pt.isAuto || pt.isEV) { if (['d', 'r', 'n', 'p'].includes(k)) game.shift(k.toUpperCase()); return; }
+    if (['1', '2', '3', '4', '5', 'r', 'n'].includes(k)) game.shift(k.toUpperCase());
+  }
+
+  function update(dt) {
+    if (!game) return;
+    const inp = game.input;
+    inp.throttle = Math.max(keys.gas, touch.gas);
+    inp.brake = Math.max(keys.brake, touch.brakeT);
+    inp.clutch = keys.clutch;
+    const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
+    steerS += (want - steerS) * Math.min(1, dt * 8);
+    inp.steer = steerS;
+    game.step(Math.min(dt, 0.05));
+    feedPowertrain(game.pt, game.pt.snapshot());
+    if (game.state === 'crash' && !ui.crashShown) {
+      ui.crashShown = true;
+      best = Math.max(best, game.crashInfo.score);
+      try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
+      ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
+      ui.hud.center.appendChild(ui.restart);
+    }
+    if (game.state !== 'crash') ui.crashShown = false;
+  }
+
+  function draw(dt = 1 / 60) {
+    if (!game) return;
+    const pt = game.pt;
+    const cd = game.countdownText;
+    if (game.state === 'countdown' || (game.state === 'run' && cd)) {
+      ui.hud.message(`<div class="hud-big ${cd === 'START' ? 'go' : ''}">${cd}</div>`, 'show');
+      ui.cdShown = true;
+    } else if (ui.cdShown && game.state === 'run') { ui.hud.message('', ''); ui.cdShown = false; }
+    const e = pt.engine;
+    ui.hud.update({
+      rpm: pt.rpm, maxRpm: e.maxRpm, redline: pt.isEV ? null : e.redline, kmh: pt.v * 3.6, gearLabel: gearLabel(pt), running: pt.running,
+      info: `Skor <b>${game.score}</b> · ${fmt(Math.max(0, game.pose.y) / 1000, 2)} km · Geçilen ${game.passed}${pt.limiterShown ? ' · <span class="warn">devir sınırı</span>' : ''}`,
+    });
+    if (world) { world.sync(game, dt); world.render(); }
+  }
+
+  function unmount() {
+    window.removeEventListener('keydown', keyDown);
+    window.removeEventListener('keyup', keyUp);
+    if (world) world.dispose();
+    world = null;
+  }
+
+  return { title: 'Sürüş Oyunu', mount, update, draw, unmount, get game() { return game; } };
+}
+
+};
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
@@ -13457,6 +14474,7 @@ const { createManualPage } = __require("src/ui/pages/manualPage.js");
 const { createAutomaticPage } = __require("src/ui/pages/automaticPage.js");
 const { createCombinedPage } = __require("src/ui/pages/combinedPage.js");
 const { createFormulasPage } = __require("src/ui/pages/formulas.js");
+const { createDrivingGamePage } = __require("src/ui/pages/drivingGame.js");
 const { getEngine } = __require("data/engines.js");
 
 const sidebar = document.getElementById('sidebar');
@@ -13476,6 +14494,8 @@ function pageFor(route) {
         : createManualPage();
     case 'birlikte':
       return createCombinedPage();
+    case 'surus':
+      return createDrivingGamePage();
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':

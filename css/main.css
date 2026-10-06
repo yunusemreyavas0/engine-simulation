@@ -309,3 +309,43 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
   .v3-stage { height: 56vh; min-height: 280px; }
   .v3-side { max-height: 220px; }
 }
+
+/* ---------- Oyunlar ---------- */
+.game-setup { align-items: flex-end; }
+.game-keys { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.game-card { padding: 0; overflow: hidden; margin-top: 14px; }
+.game-stage { position: relative; width: 100%; height: min(72vh, 680px); min-height: 340px; background: #0b0f14; user-select: none; -webkit-user-select: none; }
+.game-canvas { cursor: default; }
+.hud { position: absolute; inset: 0; pointer-events: none; color: #f2f5f8; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.hud-tl { position: absolute; left: 10px; top: 10px; }
+.hud-tach { width: 120px; height: 120px; opacity: .92; }
+.hud-tr { position: absolute; right: 12px; top: 10px; display: flex; align-items: flex-start; gap: 10px; background: rgba(13,17,23,.45); border-radius: 10px; padding: 6px 10px; }
+.hud-sp { text-align: right; }
+.hud-speed { font-size: 34px; font-weight: 800; line-height: 1; }
+.hud-unit { font-size: 11px; opacity: .8; }
+.hud-gear { font-size: 26px; font-weight: 800; min-width: 38px; text-align: center; background: rgba(255,209,102,.18); border: 1px solid rgba(255,209,102,.55); border-radius: 8px; padding: 2px 6px; color: #ffd166; }
+.hud-bl { position: absolute; left: 12px; bottom: 10px; font-size: 13px; background: rgba(13,17,23,.45); border-radius: 8px; padding: 4px 8px; }
+.hud-bl .warn { color: #ffb347; }
+.hud-center { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); text-align: center; display: none; max-width: 90%; background: rgba(13,17,23,.6); border-radius: 14px; padding: 14px 22px; font-size: 15px; }
+.hud-center.show { display: block; }
+.hud-center .hud-big { font-size: 64px; font-weight: 900; letter-spacing: .02em; line-height: 1.1; }
+.hud-center .hud-big.go { color: #3fcf6e; }
+.hud-center .hud-big.crash { color: #ff5c5c; font-size: 48px; }
+.hud-center .hud-big.win { color: #3fcf6e; font-size: 48px; }
+.hud-center kbd { color: #111; }
+.hud-btn { pointer-events: auto; margin-top: 10px; }
+.hud-btns { pointer-events: auto; display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.touch-pad { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 10px; pointer-events: none; }
+.touch-pad > div { display: flex; gap: 10px; pointer-events: auto; }
+.touch-btn { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); background: rgba(13,17,23,.45); color: #fff; font-size: 18px; font-weight: 700; touch-action: none; }
+.touch-btn.on { background: rgba(79,179,255,.6); }
+.touch-btn.gas { background: rgba(63,207,110,.35); }
+.touch-btn.brk { background: rgba(255,92,92,.35); }
+@media (max-width: 760px) {
+  .game-stage { height: 64vh; min-height: 300px; }
+  .hud-tach { width: 84px; height: 84px; }
+  .hud-speed { font-size: 26px; }
+  .hud-gear { font-size: 20px; }
+  .hud-center .hud-big { font-size: 46px; }
+  .hud-bl { bottom: 84px; font-size: 12px; }
+}
