@@ -1,3 +1,5 @@
+import { subHtml } from '../src/core/subtext.js';
+
 // Sözlük: yeni başlayanlar için kısa terim açıklamaları.
 // Metin içinde [[anahtar]] veya [[anahtar|görünen metin]] yazılınca üzerine gelince açıklama çıkar.
 
@@ -112,11 +114,12 @@ export const GLOSSARY = {
 };
 
 // [[anahtar]] veya [[anahtar|metin]] işaretlerini açıklamalı <span>'lara çevirir (HTML döndürür).
+// Ayrıca F_{çekiş} gibi alt indisleri <sub> yapar.
 export function rich(text) {
-  return text.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, key, label) => {
+  return subHtml(text).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, key, label) => {
     const entry = GLOSSARY[key];
     const shown = label || (entry ? entry[0] : key);
     if (!entry) return shown;
-    return `<span class="term" data-term="${key}" tabindex="0">${shown}</span>`;
+    return `<span class="term" data-term="${key}" tabindex="0" role="button">${shown}</span>`;
   });
 }

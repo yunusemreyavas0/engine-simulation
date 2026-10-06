@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINES } from '../data/engines.js';
-import { MANUAL_6, AUTO_4, EV_REDUCTION } from '../data/gearboxes.js';
+import { MANUAL_5, AUTO_4, EV_REDUCTION } from '../data/gearboxes.js';
 import { VEHICLES, SURFACES } from '../data/vehicles.js';
 import { Powertrain } from '../src/vehicle/powertrain.js';
 
@@ -17,11 +17,11 @@ test('rastgele sürüşte simülasyon kararlı kalır', () => {
   const rand = rng(42);
   let combos = 0;
   for (const e of ENGINES) {
-    const gbs = e.type === 'electric' ? [EV_REDUCTION] : [MANUAL_6, AUTO_4];
+    const gbs = e.type === 'electric' ? [EV_REDUCTION] : [MANUAL_5, AUTO_4];
     for (const gb of gbs) {
       for (const veh of [VEHICLES[0], VEHICLES[4]]) {
         for (const surf of [SURFACES[0], SURFACES[3]]) {
-          const pt = new Powertrain({ engine: e, gearbox: gb, vehicle: veh, mu: surf.mu });
+          const pt = new Powertrain({ engineOn: true, engine: e, gearbox: gb, vehicle: veh, mu: surf.mu });
           pt.tcs = rand() > 0.5;
           const dt = 1 / 30;
           for (let k = 0; k < 600; k++) {
@@ -32,7 +32,7 @@ test('rastgele sürüşte simülasyon kararlı kalır', () => {
               pt.grade = (rand() - 0.3) * 0.2;
               if (pt.isAuto) pt.requestSelector(['P', 'R', 'N', 'D', 'D', 'D', 'M'][Math.floor(rand() * 7)]);
               else if (pt.isEV) pt.requestEVSelector(['D', 'D', 'R', 'N', 'P'][Math.floor(rand() * 5)]);
-              else pt.requestGear(['1', '2', '3', '4', '5', '6', 'N', 'R'][Math.floor(rand() * 8)]);
+              else pt.requestGear(['1', '2', '3', '4', '5', 'N', 'R'][Math.floor(rand() * 7)]);
               if (!pt.running && rand() < 0.5) pt.startEngine();
             }
             pt.step(dt);

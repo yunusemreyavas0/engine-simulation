@@ -50,7 +50,8 @@ function layoutMm(engine) {
 }
 
 export function drawEngineSection(view, engine, geo, state) {
-  const { alpha, cycle, load = 1, showLabels = true, cylNo = 1 } = state;
+  const { alpha, cycle, showLabels = true, cylNo = 1, running = true } = state;
+  const load = running ? (state.load ?? 1) : 0; // motor kapalıyken yakıt/ateşleme yok
   const ctx = view.begin('#0f151d');
   const L = layoutMm(engine);
   const W = view.width;
@@ -72,7 +73,7 @@ export function drawEngineSection(view, engine, geo, state) {
   const pinY = L.yCrank - L.r * Math.cos(th);
   const iLift = intakeLift(engine.valves, alpha);
   const eLift = exhaustLift(engine.valves, alpha);
-  const xb = burnFraction(engine, alpha);
+  const xb = running ? burnFraction(engine, alpha) : 0;
   const stroke = strokeIndex(alpha);
   const P = pressureAt(cycle, alpha);
   const anchors = {};
@@ -379,7 +380,7 @@ export function drawEngineSection(view, engine, geo, state) {
     // Kıvılcım
     const sparkA = 360 - comb.sparkAdvance;
     const since = wrap(alpha - sparkA, 720);
-    if (since < 10) {
+    if (since < 10 && running) {
       ctx.strokeStyle = '#fff6a8';
       ctx.shadowColor = '#fff6a8';
       ctx.shadowBlur = 14;

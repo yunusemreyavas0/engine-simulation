@@ -88,7 +88,7 @@ function run(pt, sec, fn) {
 }
 
 test('otomatik + 2.0 TDI: tam gazda 1→2→3→4 sırayla, 0–100 makul (7–12 s)', () => {
-  const pt = new Powertrain({ engine: getEngine('20tdi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  const pt = new Powertrain({ engineOn: true, engine: getEngine('20tdi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
   pt.brake = 1;
   run(pt, 0.5);
   assert.equal(pt.requestSelector('D').ok, true);
@@ -106,7 +106,7 @@ test('otomatik + 2.0 TDI: tam gazda 1→2→3→4 sırayla, 0–100 makul (7–1
 });
 
 test('D konumunda frensiz rölantide araç sürünür (tork konvertörü), frenle durur', () => {
-  const pt = new Powertrain({ engine: getEngine('14tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  const pt = new Powertrain({ engineOn: true, engine: getEngine('14tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
   pt.brake = 1;
   run(pt, 0.3);
   pt.requestSelector('D');
@@ -118,14 +118,14 @@ test('D konumunda frensiz rölantide araç sürünür (tork konvertörü), frenl
 });
 
 test('P konumu %10 eğimde aracı tutar', () => {
-  const pt = new Powertrain({ engine: getEngine('14tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  const pt = new Powertrain({ engineOn: true, engine: getEngine('14tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
   pt.grade = Math.atan(0.1);
   run(pt, 3);
   assert.ok(Math.abs(pt.v) < 0.01);
 });
 
 test('kilitleme kavraması 4. viteste sabit hızda devreye girer', () => {
-  const pt = new Powertrain({ engine: getEngine('20tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  const pt = new Powertrain({ engineOn: true, engine: getEngine('20tsi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
   pt.brake = 1;
   run(pt, 0.3);
   pt.requestSelector('D');
@@ -136,7 +136,7 @@ test('kilitleme kavraması 4. viteste sabit hızda devreye girer', () => {
 });
 
 test('R konumunda araç geri gider', () => {
-  const pt = new Powertrain({ engine: getEngine('20tdi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
+  const pt = new Powertrain({ engineOn: true, engine: getEngine('20tdi'), gearbox: AUTO_4, vehicle: getVehicle('kompakt') });
   pt.brake = 1;
   run(pt, 0.3);
   assert.equal(pt.requestSelector('R').ok, true);

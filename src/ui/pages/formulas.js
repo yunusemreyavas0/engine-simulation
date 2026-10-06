@@ -3,6 +3,7 @@
 import { h } from '../../core/dom.js';
 import { pageHeader, card } from '../components.js';
 import { rich } from '../../../data/glossary.js';
+import { subHtml } from '../../core/subtext.js';
 
 const SECTIONS = [
   {
@@ -83,7 +84,7 @@ export function createFormulasPage() {
       for (const sec of SECTIONS) {
         const list = h('div', { class: 'formula-list' });
         for (const [f, d] of sec.items) {
-          list.appendChild(h('div', { class: 'formula' }, h('div', { class: 'f' }, f), h('div', { class: 'd', html: rich(d) })));
+          list.appendChild(h('div', { class: 'formula' }, h('div', { class: 'f', html: subHtml(f) }), h('div', { class: 'd', html: rich(d) })));
         }
         grid.appendChild(card({ title: sec.title }, list));
       }

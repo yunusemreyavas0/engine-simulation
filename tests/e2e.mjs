@@ -28,11 +28,11 @@ const WIDTH = Number(argVal('--width', 1440));
 const wait = 'await new Promise(r => setTimeout(r, 400));';
 // Etkileşim senaryoları (sayfa içinde çalışır)
 const ACT = {
-  engine: `const p = window.__sim.page; p.state.speed = 0.1; ${wait} p.state.paused = true; p.state.deg = 375; ${wait}`,
-  manual: `const p = window.__sim.page; p.state.clutchHold = true; ${wait} p.pt.requestGear('1'); ${wait} p.state.throttle = 0.5; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 2500));`,
-  auto: `const p = window.__sim.page; p.state.brake = 1; ${wait} p.pt.requestSelector('D'); p.state.brake = 0; p.state.throttle = 0.8; await new Promise(r => setTimeout(r, 3000));`,
-  combined: `const p = window.__sim.page; p.state.clutchHold = true; ${wait} p.pt.requestGear('1'); ${wait} p.state.throttle = 0.7; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 3000));`,
-  ev: `const p = window.__sim.page; p.state.pedal = -0.5; ${wait}`,
+  engine: `const p = window.__sim.page; p.state.eng = 'crank'; await new Promise(r => setTimeout(r, 1600)); p.state.speed = 0.1; ${wait} p.state.paused = true; p.state.deg = 375; ${wait}`,
+  manual: `const p = window.__sim.page; p.pt.startEngine(); p.state.clutchHold = true; await new Promise(r => setTimeout(r, 1200)); p.pt.requestGear('1'); ${wait} p.state.throttle = 0.5; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 2500));`,
+  auto: `const p = window.__sim.page; p.pt.startEngine(); p.state.brake = 1; await new Promise(r => setTimeout(r, 1200)); p.pt.requestSelector('D'); p.state.brake = 0; p.state.throttle = 0.8; await new Promise(r => setTimeout(r, 3000));`,
+  combined: `const p = window.__sim.page; p.pt.startEngine(); p.state.clutchHold = true; await new Promise(r => setTimeout(r, 1200)); p.pt.requestGear('1'); ${wait} p.state.throttle = 0.7; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 3000));`,
+  ev: `const p = window.__sim.page; document.querySelector('main .btn.primary').click(); await new Promise(r => setTimeout(r, 900)); p.state.pedal = -0.5; ${wait}`,
 };
 
 // Her sayfa: [ad, karma, isteğe bağlı eylem]

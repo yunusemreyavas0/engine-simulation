@@ -1,10 +1,10 @@
-// H düzenli vites kolu (manuel şanzıman). Düğmelere tıklanarak veya klavyeden (1–6, R, N) vites seçilir.
+// H düzenli vites kolu (5 ileri + R). Düğmelere tıklanarak veya klavyeden (1–5, R, N) vites seçilir.
 import { h } from '../core/dom.js';
 
 const LAYOUT = [
-  ['1', 1, 1], ['3', 2, 1], ['5', 3, 1], ['R', 4, 1],
-  ['N', 1, 2, 4],
-  ['2', 1, 3], ['4', 2, 3], ['6', 3, 3],
+  ['1', 1, 1], ['3', 2, 1], ['5', 3, 1],
+  ['N', 1, 2, 3],
+  ['2', 1, 3], ['4', 2, 3], ['R', 3, 3],
 ];
 
 export function hShifter({ onSelect }) {

@@ -44,6 +44,9 @@ export function createEnginePage(engine) {
     inertia: false,
     logPV: false,
     turboAngle: 0,
+    eng: 'off', // kontak: 'off' | 'crank' | 'run'
+    rpmNow: 0, // anlık (animasyon) devri
+    crankT: 0,
   };
   let cycle = null;
   let op = null;
@@ -112,6 +115,8 @@ export function createEnginePage(engine) {
         { label: 'Sonraki zaman ⏭', onClick: nextStroke },
       ],
     });
+    ui.ignBtn = h('button', { type: 'button', class: 'btn primary', title: 'Kontak (K)' }, '▶ Motoru çalıştır');
+    ui.ignBtn.addEventListener('click', toggleEngine);
     const cylOpts = [...engine.firingOrder].sort((a, b) => a - b).map(c => ({ value: c, label: String(c) }));
     ui.cylSel = segmented({ options: cylOpts, value: S.cyl, onChange: v => { S.cyl = v; }, label: 'Kesitte gösterilen silindir' });
     const toggles = h('div', { class: 'ctrl', style: { flex: '1 1 260px' } },
@@ -121,10 +126,10 @@ export function createEnginePage(engine) {
         checkbox('Atalet kuvvetleri', S.inertia, v => { S.inertia = v; dirty = true; }, 'Anlık tork grafiğine piston/biyel kütlesinin atalet torkunu ekler'),
         checkbox('P-V log-log', S.logPV, v => { S.logPV = v; charts.pv.cacheKey = null; }, 'Logaritmik eksende politropik eğriler düz çizgi olur')));
     root.appendChild(card({ cls: 'controls-card' },
-      h('div', { class: 'controls' }, loadSl.el, rpmSl.el, ui.time.el),
+      h('div', { class: 'controls' }, h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Kontak'), ui.ignBtn), loadSl.el, rpmSl.el, ui.time.el),
       h('div', { class: 'controls', style: { marginTop: '10px' } }, ui.cylSel.el, toggles),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'İpucu: <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım. Motor bir [[dinamometre]] üzerindeymiş gibi: devri sen seçersin, gaz pedalı torku belirler.') })));
+        'İpucu: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım. Motor bir [[dinamometre]] üzerindeymiş gibi: devri sen seçersin, gaz pedalı torku belirler.') })));
 
     // ---------- Kesit + sağ sütun ----------
     const secCard = card({ title: 'Kesit görünümü', hint: 'Gerçek ölçülerle (çap, strok, biyel)' });
@@ -227,26 +232,42 @@ export function createEnginePage(engine) {
     keyHandler = e => {
       if (shouldIgnoreKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); S.paused = !S.paused; ui.time.setPaused(S.paused); }
+      if (e.key.toLowerCase() === 'k') toggleEngine();
       if (e.code === 'ArrowRight') { e.preventDefault(); stepTo(5); }
       if (e.code === 'ArrowLeft') { e.preventDefault(); stepTo(-5); }
     };
     window.addEventListener('keydown', keyHandler);
   }
 
+  function toggleEngine() {
+    if (S.eng === 'off') { S.eng = 'crank'; S.crankT = 0; } else { S.eng = 'off'; }
+  }
+
   function update(dt) {
     if (dirty) recompute();
+    // Kontak: marşta ~200 d/dk, sonra dinamometre devrine çıkış; kapalıyken yavaşça durur
+    if (S.eng === 'crank') {
+      S.crankT += dt;
+      S.rpmNow += (200 - S.rpmNow) * Math.min(1, dt / 0.12);
+      if (S.crankT > (engine.type === 'diesel' ? 1.4 : 0.8)) S.eng = 'run';
+    } else if (S.eng === 'run') S.rpmNow += (S.rpm - S.rpmNow) * Math.min(1, dt / 0.4);
+    else S.rpmNow = Math.max(0, S.rpmNow - dt * Math.max(300, S.rpmNow * 1.5));
+    if (ui.ignBtn) {
+      const t = S.eng === 'run' ? '■ Motoru durdur' : S.eng === 'crank' ? '… Marş çeviriyor' : '▶ Motoru çalıştır';
+      if (ui.ignBtn.textContent !== t) { ui.ignBtn.textContent = t; ui.ignBtn.classList.toggle('danger', S.eng === 'run'); ui.ignBtn.classList.toggle('primary', S.eng !== 'run'); }
+    }
     if (!S.paused) {
-      S.deg = wrap(S.deg + (S.rpm / 60) * 360 * dt * S.speed, 720);
+      S.deg = wrap(S.deg + (S.rpmNow / 60) * 360 * dt * S.speed, 720);
       const boostFrac = engine.aspiration === 'na' ? 0 : clamp(op.boostBar / engine.boostBar, 0, 1);
-      const spin = engine.aspiration === 'supercharger' ? S.rpm * 2.5 : 30000 + 170000 * Math.sqrt(boostFrac);
-      S.turboAngle += (spin / 60) * Math.PI * 2 * dt * S.speed * (engine.aspiration === 'supercharger' ? 1 : 0.05);
+      const spin = S.eng !== 'run' ? S.rpmNow * 2.5 : engine.aspiration === 'supercharger' ? S.rpmNow * 2.5 : 30000 + 170000 * Math.sqrt(boostFrac);
+      S.turboAngle += (spin / 60) * Math.PI * 2 * dt * S.speed * (engine.aspiration === 'supercharger' || S.eng !== 'run' ? 1 : 0.05);
     }
   }
 
   function draw() {
     if (!cycle) return;
     const alpha = selAlpha();
-    drawEngineSection(ui.views.sectionView, engine, geo, { alpha, cycle, load: S.load, showLabels: S.labels, cylNo: S.cyl });
+    drawEngineSection(ui.views.sectionView, engine, geo, { alpha, cycle, load: S.load, showLabels: S.labels, cylNo: S.cyl, running: S.eng === 'run' });
     layoutBoxes = drawEngineLayout(ui.views.layoutView, engine, geo, { globalDeg: S.deg, selected: S.cyl });
     drawGauges(alpha);
     drawBoostPanel();
@@ -263,8 +284,8 @@ export function createEnginePage(engine) {
     const r = Math.min(v.height / 2 - 6, v.width / 4 - 8);
     const maxK = Math.ceil(engine.maxRpm / 1000);
     drawGauge(ctx, v.width * 0.27, v.height / 2 + 4, r, {
-      min: 0, max: maxK * 1000, value: S.rpm, redFrom: engine.redline, majorStep: 1000, minorStep: 250,
-      scaleDiv: 1000, label: '× 1000', unit: 'd/dk', valueText: fmt(S.rpm, 0),
+      min: 0, max: maxK * 1000, value: S.rpmNow, redFrom: engine.redline, majorStep: 1000, minorStep: 250,
+      scaleDiv: 1000, label: '× 1000', unit: S.eng === 'off' ? 'MOTOR KAPALI' : S.eng === 'crank' ? 'marş' : 'd/dk', valueText: fmt(S.rpmNow, 0),
     });
     const maxMap = Math.max(2, Math.ceil(maxManifoldPressure(engine) / 1e5 + 0.4));
     drawGauge(ctx, v.width * 0.73, v.height / 2 + 4, r, {
@@ -312,10 +333,12 @@ export function createEnginePage(engine) {
       `Ateşleme aralığı: 720° / ${engine.cylinders} = ${fmt(firingInterval(engine), 0)}° krank açısı.`);
 
     const st = strokeIndex(alpha);
-    const key = `${st}|${S.cyl}|${Math.round(op.map / 2e3)}|${Math.round(cycle.pMax / 1e5)}`;
+    const key = `${st}|${S.cyl}|${Math.round(op.map / 2e3)}|${Math.round(cycle.pMax / 1e5)}|${S.eng}`;
     if (ui.whatKey !== key) {
       ui.whatKey = key;
-      ui.whatBox.innerHTML = rich(strokeText(engine, st, S.cyl, op, cycle));
+      const pre = S.eng === 'off' ? '<b>Motor kapalı:</b> "Motoru çalıştır" düğmesine (veya <kbd>K</kbd>) bas. Aşağıdaki grafikler motor çalışınca seçilen devir ve gazda olacak durumu gösterir.<br>'
+        : S.eng === 'crank' ? `<b>Marş:</b> Elektrikli marş motoru volanı yaklaşık 200 d/dk ile çeviriyor; ${engine.type === 'diesel' ? 'dizelde sıkıştırma sıcaklığı yakıtı tutuşturacak kadar artınca' : 'buji ateşlemeye başlayınca'} motor kendi kendine çalışır.<br>` : '';
+      ui.whatBox.innerHTML = rich(pre + strokeText(engine, st, S.cyl, op, cycle));
       ui.whatBox.style.borderLeftColor = STROKES[st].color;
     }
   }

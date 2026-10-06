@@ -18,6 +18,7 @@
   --power: #ff5a3c;
   --exhaust: #9aa5b1;
   --radius: 10px;
+  --card-bg: #1e2530; --card-text: #e6edf3; --card-border: #39465a; --card-muted: #9aa7b5; --card-link: #6fb6ff;
   --sidebar-w: 248px;
   font-synthesis: none;
 }
@@ -27,7 +28,9 @@ html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); }
 button, input, select { font: inherit; color: inherit; }
@@ -155,13 +158,28 @@ table.spec td:first-child { color: var(--muted); width: 46%; }
 kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; }
 
 /* Sözlük terimi: üzerine gelince açıklama */
-.term { border-bottom: 1px dotted var(--accent); cursor: help; }
-#tooltip {
-  position: fixed; z-index: 50; max-width: 320px; pointer-events: none;
-  background: #0b1320; border: 1px solid var(--accent); color: var(--text);
-  padding: 8px 10px; border-radius: 8px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+.term {
+  text-decoration: underline solid var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px;
+  cursor: help; border-radius: 2px;
 }
-#tooltip b { color: var(--accent); display: block; margin-bottom: 2px; }
+.term:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Wikipedia önizleme kartı benzeri açıklama kartı */
+#tooltip {
+  position: fixed; z-index: 50; width: 300px; max-width: calc(100vw - 16px); pointer-events: auto;
+  background: var(--card-bg, #ffffff); color: var(--card-text, #202122);
+  border: 1px solid var(--card-border, #c8ccd1); border-radius: 4px;
+  box-shadow: 0 30px 90px -20px rgba(0,0,0,.30), 0 0 1px rgba(0,0,0,.5);
+  font-size: 14px; line-height: 1.55; opacity: 0; transform: translateY(4px);
+  transition: opacity .14s ease, transform .14s ease;
+}
+#tooltip.show { opacity: 1; transform: translateY(0); }
+#tooltip .tt-head { padding: 12px 16px 4px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+#tooltip .tt-body { padding: 0 16px 12px; }
+#tooltip .tt-foot { border-top: 1px solid var(--card-border, #eaecf0); padding: 7px 16px; font-size: 12px; color: var(--card-muted, #54595d); display: flex; justify-content: space-between; }
+#tooltip .tt-foot a { color: var(--card-link, #3366cc); text-decoration: none; }
+#tooltip .tt-arrow { position: absolute; width: 12px; height: 12px; background: inherit; border: inherit; border-width: 1px 0 0 1px; transform: rotate(45deg); left: 24px; top: -7px; }
+#tooltip.below .tt-arrow { top: -7px; }
+#tooltip.above .tt-arrow { top: auto; bottom: -7px; border-width: 0 1px 1px 0; }
 
 .glossary-list dt { font-weight: 700; color: var(--accent); margin-top: 10px; }
 .glossary-list dd { margin: 2px 0 0 0; color: var(--text); }
@@ -194,7 +212,7 @@ kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom
 
 /* ---------- Vites kolu ---------- */
 .hshift {
-  display: grid; grid-template-columns: repeat(4, 42px); grid-template-rows: 38px 26px 38px; gap: 4px;
+  display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: 38px 26px 38px; gap: 4px;
   padding: 6px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; width: max-content;
 }
 .gear-btn {

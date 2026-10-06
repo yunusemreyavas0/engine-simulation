@@ -5,7 +5,7 @@ import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
 import { rpmToRadS, wrap, TAU, clamp } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
-import { pageHeader, card, slider, statRow, timeControls, infoBox, legend } from '../components.js';
+import { pageHeader, card, slider, statRow, timeControls, infoBox, legend, shouldIgnoreKey } from '../components.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawEvMotor, drawEnergyFlow, PHASE_COLORS } from '../../render/evMotor.js';
@@ -21,7 +21,7 @@ const SPEEDS = [
 ];
 
 export function createElectricPage(motor) {
-  const S = { rpm: 3000, pedal: 0.5, speed: 0.002, paused: false, theta: 0, labels: true, t: 0 };
+  const S = { ready: false, rpmNow: 0, rpm: 3000, pedal: 0.5, speed: 0.002, paused: false, theta: 0, labels: true, t: 0 };
   let op = null;
   let views = [];
   const ui = {};
@@ -40,7 +40,9 @@ export function createElectricPage(motor) {
       onInput: v => { S.rpm = v; },
     });
     ui.time = timeControls({ speeds: SPEEDS, speed: S.speed, onSpeed: v => { S.speed = v; }, onPause: p => { S.paused = p; } });
-    root.appendChild(card({}, h('div', { class: 'controls' }, pedalSl.el, rpmSl.el, ui.time.el),
+    ui.readyBtn = h('button', { type: 'button', class: 'btn primary', title: 'Elektrikli araçta marş yok: sistem "Hazır" olur (K)' }, '⏻ Hazır konumuna al');
+    ui.readyBtn.addEventListener('click', toggleReady);
+    root.appendChild(card({}, h('div', { class: 'controls' }, h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Sistem'), ui.readyBtn), pedalSl.el, rpmSl.el, ui.time.el),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
         'Pedalı sola (eksiye) çekince motor [[rejen|jeneratör]] olur ve bataryayı şarj eder. ' +
         'Devir kaydırıcısı motoru bir [[dinamometre]] üzerinde istenen devirde tutar.') })));
@@ -94,12 +96,23 @@ export function createElectricPage(motor) {
     charts.eff = new Chart(effView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', xMin: 0, xMax: motor.maxRpm, yMin: -motor.regenTorque * 1.1, yMax: motor.peakTorque * 1.1 });
     views = [motorView, gaugeView, flowView, tqView, phView, effView];
     Object.assign(ui, { motorView, gaugeView, flowView });
+    ui.key = e => { if (!shouldIgnoreKey(e) && e.key.toLowerCase() === 'k') toggleReady(); };
+    window.addEventListener('keydown', ui.key);
+  }
+
+  function toggleReady() {
+    S.ready = !S.ready;
+    ui.readyBtn.textContent = S.ready ? '■ Kapat (Hazır)' : '⏻ Hazır konumuna al';
+    ui.readyBtn.classList.toggle('danger', S.ready);
+    ui.readyBtn.classList.toggle('primary', !S.ready);
   }
 
   function update(dt) {
-    op = motorOperatingPoint(motor, S.rpm, S.pedal);
+    // Hazır değilken inverter akım vermez ve dinamometre de motoru döndürmez
+    S.rpmNow += ((S.ready ? S.rpm : 0) - S.rpmNow) * Math.min(1, dt / 0.5);
+    op = motorOperatingPoint(motor, S.rpmNow, S.ready ? S.pedal : 0);
     if (!S.paused) {
-      S.theta = wrap(S.theta + rpmToRadS(S.rpm) * dt * S.speed, TAU);
+      S.theta = wrap(S.theta + rpmToRadS(S.rpmNow) * dt * S.speed, TAU);
       S.t += dt;
     }
   }
@@ -113,7 +126,7 @@ export function createElectricPage(motor) {
     const ctx = gv.begin('#151b23');
     const r = Math.min(gv.height / 2 - 6, gv.width / 4 - 8);
     drawGauge(ctx, gv.width * 0.27, gv.height / 2 + 4, r, {
-      min: 0, max: motor.maxRpm, value: S.rpm, majorStep: 2000, minorStep: 500, scaleDiv: 1000, label: '× 1000', unit: 'd/dk', valueText: fmt(S.rpm, 0),
+      min: 0, max: motor.maxRpm, value: S.rpmNow, majorStep: 2000, minorStep: 500, scaleDiv: 1000, label: '× 1000', unit: S.ready ? 'd/dk' : 'KAPALI', valueText: fmt(S.rpmNow, 0),
     });
     const pMaxKw = motor.peakPowerKw;
     drawGauge(ctx, gv.width * 0.73, gv.height / 2 + 4, r, {
@@ -128,11 +141,13 @@ export function createElectricPage(motor) {
     ui.stats.set('fe', fmt(op.elecFreq, 0));
     ui.stats.set('eta', op.efficiency > 0 ? fmt(op.efficiency * 100, 1) : '—');
     ui.stats.set('reg', op.region === 'sabittork' ? 'Sabit tork' : 'Sabit güç');
-    const key = `${op.region}|${op.regen}|${S.pedal > 0.01}|${S.rpm < 300}`;
+    const key = `${op.region}|${op.regen}|${S.pedal > 0.01}|${S.rpm < 300}|${S.ready}`;
     if (key !== ui.whatKey) {
       ui.whatKey = key;
       let txt;
-      if (op.regen) {
+      if (!S.ready) {
+        txt = '<b>Sistem kapalı:</b> Elektrikli araçta marş motoru yoktur. "Hazır konumuna al" (<kbd>K</kbd>) ile inverter ve batarya devreye girer; motor sıfır devirden hemen tork verebilir.';
+      } else if (op.regen) {
         txt = '<b>Rejeneratif frenleme:</b> Akım vektörü rotor alanının 90° <i>gerisine</i> alındı; motor tekerleği frenliyor ve ' +
           'bir jeneratör gibi elektrik üretiyor. Enerji akışı ters döndü: tekerlek → motor → inverter → batarya. ' +
           (S.rpm < 300 ? 'Çok düşük devirde üretilecek enerji az olduğu için rejen söner; aracı mekanik fren durdurur.' : '');
@@ -172,8 +187,8 @@ export function createElectricPage(motor) {
       ch.text(ctx, 'Sabit tork', ch.tx(nBase / 2), ch.plot.y + 18, { align: 'center', color: '#4fb3ff' });
       ch.text(ctx, 'Sabit güç', ch.tx((nBase + motor.maxRpm) / 2), ch.plot.y + 18, { align: 'center', color: '#ff9f43' });
     }, ctx => {
-      ch.marker(ctx, S.rpm, op.pMech / 1000, { color: '#ff9f43', axis2: true, r: 4 });
-      ch.marker(ctx, S.rpm, op.torque, { color: '#fff', label: `${fmt(op.torque, 0)} Nm` });
+      ch.marker(ctx, S.rpmNow, op.pMech / 1000, { color: '#ff9f43', axis2: true, r: 4 });
+      ch.marker(ctx, S.rpmNow, op.torque, { color: '#fff', label: `${fmt(op.torque, 0)} Nm` });
     });
   }
 
@@ -222,12 +237,13 @@ export function createElectricPage(motor) {
       ch.text(ctx, 'jeneratör (rejen)', p.x + p.w - 6, p.y + p.h - 18, { align: 'right', color: '#e6edf3' });
       ch.text(ctx, 'mavi ≤ %70 · kırmızı ≈ %97', p.x + 6, p.y + 6, { color: '#e6edf3' });
     }, ctx => {
-      ch.marker(ctx, S.rpm, op.torque, { color: '#fff', label: op.efficiency > 0 ? `%${fmt(op.efficiency * 100, 1)}` : '' });
+      ch.marker(ctx, S.rpmNow, op.torque, { color: '#fff', label: op.efficiency > 0 ? `%${fmt(op.efficiency * 100, 1)}` : '' });
     });
   }
 
   function unmount() {
     views.forEach(v => v.destroy());
+    window.removeEventListener('keydown', ui.key);
   }
 
   return { title: motor.name, mount, update, draw, unmount, state: S };

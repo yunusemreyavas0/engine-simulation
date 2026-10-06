@@ -114,7 +114,7 @@ export function timeControls({ speeds, speed, onSpeed, paused = false, onPause, 
 
 // Renk açıklaması: items = [[renk, metin], ...]
 export function legend(items) {
-  return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), t)));
+  return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), h('span', { html: rich(t) }))));
 }
 
 // Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)
@@ -128,4 +128,29 @@ export function shouldIgnoreKey(e) {
   }
   if (t.tagName === 'BUTTON' && (e.code === 'Space' || e.key === 'Enter')) return true;
   return false;
+}
+
+// Kontak düğmesi: "Motoru çalıştır" / "Durdur". getPt: güncel Powertrain'i döndüren fonksiyon.
+// update() her karede çağrılır; metin yalnız durum değişince yenilenir.
+export function ignitionButton(getPt) {
+  const b = h('button', { type: 'button', class: 'btn primary ign-btn', title: 'Kontak (kısayol: K)' }, '');
+  b.addEventListener('click', () => getPt().toggleEngine());
+  let last = '';
+  const api = {
+    el: b,
+    update() {
+      const pt = getPt();
+      if (!pt) return;
+      const st = pt.engineState;
+      const key = `${st}|${pt.isEV}`;
+      if (key === last) return;
+      last = key;
+      if (pt.isEV) b.textContent = st === 'run' ? '■ Kapat (Hazır)' : '⏻ Hazır konumuna al';
+      else b.textContent = st === 'run' ? '■ Motoru durdur' : st === 'crank' ? '… Marş çeviriyor' : '▶ Motoru çalıştır';
+      b.classList.toggle('danger', st === 'run');
+      b.classList.toggle('primary', st !== 'run');
+    },
+  };
+  api.update();
+  return api;
 }

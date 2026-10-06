@@ -6,9 +6,9 @@ import { fmt } from '../../core/format.js';
 import { G, clamp } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
-import { MANUAL_6, AUTO_4, EV_REDUCTION } from '../../../data/gearboxes.js';
+import { MANUAL_5, AUTO_4, EV_REDUCTION } from '../../../data/gearboxes.js';
 import { VEHICLES, SURFACES, getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } from '../components.js';
 import { hShifter } from '../shifter.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
@@ -38,7 +38,7 @@ export function createCombinedPage() {
 
   function gearbox() {
     if (getEngine(S.engineId).type === 'electric') return EV_REDUCTION;
-    return S.gbId === 'otomatik' ? AUTO_4 : MANUAL_6;
+    return S.gbId === 'otomatik' ? AUTO_4 : MANUAL_5;
   }
 
   function rebuild() {
@@ -71,7 +71,7 @@ export function createCombinedPage() {
         h('div', { class: 'btn-row' }, ui.selSeg.el, button('−', () => pt.manualShift(-1)), button('+', () => pt.manualShift(1)))));
     } else {
       ui.shifter = hShifter({ onSelect: g => pt.requestGear(g) });
-      box.appendChild(h('div', { class: 'ctrl', style: { flex: '0 0 auto', minWidth: '0' } }, h('span', { class: 'lbl' }, 'Vites kolu (1–6, R, N)'), ui.shifter.el));
+      box.appendChild(h('div', { class: 'ctrl', style: { flex: '0 0 auto', minWidth: '0' } }, h('span', { class: 'lbl' }, 'Vites kolu (1–5, R, N)'), ui.shifter.el));
     }
   }
 
@@ -95,7 +95,7 @@ export function createCombinedPage() {
       ui.gbSel.querySelector('select').disabled = getEngine(v).type === 'electric';
       rebuild();
     }, 'Motor');
-    ui.gbSel = sel([['manuel', 'Manuel 6 ileri'], ['otomatik', 'Otomatik 4 ileri']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
+    ui.gbSel = sel([['manuel', 'Manuel 5 ileri'], ['otomatik', 'Otomatik 4 ileri']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
     ui.vehSel = sel(VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; rebuild(); }, 'Araç');
     const surfSel = sel(SURFACES.map(x => [x.id, `${x.name} (μ ≈ ${fmt(x.mu, 1)})`]), S.surface, v => { S.surface = v; pt.mu = SURFACES.find(x => x.id === v).mu; charts.tr.cacheKey = null; }, 'Yol yüzeyi');
     const gradeSl = slider({ label: 'Yol eğimi', min: -10, max: 20, step: 1, value: 0, format: v => `%${fmt(v, 0)}`, onInput: v => { S.grade = v; pt.grade = Math.atan(v / 100); charts.tr.cacheKey = null; } });
@@ -117,10 +117,10 @@ export function createCombinedPage() {
     root.appendChild(card({ title: 'Sürüş' },
       h('div', { class: 'controls' }, ui.shiftBox, thrSl.el, brSl.el, ui.clutchCtrls,
         h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, ' '),
-          h('div', { class: 'btn-row' }, button('🔑 Marş', () => pt.startEngine(), 'primary'), button('↺ Sıfırla', () => rebuild()),
+          h('div', { class: 'btn-row' }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => rebuild()),
             segmented({ value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }] }).el))),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>6</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
         '<kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu).') }),
       ui.msg));
 
@@ -181,6 +181,7 @@ export function createCombinedPage() {
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
+      if (k === 'k') { pt.toggleEngine(); return; }
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }
       if (k === 'c') { hold(true); return; }
@@ -191,7 +192,7 @@ export function createCombinedPage() {
         else if (e.key === '-' || k === 'q') pt.manualShift(-1);
         return;
       }
-      if (['1', '2', '3', '4', '5', '6'].includes(k)) pt.requestGear(k);
+      if (['1', '2', '3', '4', '5'].includes(k)) pt.requestGear(k);
       else if (k === 'r') pt.requestGear('R');
       else if (k === 'n' || k === '0') pt.requestGear('N');
     };
@@ -236,6 +237,7 @@ export function createCombinedPage() {
   }
 
   function draw() {
+    if (ui.ign) ui.ign.update();
     const s = snap;
     const veh = pt.veh;
     const timer = { ...s.timer, now: s.timer.state === 'run' ? s.time - s.timer.t0 : 0 };
@@ -429,15 +431,23 @@ export function createCombinedPage() {
   function renderMessages() {
     const now = pt.time;
     const recent = pt.messages.filter(m => now - m.t < 4);
-    const key = recent.map(m => m.t).join(',') + (pt.running ? '' : 'stop') + (snap.time < 1 ? 'start' : '') + pt.gear + (snap.cut ? 'cut' : '');
+    const st = pt.engineState;
+    const stopped = Math.abs(snap.kmh) < 1;
+    const key = recent.map(m => m.t).join(',') + st + stopped + pt.gear + (snap.cut ? 'cut' : '');
     if (key === ui.msgKey) return;
     ui.msgKey = key;
     ui.msg.innerHTML = '';
     recent.slice(-2).forEach(m => ui.msg.appendChild(h('span', { class: `msg ${m.level}` }, m.text)));
-    if (!pt.isEV && !pt.running && !recent.some(m => m.level === 'danger')) ui.msg.appendChild(h('span', { class: 'msg danger' }, 'Motor çalışmıyor — Marş\'a tıkla.'));
-    if (snap.cut) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Devir sınırlayıcı devrede (kırmızı çizgi): yakıt kesiliyor — vites büyüt!'));
-    if (pt.isAuto && pt.auto.selector === 'P' && snap.time < 1) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Başlamak için: frene bas (S), D\'ye al, freni bırak, gaz ver.'));
-    if (!pt.isAuto && !pt.isEV && pt.gear === 'N' && snap.time < 1) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Kalkış: C\'yi basılı tut, 1\'e tak, gazı biraz aç (W), C\'yi bırak.'));
+    if (st === 'off') {
+      const txt = pt.isEV ? 'Sistem kapalı — "Hazır konumuna al" düğmesine tıkla (K).'
+        : pt.isAuto ? 'Motor kapalı. Başlamak için: K ile motoru çalıştır, frene bas (S), D\'ye al, freni bırak, gaz ver.'
+          : 'Motor kapalı. Kalkış: K ile motoru çalıştır, C\'yi basılı tut, 1\'e tak, gazı biraz aç (W), C\'yi bırak.';
+      ui.msg.appendChild(h('span', { class: 'msg warn' }, txt));
+    } else if (st === 'run' && stopped) {
+      if (pt.isAuto && pt.auto.selector === 'P') ui.msg.appendChild(h('span', { class: 'msg ok' }, 'Motor çalışıyor. Frene bas (S), D\'ye al, freni bırak, gaz ver.'));
+      if (!pt.isAuto && !pt.isEV && pt.gear === 'N') ui.msg.appendChild(h('span', { class: 'msg ok' }, 'Motor çalışıyor. C\'yi basılı tut, 1\'e tak, gazı biraz aç (W), C\'yi bırak.'));
+    }
+    if (snap.cut) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Devir sınırında (kırmızı çizgi): motor torku yumuşakça azaltılıyor — vites büyüt!'));
   }
 
   function unmount() {
