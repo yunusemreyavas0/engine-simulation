@@ -147,7 +147,7 @@ async function run() {
       }
       await page.waitForTimeout(200);
       const shot = join(OUT, `${MOBILE ? 'mobile-' : ''}${LIGHT ? 'light-' : ''}${mode === 'http' ? '' : 'file-'}${name}.png`);
-      await page.screenshot({ path: shot, fullPage: true });
+      await page.screenshot({ path: shot, fullPage: true, timeout: 120000 }); // yazılım GL'de mobil (DPR 2) görüntü 30 s'yi aşabilir
       const bodyLen = await page.evaluate(() => document.getElementById('page').innerText.length);
       if (bodyLen < 20) errors.push(`[${currentName}] sayfa boş görünüyor`);
       const overflow = await page.evaluate(m => document.documentElement.scrollWidth - (m ? 390 : window.innerWidth), MOBILE);
