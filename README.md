@@ -37,10 +37,10 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 | **1 · MOTOR** | 1.4 TSI, 1.6 TDI, 2.0 TDI, 2.0 TSI, V6 (kompresörlü), V8, V12, W16, 1.0 TSI (3 silindir), 2.5 TFSI (5 silindir), 3.0 sıralı 6, Boxer 4 2.0, Boxer 6 3.8, V10 5.2, V6 3.0 TDI, Wankel 1.3 (iki rotor, döner motor kesiti), Hibrit 2.0 (benzinli + elektrik) ve elektrik motoru. Motor kapalı başlar: **Motoru çalıştır** (veya <kbd>K</kbd>) → marş ~200 d/dk → rölanti. Gerçek ölçülerle kesit (piston, biyel, krank, supaplar, eksantrik, buji/enjektör), 4 zaman adım adım / yavaş çekim, P-V diyagramı, silindir basıncı, tork-güç eğrisi, anlık krank torku, ateşleme sırası, turbo/kompresör. Elektrik motorunda dönen manyetik alan, 3 faz akım, sabit tork/güç bölgeleri, rejeneratif fren, verim haritası. |
 | **2 · ŞANZIMAN – Manuel** | Debriyaj (kayma dahil), giriş/çıkış milleri, 5 ileri + geri dişli çiftleri, senkromeç kesiti, H vites kolu, diferansiyel; "kim kimi sürüyor" dişli çizimi, hız–devir diyagramı ve oran tablosu. |
 | **2 · ŞANZIMAN – Otomatik** | Tork konvertörü (pompa/türbin/stator/kilitleme), 4 / 5 / 9 ileri seçenekleri (Ravigneaux + arka planet setleri; oranlar diş sayılarından Willis denklemleriyle), kavrama/fren şeması ve tablosu, sadeleştirilmiş hidrolik, geçiş evreleri, vites geçiş haritası, planet dişli laboratuvarı. |
-| **3 · BİRLİKTE** | Motor + şanzıman + araç seç; gaz, fren, debriyaj ve vitesle sür. Yandan görünüm (kırmızı spor coupe) ve arkadan 3 şeritli yol görünümü (<kbd>V</kbd>), kuvvet okları, tork zinciri (motordan yola canlı hesap), çekiş kuvveti–hız diyagramı, son 30 s grafiği. |
+| **3 · BİRLİKTE** | Motor + şanzıman + araç seç; gaz, fren, debriyaj ve vitesle sür. Yandan görünüm (seçilen araca göre çizim) ve arkadan 3 şeritli yol görünümü (<kbd>V</kbd>), kuvvet okları, tork zinciri (motordan yola canlı hesap), çekiş kuvveti–hız diyagramı, son 30 s grafiği. |
 | **3D Model sekmesi** | Her motorun parametrik 3D modeli: blok, kapak, conta, cıvatalar, piston + segman + pim, biyel + kapak + yatak, krank + karşı ağırlık + ana yataklar, volan, eksantrik + kam lobları, supap + yay + tutucu, zamanlama zinciri, buji/enjektör/kızdırma, turbo (çarklar, wastegate), yağ pompası; Wankel (rotor, eksantrik mil, gövde), elektrik motoru (stator sargıları, mıknatıslar, inverter, redüktör), hibrit. Şanzımanlar: debriyaj, miller, gerçek diş sayılı evolvent helis dişliler, senkromeçler, çatallar, diferansiyel; tork konvertörü, planet setleri, kavrama/fren paketleri, valf gövdesi (4/5/9 ileri). Döndür/yakınlaştır/kaydır, patlatılmış görünüm, parça listesi + açıklama, kesit düzlemi, saydam/tel kafes, 4 zaman renkleri, düşük kalite anahtarı. |
-| **4 · SÜRÜŞ OYUNU** | 3D kırmızı coupe (logosuz), 3 şeritli sonsuz yol, farklı hızlarda trafik, çarpışma ve skor. Motor/şanzıman seçimi gerçek simülasyona bağlı; 3-2-1-START; küçük HUD; dokunmatik düğmeler. |
-| **5 · PARK OYUNU** | Dik, paralel, 45° çapraz, geri geri dik park — kolaydan zora 6 senaryo; bisiklet modeli direksiyon; takip/üstten kamera; çarpışma sayısı, süre, park sensörü bip sesi; başarıda "Tebrikler!". |
+| **4 · SÜRÜŞ OYUNU** | Seçilen araca göre 3D model (hatchback, sedan, SUV, süper/hiper otomobil, elektrikli, coupe; logosuz) ve renk seçimi, gece/gündüz (tema), 3 şeritli sonsuz yol, farklı hızlarda trafik, çarpışma ve skor. Motor/şanzıman seçimi gerçek simülasyona bağlı; 3-2-1-START; küçük HUD; dokunmatik düğmeler. |
+| **5 · PARK OYUNU** | Dik, paralel, 45° çapraz, geri geri dik park — kolaydan zora 6 senaryo; bisiklet modeli direksiyon; takip/üstten kamera; çarpışma sayısı, süre, park sensörü bip sesi; başarıda "Tebrikler!". Araç seçimi görünümü ve ölçüleri değiştirir. |
 | **Sözlük / Formüller** | Terimlerin kısa açıklamaları; simülasyonda kullanılan formüller ve varsayımlar. |
 
 ## Klavye kısayolları
@@ -48,7 +48,7 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 - Motor sayfası: <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım
 - BİRLİKTE: <kbd>V</kbd> yandan / arkadan görünüm
 - Oyunlar: <kbd>↑</kbd>/<kbd>W</kbd> gaz, <kbd>↓</kbd>/<kbd>S</kbd> fren, <kbd>←</kbd>/<kbd>→</kbd> direksiyon, <kbd>K</kbd> marş, otomatikte <kbd>D</kbd>/<kbd>R</kbd>/<kbd>N</kbd>/<kbd>P</kbd>,
-  manuelde <kbd>1</kbd>–<kbd>5</kbd>/<kbd>R</kbd>/<kbd>N</kbd> ve <kbd>C</kbd> debriyaj, <kbd>Boşluk</kbd> başla/tekrar; park oyununda <kbd>V</kbd> kamera
+  manuelde <kbd>1</kbd>–<kbd>5</kbd>/<kbd>R</kbd>/<kbd>N</kbd> ve <kbd>C</kbd> debriyaj, <kbd>Boşluk</kbd> başla/tekrar, <kbd>Esc</kbd> duraklat/devam (menü: devam, yeniden başlat, kurulum); park oyununda <kbd>V</kbd> kamera
 - 3D görünüm: sürükle döndür, tekerlek/iki parmak yakınlaştır, sağ tık veya Shift+sürükle kaydır, tıkla parça seç
 - Sürüş (Manuel/Otomatik/Birlikte): <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut),
   <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu)
@@ -61,7 +61,7 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 index.html            giriş (file:// → dist/app.bundle.js, http → src/main.js)
 css/main.css          stiller
 src/core/             döngü, yönlendirici, canvas, matematik, biçimlendirme, tema (theme.js), alt indis
-src/audio/            Web Audio motor sesi sentezi (engineSound.js, yeniden kullanılabilir)
+src/audio/            Web Audio motor sesi (engineSound.js) + fiziksel esinli sentezleyici (engineSynth.js, AudioWorklet)
 src/vendor/           Three.js r160 (MIT) yerel kopya — dist paketine dahil edilir
 src/three/            3D görüntüleyici, prosedürel motor/şanzıman/araç modelleri, oyun sahneleri
 src/game/             oyun mantığı (bisiklet modeli, SAT çarpışma, trafik, park senaryoları; DOM'suz, testli)
@@ -95,3 +95,4 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 | ![3D Wankel](docs/screenshots/3d-motor-wankel.jpg) | ![3D elektrik motoru](docs/screenshots/3d-motor-ev.jpg) |
 | ![3D manuel şanzıman](docs/screenshots/3d-sanziman-manuel.jpg) | ![3D otomatik 9 ileri](docs/screenshots/3d-sanziman-otomatik9.jpg) |
 | ![Sürüş oyunu](docs/screenshots/oyun-surus.jpg) | ![Park oyunu](docs/screenshots/oyun-park.jpg) |
+| ![Araç modelleri](docs/screenshots/arac-modelleri.jpg) | ![Duraklatma menüsü](docs/screenshots/oyun-duraklat.jpg) |

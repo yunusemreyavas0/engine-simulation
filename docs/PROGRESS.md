@@ -1,10 +1,31 @@
 # İlerleme
 
-> **YARIM: 4. tur devam ediyor** — eksik: duraklatma menüsü, gerçekçi ses, araç modelleri, sahne kalitesi, docs.
+> **TÜM İŞ BİTTİ, merge edilebilir.** (4. tur: duraklatma menüsü, gerçekçi motor/EV sesi, araca göre 3D araç modelleri, oyun sahnesi kalitesi.)
+
+## 4. tur özeti (10 satır)
+1. **Duraklat/devam:** iki oyunda ⏸ düğmesi + <kbd>Esc</kbd>; menü: Devam, Yeniden başlat, Kurulum. Sekme gizlenince otomatik duraklar, ses susar.
+2. **Gerçekçi ses (`src/audio/engineSynth.js`):** her silindirin ateşleme açısında egzoz darbesi → boru (tarak süzgeç) → rezonanslar → susturucu.
+3. Motor tipine göre karakter: V8 gurultusu (düzensiz bank darbeleri), boxer, 3/5 silindir, V10/V12/W16 çığlığı, dizel vuruntusu, Wankel; turbo ıslığı/blow-off, patlamalar.
+4. **Elektrikli ses:** elektromanyetik harmonikler (6/12/24·f<sub>e</sub>), redüktör dişli vınlaması, inverter PWM tonu; her iki türde yol + rüzgâr gürültüsü.
+5. Ses AudioWorklet'te çalışır (http ve file:// — data: URL yedeği); yoksa ScriptProcessor. Goertzel tabanlı birim testleri.
+6. **Araç modelleri:** 7 aracın her biri kendi gövdesiyle (hatchback, sedan, SUV, süper, hiper, elektrikli, coupe), clearcoat boya, jant tipleri, renk seçimi.
+7. Araç seçimi görünümü **ve** çarpışma ölçülerini değiştirir; trafik/park komşu araçları da aynı modellerden. BİRLİKTE 2D çizimi de araca göre.
+8. **Sahne kalitesi:** gökyüzü kubbesi, ortam yansıması (PMREM), ACES ton eşleme, dokulu asfalt/çim, ağaçlar, lambalar, dağlar; gece (koyu tema) farlar.
+9. HUD'da yeni devir göstergesi (vites ışığı), patinaj dumanı, hızla FOV, çarpışmada kamera sarsıntısı; zemin z-fighting düzeltildi.
+10. **Doğrulama:** 118 birim testi; e2e http + file:// + mobil + açık tema (SwiftShader), konsol hatası yok; README, FORMULLER §11a, §15.
+
+## 4. tur bilinen sorunlar
+- BİLİNEN SORUN: Headless yazılım GL'de (SwiftShader) oyunlar 1–5 fps çizilir (oyun zamanı dt ≤ 0,05 s ile sınırlı olduğundan yavaşlar);
+  gerçek GPU'da sorun beklenmez (JS tarafı ucuz). Düşük kalite seçeneği gece farlarını kapatır, gölge çözünürlüğünü ve duman sayısını azaltır.
 
 ## 4. tur varsayımları
 - Varsayım: 3. tur PR'ı birleştirildi; dal güncel main üzerine taşındı (yalnızca ana sayfa ekran görüntüsü commit'i main'de yoktu).
 - Varsayım: Duraklatma tuşu Esc (P otomatik vites seçicisinde "Park" olarak kullanıldığı için).
+- Varsayım: Ses gerçek kayıt değil, sentezdir (ses dosyası eklenmez; file:// ve boyut kuralı). Karakter motor verisinden türetilir.
+- Varsayım: Araçlar marka/logo içermeyen temsili gövdelerdir; ölçüler araç verisine yakın (dingil mesafesi ve lastik verisinden).
+- Varsayım: BİRLİKTE'de coupe aracı eski elle çizilmiş kırmızı coupe görünümünü korur; diğer araçlar profil tabanlı 2D çizimle gösterilir.
+- Varsayım: Park senaryolarındaki komşu park araçları kompakt/elektrikli gövdeli (engel kutularına sığması için).
+- Varsayım: Gece/gündüz ayrı bir ayar değil, temaya bağlı (koyu tema = gece, açık tema = gündüz).
 
 ---
 

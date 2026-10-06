@@ -13978,6 +13978,8 @@ const SECTIONS = [
     items: [
       ['f_0 = (n / 60) · (z / 2)', 'Motor sesinin temel frekansı: her silindir 2 turda bir ateşler. 4 silindir 3000 d/dk → 100 Hz.'],
       ['f_V8 = f_0 / 2', 'V8 gurultusu: düzlemsiz krank milinde egzoz darbeleri eşit dağılmaz, yarım frekansta alt ses duyulur.'],
+      ['θ_ateş,k = 360° + k·720°/z', 'Ses sentezi: her silindir kendi ateşleme açısında bir egzoz basınç darbesi üretir; darbeler boru, rezonans ve susturucudan geçer.'],
+      ['f_e = p·n/60,  f_dişli = z_1·n/60', 'Elektrik motoru sesi: elektriksel frekansın 6. ve 12. harmonikleri + redüktör dişli kavrama vınlaması + inverter PWM tonu.'],
       ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
     ],
   },
@@ -14005,7 +14007,7 @@ const ASSUMPTIONS = [
   'Çevrim tek bölgelidir: alev cephesi, vuruntu, artık gaz ve supap bindirmesi akışı ayrıntılı modellenmez.',
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
   'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
-  'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
+  'Motor sesi gerçek kayıt değil; silindir ateşleme darbeleri ve egzoz akustiğinden (EV: elektromanyetik ve dişli tonları) üretilen fiziksel esinli bir sentezdir.',
   '3D modeller parametriktir: ölçüler motor verisinden (çap, strok, biyel), diğer parça boyutları çapla orantılı temsilidir.',
   'Oyunlarda boyuna hareket tam simülasyondan, yanal hareket kaymasız bisiklet modelinden gelir (yanal lastik kayması yok).',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
