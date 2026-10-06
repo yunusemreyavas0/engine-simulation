@@ -1,5 +1,7 @@
 // ŞANZIMAN → Otomatik: tork konvertörü, Ravigneaux planet seti, kavramalar/frenler, hidrolik mantık,
 // vites geçiş haritası ve evreleri; ayrıca tek planet seti laboratuvarı.
+import { viewTabs, viewModePref, create3DPanel } from '../view3d.js';
+import { buildManual3D, buildAuto3D } from '../../three/gearbox3d.js';
 import { feedPowertrain } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
@@ -103,7 +105,26 @@ export function createAutomaticPage(speeds = 4) {
       { key: 'ratio', label: 'Toplam oran', unit: '' },
     ]);
     gCard.appendChild(ui.stats.el);
-    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, tcCard, gCard));
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, tcCard, gCard);
+    ui.p3d = create3DPanel({
+      title: `3D model — ${gb.speeds} ileri otomatik şanzıman`,
+      phaseToggle: false,
+      hint: 'Gerçek diş sayılı evolvent helis dişliler, simülasyonla eş zamanlı',
+      build: q => buildAuto3D(gb, { quality: q }),
+      getState: () => ({ ang: S.ang, pressures: pt.auto.elementPressures(), solenoids: pt.auto.solenoids(), locked: snap ? snap.tccLocked : false, tccCap: snap ? snap.tccCap / Math.max(1, pt.tccMax) : 0 }),
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      ui.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
 
     // Elemanlar + planet seti
     const elCard = card({ title: 'Kavramalar ve frenler', hint: 'Hangi eleman neyi bağlıyor/tutuyor?' });
@@ -158,7 +179,7 @@ export function createAutomaticPage(speeds = 4) {
 
     charts.map = new Chart(mapView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Gaz pedalı [%]', yMin: 0, yMax: 100 });
     charts.conv = new Chart(cvView, { xLabel: 'Hız oranı SR = n_türbin / n_pompa', yLabel: 'TR ve η', xMin: 0, xMax: 1.02, yMin: 0, yMax: 2.2, yTickFormat: v => fmt(v, 1), xTickFormat: v => fmt(v, 1) });
-    views = [tcView, gaugeView, elView, rvView, hyView, mapView, cvView, labView];
+    views = [tcView, gaugeView, elView, rvView, hyView, mapView, cvView, labView, { destroy: () => ui.p3d.destroy() }];
     Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView, rsView });
     if (rsView) views.push(rsView);
 
@@ -197,6 +218,12 @@ export function createAutomaticPage(speeds = 4) {
       for (const m of [rs.s, rs.c, rs.r]) S.ang[m] = (S.ang[m] || 0) + rpmToRadS(sp[m] || 0) * k;
       S.ang[`p:${rs.c}`] = (S.ang[`p:${rs.c}`] || 0) + rpmToRadS(simplePlanetSpin(rs.zs, rs.zp, sp[rs.s] || 0, sp[rs.c] || 0)) * k;
     }
+    // 3D için ek açılar: pompa (motor), türbin, stator, çıkış pinyonu, diferansiyel
+    S.ang.pump = (S.ang.pump || 0) + rpmToRadS(snap.rpm) * k;
+    S.ang.turb = (S.ang.turb || 0) + rpmToRadS(snap.turbineRpm) * k;
+    S.ang.stator = (S.ang.stator || 0) + (snap.conv && snap.conv.sr > gb.converter.couplingSR ? rpmToRadS(snap.turbineRpm) * 0.8 * k : 0);
+    S.ang.out = (S.ang.out || 0) + rpmToRadS(snap.outputRpm) * k;
+    S.ang.diff = (S.ang.diff || 0) + rpmToRadS(snap.wheelRpm) * k;
     const spins = ravigneauxPlanetSpins(gb.teeth, sp);
     S.ang.long += rpmToRadS(spins.long) * k;
     S.ang.short += rpmToRadS(spins.short) * k;
@@ -212,13 +239,14 @@ export function createAutomaticPage(speeds = 4) {
     }
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (ui.ign) ui.ign.update();
+    if (ui.is3d) ui.p3d.draw(dt);
     const s = snap;
     const a = pt.auto;
     const conv = s.conv || { sr: 0, tr: 2, eff: 0 };
     const slip = Math.max(0, s.rpm - Math.abs(s.turbineRpm));
-    drawTorqueConverter(ui.tcView, {
+    if (!ui.is3d) drawTorqueConverter(ui.tcView, {
       pumpRpm: s.rpm, turbineRpm: Math.abs(s.turbineRpm), sr: s.tccLocked ? 1 : Math.max(0, conv.sr), tr: s.tccLocked ? 1 : conv.tr,
       eff: s.tccLocked ? 1 : conv.eff, locked: s.tccLocked, tccCap: s.tccCap, tccMax: pt.tccMax, flow: Math.min(1, slip / 1500 + (s.rpm > 300 ? 0.1 : 0)),
       anim: S.anim, SRc: gb.converter.couplingSR,

@@ -52,6 +52,8 @@ export const ROUTES = [
   ['motor-wankel-3d', '#/motor/wankel', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
   ['motor-hibrit-3d', '#/motor/hibrit', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
   ['motor-ev-3d', '#/motor/ev', `${click3d} ${ACT.ev} await new Promise(r => setTimeout(r, 1500));`],
+  ['sanziman-manuel-3d', '#/sanziman/manuel', `${click3d} ${ACT.manual} await new Promise(r => setTimeout(r, 1500));`],
+  ['sanziman-otomatik9-3d', '#/sanziman/otomatik/9', `${click3d} ${ACT.auto} await new Promise(r => setTimeout(r, 1500));`],
   ['motor-14tsi-3d-patlat', '#/motor/14tsi', `${click3d} ${ACT.engine} const ex = document.querySelector('.v3-controls input[type=range]'); ex.value = 60; ex.dispatchEvent(new Event('input')); [...document.querySelectorAll('.v3-item')].find(b => b.textContent.startsWith('Piston'))?.click(); await new Promise(r => setTimeout(r, 2500));`],
   ['motor-14tsi-3d-kesit', '#/motor/14tsi', `${click3d} ${ACT.engine} const cb = document.querySelector('.v3-controls input[type=checkbox]'); cb.checked = true; cb.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 2500));`],
   ['motor-16tdi', '#/motor/16tdi'],

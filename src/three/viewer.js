@@ -400,7 +400,10 @@ export class Viewer {
 
   resetView() {
     if (!this.orbit || !this.frame) return;
-    this.orbit.set(0.75, 1.12, this.frame.r * 2.5, this.frame.center);
+    // Uzun modellerde (şanzıman) en büyük boyut yerine boyutların ortalamasıyla daha yakın başla
+    const sz = this.frame.box.getSize(new THREE.Vector3());
+    const rr = Math.max(this.frame.r * 0.7, ((sz.x + sz.y + sz.z) / 3) * 0.62);
+    this.orbit.set(0.75, 1.12, rr * 2.6, this.frame.center);
     this.viewSet = true;
   }
 

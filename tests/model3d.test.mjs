@@ -86,3 +86,33 @@ test('Wankel, elektrik motoru ve hibrit 3D modelleri kurulur, güncellenir', () 
 test('EV redüktörü dişli oranı veri oranıyla uyumlu (≈11,5)', () => {
   assert.ok(Math.abs(reducerRatio() - EV_REDUCTION.ratio) / EV_REDUCTION.ratio < 0.01, `${reducerRatio()}`);
 });
+
+test('şanzıman 3D: manuel 5+R ve otomatik 4/5/9 kurulur; dişliler gerçek diş sayılı, eksen mesafeleri tutarlı', async () => {
+  const { buildManual3D, buildAuto3D } = await import('../src/three/gearbox3d.js');
+  const { MANUAL_5, AUTOMATICS } = await import('../data/gearboxes.js');
+  const m = buildManual3D(MANUAL_5, { quality: 'low' });
+  m.update({ angles: { input: 1, output: 0.3, gears: { 1: 0.2 }, ring: 0.1, idler: 0.5, engine: 1 }, engagement: 0.4, gear: '3' });
+  checkFinite(m.root);
+  const mn = new Set(m.parts.map(p => p.name));
+  for (const r of ['Volan', 'Debriyaj diski', 'Baskı plakası', 'Diyafram yayı', 'Giriş mili', 'Çıkış mili', 'Senkromeçler (göbek, manşon, senkron halkaları)',
+    'Vites çatalları ve rayları', 'Diferansiyel (uydu ve yan dişliler)', 'Geri vites dişlileri ve ara dişli']) assert.ok(mn.has(r), r);
+  for (const sp of [4, 5, 9]) {
+    const a = buildAuto3D(AUTOMATICS[sp], { quality: 'low' });
+    a.update({ ang: { pump: 1, turb: 0.5, S1: 0.2, C: 0.1, R: 0.3, long: 0.4, short: 0.2 }, pressures: { K1: 1 }, solenoids: [{ name: 'K1', on: true }] });
+    checkFinite(a.root);
+    const an = new Set(a.parts.map(p => p.name));
+    for (const r of ['Pompa (çark)', 'Türbin', 'Stator (tek yönlü kavramalı)', 'Kilitleme kavraması', 'Yağ pompası (gerotor)', 'Valf gövdesi', 'Çember dişli (Ravigneaux)']) assert.ok(an.has(r), `${sp}: ${r}`);
+    const els = Object.keys(AUTOMATICS[sp].gearset.elements).filter(e => e !== 'F');
+    for (const e of els) assert.ok([...an].some(nm => nm.endsWith(` ${e}`)), `${sp}: paket ${e}`);
+    assert.equal(a.parts.filter(p => p.id.startsWith('set_')).length, (AUTOMATICS[sp].rearSets || []).length);
+  }
+});
+
+test('manuel şanzıman: her vites çiftinde alın modülü ortak eksen mesafesini verir', async () => {
+  const { MANUAL_5 } = await import('../data/gearboxes.js');
+  const { centerDistance } = await import('../src/core/gearProfile.js');
+  for (const g of MANUAL_5.gears) {
+    const mt = (2 * 78) / (g.z1 + g.z2);
+    assert.ok(Math.abs(centerDistance(mt, g.z1, g.z2) - 78) < 1e-9);
+  }
+});

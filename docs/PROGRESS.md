@@ -1,6 +1,6 @@
 # İlerleme
 
-> **YARIM: 3. tur devam ediyor** — eksik aşamalar: 3D-3 şanzımanlar,
+> **YARIM: 3. tur devam ediyor** — eksik aşamalar:
 > G1 sürüş oyunu, G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
 
 ## 3. tur özeti
@@ -14,7 +14,11 @@
    (`src/three/wankel3d.js`: epitrokoid gövde, rotor + iç dişli, sabit dişli, eksantrik mil, renkli odacıklar), elektrik motoru
    (`src/three/electric3d.js`: oluklu stator, faz akımıyla parlayan sargılar, mıknatıslı rotor, inverter, 17:61×20:64 redüktör,
    diferansiyel), hibrit (motor + pankek elektrik motoru + inverter + batarya). Elektrik motoru sayfasına da 3D sekmesi eklendi.
-6. Doğrulama: 100 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+6. **3D-3 tamam:** `src/three/gearbox3d.js` — manuel 5+R (volan, debriyaj diski + yaylar, baskı plakası, diyafram yayı,
+   rulman + çatal, giriş/çıkış milleri, gerçek diş sayılı helis dişliler, geri ara dişlisi, senkromeç göbek/manşon/halkaları,
+   çatallar + raylar, son tahrik, diferansiyel) ve otomatik 4/5/9 (konvertör pompa/türbin/stator/kilitleme, gerotor pompa,
+   kavrama/fren paketleri devredeyken yeşil, Ravigneaux + arka setler, tek yönlü kavrama, valf gövdesi + solenoidler).
+7. Doğrulama: 102 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
 
 ## 3. tur bilinen sorunlar
 - BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
