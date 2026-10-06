@@ -35,15 +35,16 @@ export class DrivingGame {
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: 0 };
     this.nextId = 1;
     this.autoShiftT = 0;
-    for (let i = 0; i < 7; i++) this.spawn(60 + i * 45 + this.rand() * 20);
+    // Başlangıç trafiği: yakın ve çoğu yavaş (oyuncu henüz hızlanmadı)
+    for (let i = 0; i < 7; i++) this.spawn(35 + i * 32 + this.rand() * 15, i < 4);
   }
 
   // Trafik aracı: şerit, konum, sabit hız (bazıları yavaş, bazıları hızlı)
-  spawn(y) {
+  spawn(y, slow = false) {
     const lane = Math.floor(this.rand() * 3);
     for (const t of this.traffic) if (t.lane === lane && Math.abs(t.y - y) < 22) return null;
-    const fast = this.rand() < 0.35;
-    const v = (fast ? 105 + this.rand() * 40 : 45 + this.rand() * 45) / 3.6;
+    const fast = !slow && this.rand() < 0.35;
+    const v = (fast ? 105 + this.rand() * 40 : slow ? 35 + this.rand() * 35 : 45 + this.rand() * 45) / 3.6;
     const car = { id: this.nextId++, lane, x: LANES[lane], y, v, len: 4.4, width: 1.85, color: TRAFFIC_COLORS[Math.floor(this.rand() * TRAFFIC_COLORS.length)], passed: false };
     this.traffic.push(car);
     return car;
@@ -89,7 +90,7 @@ export class DrivingGame {
     if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
     this.time += dt;
     // Trafik
-    for (const t of this.traffic) t.y += t.v * dt;
+    if (live) for (const t of this.traffic) t.y += t.v * dt; // geri sayımda trafik bekler
     const py = this.pose.y;
     this.traffic = this.traffic.filter(t => t.y > py - 80 && t.y < py + 420);
     while (this.traffic.length < 9) {

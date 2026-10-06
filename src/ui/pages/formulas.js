@@ -76,6 +76,22 @@ const SECTIONS = [
       ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
     ],
   },
+  {
+    title: '9. 3D dişliler',
+    items: [
+      ['r = m·z/2,  r_b = r·cos 20°,  r_a = r + m,  r_f = r − 1,25·m', '[[evolvent|Evolvent]] dişlinin bölüm, temel, diş başı ve diş dibi yarıçapları (m modül, z diş sayısı).'],
+      ['ψ(R) = π/(2z) + inv(α) − inv(arccos(r_b/R)),  inv φ = tan φ − φ', 'R yarıçapındaki diş yarı açısı: 3D dişli profili bu formülle çizilir.'],
+      ['m_t = m_n / cos β,  a = m_t·(z_1 + z_2)/2', '[[helis|Helis dişlide]] alın modülü ve iki milin eksen mesafesi.'],
+    ],
+  },
+  {
+    title: '10. Oyun fiziği',
+    items: [
+      ['dψ/dt = v·tan δ / L,  dx/dt = v·sin ψ,  dy/dt = v·cos ψ', '[[bisiklet|Bisiklet modeli]]: δ direksiyon açısı, L dingil mesafesi; dönüş yarıçapı R = L / tan δ.'],
+      ['δ_maks(v) = δ_0 / (1 + (v / v_ref)²)', 'Hıza duyarlı direksiyon: otoyolda küçük açılar yeter, araç kararlı kalır.'],
+      ['Ayırma ekseni teoremi (SAT)', 'İki dikdörtgenin dört eksen üzerindeki izdüşümleri bir yerde ayrılıyorsa çarpışma yoktur; hepsinde örtüşüyorsa çarpışma vardır.'],
+    ],
+  },
 ];
 
 const ASSUMPTIONS = [
@@ -85,6 +101,8 @@ const ASSUMPTIONS = [
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
   'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
   'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
+  '3D modeller parametriktir: ölçüler motor verisinden (çap, strok, biyel), diğer parça boyutları çapla orantılı temsilidir.',
+  'Oyunlarda boyuna hareket tam simülasyondan, yanal hareket kaymasız bisiklet modelinden gelir (yanal lastik kayması yok).',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
   'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
   'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',

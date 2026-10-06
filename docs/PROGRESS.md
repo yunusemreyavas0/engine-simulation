@@ -1,33 +1,20 @@
 # İlerleme
 
-> **YARIM: 3. tur devam ediyor** — eksik aşamalar:
-> 3D-6 cila/docs (README, ekran görüntüleri, son kontroller). (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (3. tur: B2 3D modeller, B6 Sürüş Oyunu, B7 Park Oyunu + cila/docs tamam.)
 
-## 3. tur özeti
-1. 2. tur PR'ı main'e birleştirilmişti; dal güncel main'den devam ediyor.
-2. Three.js r160 yerel kopya olarak eklendi (`src/vendor/`), paketleyici satır içi export'u destekliyor.
-3. **3D-1 tamam:** `src/three/viewer.js` (sahne, ışık, tema, yörünge kontrolü, seçim, patlatma, kesit, saydam/tel kafes,
-   kalite, FPS, durağan mesh birleştirme), `src/ui/view3d.js` (2D Kesit | 3D Model sekmesi, parça listesi + açıklama kartı),
-   `src/three/engine3d.js` (tüm parçalar, simülasyonla eş zamanlı, 4 zaman renkleri). Sıra/V/W/boxer aynı kurucuyla çalışıyor.
-4. Evolvent dişli profili `src/core/gearProfile.js`, 3D yerleşim kinematiği `src/engine/layout3d.js` (testli).
-5. **3D-2 tamam:** tüm motorların 3D'si — sıra/V/W/boxer (turbo, kompresör, dizel enjektör + kızdırma), Wankel
-   (`src/three/wankel3d.js`: epitrokoid gövde, rotor + iç dişli, sabit dişli, eksantrik mil, renkli odacıklar), elektrik motoru
-   (`src/three/electric3d.js`: oluklu stator, faz akımıyla parlayan sargılar, mıknatıslı rotor, inverter, 17:61×20:64 redüktör,
-   diferansiyel), hibrit (motor + pankek elektrik motoru + inverter + batarya). Elektrik motoru sayfasına da 3D sekmesi eklendi.
-6. **3D-3 tamam:** `src/three/gearbox3d.js` — manuel 5+R (volan, debriyaj diski + yaylar, baskı plakası, diyafram yayı,
-   rulman + çatal, giriş/çıkış milleri, gerçek diş sayılı helis dişliler, geri ara dişlisi, senkromeç göbek/manşon/halkaları,
-   çatallar + raylar, son tahrik, diferansiyel) ve otomatik 4/5/9 (konvertör pompa/türbin/stator/kilitleme, gerotor pompa,
-   kavrama/fren paketleri devredeyken yeşil, Ravigneaux + arka setler, tek yönlü kavrama, valf gövdesi + solenoidler).
-7. **G1 tamam (Sürüş Oyunu, 4. menü `#/surus`):** `src/game/driving.js` (Powertrain'e bağlı boyuna hareket, bisiklet modeli
-   direksiyon, trafik, SAT çarpışma, bariyer, skor, 3-2-1-START ve otomatik marş, manuelde otomatik debriyaj yardımı),
-   `src/three/car3d.js` (kırmızı coupe + trafik araçları), `src/three/gameScene.js` (sonsuz yol, ağaçlar, tabelalar, takip
-   kamerası, tema), `src/ui/gameUi.js` (kurulum, küçük HUD, dokunmatik düğmeler). Oyun testleri `tests/game.test.mjs`.
-8. **G2 tamam (Park Oyunu, 5. menü `#/park`):** `src/game/parking.js` — 6 senaryo (dik ileri, 45° çapraz, paralel orta,
-   geri geri dik, paralel dar, geri geri dik dar), bisiklet modeli (en çok ≈34° direksiyon), çarpışma sayımı (temas başına bir),
-   park sensörü + bip, başarı: 4 köşe yuvada + açı toleransı + 1 s durma + çarpışmasız → "Tebrikler!", sonraki/tekrar.
-   Takip/üstten kamera (V). Ortak kontroller `src/game/controls.js` (geri sayım, debriyaj yardımı, vites).
-9. Doğrulama: 110 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+## 3. tur özeti (10 satır)
+1. **3D altyapı:** yerel Three.js r160 (`src/vendor/`, dist paketine dahil, file:// çalışır), kendi yörünge kontrolü, tema uyumlu sahne.
+2. **2D Kesit | 3D Model** sekmesi motor, elektrik motoru, manuel ve otomatik şanzıman sayfalarında; 2D görünümler aynen duruyor.
+3. **Motorlar 3D:** tüm 17 içten yanmalı motor (sıra/V/W/boxer, turbo/kompresör, dizel), Wankel, elektrik motoru, hibrit — parametrik.
+4. **Şanzımanlar 3D:** manuel 5+R ve otomatik 4/5/9; gerçek diş sayılı evolvent helis dişliler, devredeki paketler yeşil.
+5. **Etkileşim:** döndür/yakınlaştır/kaydır (fare + dokunma), patlatma, parça listesi + açıklama kartı, kesit, saydam/tel kafes, kalite, FPS.
+6. **Sürüş Oyunu (4. menü):** 3D kırmızı coupe, sonsuz 3 şeritli yol, trafik, çarpışma, skor; gerçek Powertrain + ses + marş + 3-2-1-START.
+7. **Park Oyunu (5. menü):** 6 senaryo (dik, 45°, paralel, geri geri dik; kolaydan zora), bisiklet modeli, sensör bip, "Tebrikler!".
+8. **Doğrulama:** 110 birim testi (dişli profili, 3D kinematik, model kurulumu, oyun fiziği/çarpışma/başarı); e2e http + file:// + mobil + açık tema.
+9. **Bilinen sınır:** headless yazılım GL'de (SwiftShader) 3D 3–5 fps; gerçek GPU'da 60 fps beklenir (JS ≈0,1 ms/kare, ≈150 çizim çağrısı).
+10. **Belgeler:** README, `docs/FORMULLER.md` §13–14, uygulama içi Formüller §9–10, `docs/screenshots/` (3D ve oyun görüntüleri).
 
+## 3. tur ayrıntılar
 ## 3. tur bilinen sorunlar
 - BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
   60 fps ölçülemez. JS tarafı güncelleme ≈ 0,1 ms/kare, model ≈ 150 çizim çağrısı / 50 bin üçgen → gerçek GPU'da 60 fps
@@ -38,6 +25,8 @@
   yörünge kontrolümüz yazıldı (eklentiler 'three' çıplak içe aktarma kullandığından file:// paketine uymaz).
 - Varsayım: 3D modeller temsili oranlardadır (çap, strok, biyel boyu gerçek veriden; blok/kapak/turbo ölçüleri çapla orantılı).
   Blok, kapak ve karter varsayılan olarak yarı saydamdır (içi görünsün diye); "Saydam" modu hepsini saydamlaştırır.
+- Varsayım: Manuel şanzıman iki milli (önden çekiş tipi) olduğundan ayrı bir "ara mil" yoktur; geri vites ara dişlisinin mili
+  gösterilir. Otomatikte B1 dahil frenler plaka paketi olarak çizildi (bazı şanzımanlardaki bant fren yerine).
 - Varsayım: Supaplar silindir eksenine paralel çizildi (gerçekte birkaç derece eğiktir); kam lobu fazı gerçek supap zamanlamasından.
 - Varsayım: Sürüş oyununda trafik araçları sabit hızlıdır ama öndeki araca yaklaşınca onun hızına iner (birbirine çarpmaz).
   Skor = gidilen mesafe/10 + geçilen araç × 25. Bariyere değmek de çarpışma sayılır. En iyi skor localStorage'da.

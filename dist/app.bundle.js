@@ -1322,6 +1322,10 @@ const GLOSSARY = {
   epitrokoid: ['Epitrokoid', 'Wankel gövdesinin "şişman 8" benzeri iç şekli. Bir dairenin başka bir daire etrafında yuvarlanırken üzerindeki bir noktanın çizdiği eğridir; rotorun köşeleri hep bu yüzeye değer.'],
   hibrit: ['Hibrit', 'Hem içten yanmalı motoru hem de elektrik motoru olan araç. Paralel hibritte ikisi aynı mili döndürür; elektrik motoru destek verir ve frenlerken enerji geri kazanır.'],
   sinirlayici: ['Devir sınırlayıcı', 'Motor kırmızı çizgiye gelince yakıtı/ateşlemeyi azaltarak devrin daha fazla yükselmesini önleyen sistem. Motoru aşırı devirden korur.'],
+  evolvent: ['Evolvent dişli profili', 'Dişlerin yan yüzeyi, bir daireye sarılı ipin çözülürken ucunun çizdiği eğridir. Böylece dişliler kavraşırken hız oranı sabit kalır ve sessiz çalışır.'],
+  helis: ['Helis dişli', 'Dişleri eksene eğik (vida gibi) açılmış dişli. Aynı anda daha çok diş kavraştığı için düz dişliden sessiz ve güçlüdür; eksenel itme oluşturur.'],
+  patlatma: ['Patlatılmış görünüm', 'Parçaların birbirinden uzaklaştırılarak gösterildiği çizim türü: neyin nereye bağlandığı kolayca görülür.'],
+  bisiklet: ['Bisiklet modeli', 'Aracı ön ve arka birer tekerlekli bir bisiklet gibi düşünen basit direksiyon modeli: dönüş yarıçapı R = L / tan δ.'],
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],
@@ -1674,6 +1678,8 @@ function createHomePage() {
           'Otomatik (4/5/9 ileri): [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
         ['#/birlikte', '3 · BİRLİKTE', 'Seçtiğin motor + şanzıman + araç: gaz, fren, debriyaj ve vitesle sür; ' +
           'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör. Yandan veya arkadan (yol) görünüm.'],
+        ['#/surus', '4 · SÜRÜŞ OYUNU', '3D kırmızı coupe ile 3 şeritli sonsuz yolda trafiğe çarpmadan sür. Seçtiğin motor ve şanzıman sürüşü gerçekten değiştirir.'],
+        ['#/park', '5 · PARK OYUNU', 'Dik, paralel, 45° çapraz ve geri geri dik park; kolaydan zora 6 senaryo, park sensörü ve [[bisiklet|bisiklet modeli]] direksiyon.'],
       ];
       root.appendChild(h('div', { class: 'home-cards' }, items.map(([href, t, d]) =>
         h('a', { href }, card({ title: t }, h('p', { html: rich(d) }))))));
@@ -1682,7 +1688,8 @@ function createHomePage() {
           infoBox('Soldaki menüden bir bölüm seç. Motorlar kapalı başlar: <b>▶ Motoru çalıştır</b> düğmesi veya <kbd>K</kbd> tuşu. ' +
             'Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
             '<b>⏸ Duraklat</b> ve yavaş çekim düğmeleriyle hareketi inceleyebilirsin. ' +
-            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir. Sağ üstten motor sesini ve Koyu/Açık temayı değiştirebilirsin.')),
+            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir. Sağ üstten motor sesini ve Koyu/Açık temayı değiştirebilirsin. ' +
+            'Motor ve şanzıman sayfalarında <b>2D Kesit | 3D Model</b> sekmesiyle parametrik 3D modele geç: döndür, yakınlaştır, [[patlatma|patlat]], kesit al.')),
         card({ title: 'Doğruluk hakkında' },
           infoBox('Hesaplar gerçek formüllere dayanır: krank-biyel kinematiği, [[politropik]] sıkıştırma, ' +
             '[[wiebe]] yanma modeli, tork-güç ilişkisi, dişli oranları ve araç dinamiği. Motor ve araç verileri ' +
@@ -13431,6 +13438,22 @@ const SECTIONS = [
       ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
     ],
   },
+  {
+    title: '9. 3D dişliler',
+    items: [
+      ['r = m·z/2,  r_b = r·cos 20°,  r_a = r + m,  r_f = r − 1,25·m', '[[evolvent|Evolvent]] dişlinin bölüm, temel, diş başı ve diş dibi yarıçapları (m modül, z diş sayısı).'],
+      ['ψ(R) = π/(2z) + inv(α) − inv(arccos(r_b/R)),  inv φ = tan φ − φ', 'R yarıçapındaki diş yarı açısı: 3D dişli profili bu formülle çizilir.'],
+      ['m_t = m_n / cos β,  a = m_t·(z_1 + z_2)/2', '[[helis|Helis dişlide]] alın modülü ve iki milin eksen mesafesi.'],
+    ],
+  },
+  {
+    title: '10. Oyun fiziği',
+    items: [
+      ['dψ/dt = v·tan δ / L,  dx/dt = v·sin ψ,  dy/dt = v·cos ψ', '[[bisiklet|Bisiklet modeli]]: δ direksiyon açısı, L dingil mesafesi; dönüş yarıçapı R = L / tan δ.'],
+      ['δ_maks(v) = δ_0 / (1 + (v / v_ref)²)', 'Hıza duyarlı direksiyon: otoyolda küçük açılar yeter, araç kararlı kalır.'],
+      ['Ayırma ekseni teoremi (SAT)', 'İki dikdörtgenin dört eksen üzerindeki izdüşümleri bir yerde ayrılıyorsa çarpışma yoktur; hepsinde örtüşüyorsa çarpışma vardır.'],
+    ],
+  },
 ];
 
 const ASSUMPTIONS = [
@@ -13440,6 +13463,8 @@ const ASSUMPTIONS = [
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
   'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
   'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
+  '3D modeller parametriktir: ölçüler motor verisinden (çap, strok, biyel), diğer parça boyutları çapla orantılı temsilidir.',
+  'Oyunlarda boyuna hareket tam simülasyondan, yanal hareket kaymasız bisiklet modelinden gelir (yanal lastik kayması yok).',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
   'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
   'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',
@@ -13817,15 +13842,16 @@ class DrivingGame {
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: 0 };
     this.nextId = 1;
     this.autoShiftT = 0;
-    for (let i = 0; i < 7; i++) this.spawn(60 + i * 45 + this.rand() * 20);
+    // Başlangıç trafiği: yakın ve çoğu yavaş (oyuncu henüz hızlanmadı)
+    for (let i = 0; i < 7; i++) this.spawn(35 + i * 32 + this.rand() * 15, i < 4);
   }
 
   // Trafik aracı: şerit, konum, sabit hız (bazıları yavaş, bazıları hızlı)
-  spawn(y) {
+  spawn(y, slow = false) {
     const lane = Math.floor(this.rand() * 3);
     for (const t of this.traffic) if (t.lane === lane && Math.abs(t.y - y) < 22) return null;
-    const fast = this.rand() < 0.35;
-    const v = (fast ? 105 + this.rand() * 40 : 45 + this.rand() * 45) / 3.6;
+    const fast = !slow && this.rand() < 0.35;
+    const v = (fast ? 105 + this.rand() * 40 : slow ? 35 + this.rand() * 35 : 45 + this.rand() * 45) / 3.6;
     const car = { id: this.nextId++, lane, x: LANES[lane], y, v, len: 4.4, width: 1.85, color: TRAFFIC_COLORS[Math.floor(this.rand() * TRAFFIC_COLORS.length)], passed: false };
     this.traffic.push(car);
     return car;
@@ -13871,7 +13897,7 @@ class DrivingGame {
     if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
     this.time += dt;
     // Trafik
-    for (const t of this.traffic) t.y += t.v * dt;
+    if (live) for (const t of this.traffic) t.y += t.v * dt; // geri sayımda trafik bekler
     const py = this.pose.y;
     this.traffic = this.traffic.filter(t => t.y > py - 80 && t.y < py + 420);
     while (this.traffic.length < 9) {

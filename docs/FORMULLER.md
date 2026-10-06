@@ -132,3 +132,21 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - Şerit genişliği 3,5 m, kesikli çizgi 3 m dolu + 9 m boş; çizgiler alınan yolla kayar
 - Kuvvet oku uzunluğu √F ile ölçeklenir (küçük dirençler de görünsün); denge çubuğu doğrusal
 
+## 13. 3D modeller (`src/three/`, `src/core/gearProfile.js`, `src/engine/layout3d.js`)
+- Evolvent dişli: bölüm r = m·z/2, temel r<sub>b</sub> = r·cos 20°, diş başı r<sub>a</sub> = r + m, diş dibi r<sub>f</sub> = r − 1,25·m
+  - Diş yarı açısı: ψ(R) = π/(2z) + inv(α) − inv(arccos(r<sub>b</sub>/R)), inv φ = tan φ − φ
+  - Helis dişli: m<sub>t</sub> = m<sub>n</sub> / cos β; eksen boyunca dönme = z<sub>eksen</sub>·tan β / r; eksen mesafesi a = m<sub>t</sub>·(z<sub>1</sub> + z<sub>2</sub>)/2
+  - Manuel şanzımanda tüm vites çiftleri aynı eksen mesafesinde (78 mm): m<sub>t</sub> = 2a/(z<sub>1</sub> + z<sub>2</sub>)
+- Krank kolu fazı (3D): p<sub>c</sub> = a<sub>sıra</sub> − ofset<sub>c</sub> (mod 360); pim–silindir ekseni açısı her an α<sub>c</sub>
+- Piston pimi yüksekliği: y = r·cos α + √(l² − r²·sin² α); biyel açısı = atan2(−r·sin α, y − r·cos α)
+- Kam lobu fazı: burun yönü = −90° + θ/2 + faz → supap olay merkezinde supaba bakar: faz = 270° − (α<sub>merkez</sub> + ofset)/2
+- EV redüktörü: 17:61 × 20:64 ≈ 11,48 (veri: 11,5)
+
+## 14. Oyun fiziği (`src/game/`)
+- Bisiklet modeli (arka aks merkezi): dψ/dt = v·tan δ / L, dx/dt = v·sin ψ, dy/dt = v·cos ψ; R = L / tan δ
+- Direksiyon sınırı: δ<sub>maks</sub>(v) = δ<sub>0</sub> / (1 + (v/v<sub>ref</sub>)²) (sürüş: δ<sub>0</sub> = 30°, v<sub>ref</sub> = 7 m/s; park: 34°, 9 m/s)
+- Çarpışma: dönmüş dikdörtgenler için ayırma ekseni teoremi (SAT, 4 eksen)
+- Park başarısı: 4 köşe yuvada (tolerans 2 cm), |Δψ| ≤ 7–10°, |v| < 0,12 m/s, 1 s boyunca, çarpışma yok
+- Park sensörü: en yakın engel mesafesi d; bip aralığı 0,08 + 0,5·(d − 0,3) s (d < 1,5 m), d < 0,3 m sürekli ses
+- Sürüş skoru: mesafe/10 + 25 × geçilen araç
+
