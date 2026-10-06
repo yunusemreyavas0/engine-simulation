@@ -14,7 +14,7 @@ export function buildSidebar(root) {
 
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
-      h('span', null, e.name), h('span', { class: 'tag' }, e.type === 'electric' ? 'EV' : e.layout === 'inline' ? `${e.cylinders} sıra` : `${e.layout}${e.cylinders}`))));
+      h('span', null, e.name), h('span', { class: 'tag' }, engineTag(e)))));
 
   const body = h('div', { class: 'nav-body' },
     h('nav', { class: 'nav-section' },
@@ -49,4 +49,14 @@ export function highlightRoute(root, route) {
   });
   root.querySelectorAll('[data-section]').forEach(a => a.classList.toggle('active', a.dataset.section === route.section));
   root.classList.remove('open');
+}
+
+// Kenar çubuğu etiketi: EV, Wankel, hibrit, boxer, sıra, V/W
+function engineTag(e) {
+  if (e.type === 'electric') return 'EV';
+  if (e.type === 'wankel') return `${e.rotors} rotor`;
+  if (e.hybrid) return 'hibrit';
+  if (e.layout === 'boxer') return `B${e.cylinders}`;
+  if (e.layout === 'inline') return `${e.cylinders} sıra`;
+  return `${e.layout}${e.cylinders}`;
 }

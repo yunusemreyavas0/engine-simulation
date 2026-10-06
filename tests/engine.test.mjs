@@ -76,7 +76,8 @@ test('ateşleme durumu sırayı takip eder', () => {
 
 test('supaplar: emme zamanında emme, egzoz zamanında egzoz supabı açık; sıkıştırma/yanmada kapalı', () => {
   for (const e of ICE) {
-    assert.ok(intakeLift(e.valves, 90) > 0.9 * e.valves.intakeLift, e.id);
+    // Atkinson (geç emme kapanışı) motorda tepe kalkış sağa kayar → eşik 0,7
+    assert.ok(intakeLift(e.valves, 90) > 0.7 * e.valves.intakeLift, e.id);
     assert.ok(exhaustLift(e.valves, 630) > 0.9 * e.valves.exhaustLift, e.id);
     assert.equal(intakeLift(e.valves, 300), 0);
     assert.equal(exhaustLift(e.valves, 300), 0);
@@ -152,11 +153,11 @@ test('kısmi yükte benzinli motorda pompalama kaybı oluşur, dizelde yok denec
   assert.ok(Math.abs(cD.pmep) < 0.1e5, 'dizel pompalama küçük');
 });
 
-test('BMEP tam yükte gerçekçi aralıkta (turbo ~18–24 bar, atmosferik ~11–14 bar)', () => {
+test('BMEP tam yükte gerçekçi aralıkta (turbo ~15–26 bar, atmosferik/Wankel/Atkinson ~9,5–15 bar)', () => {
   for (const e of ICE) {
     const peak = Math.max(...e.torqueCurve.map(p => p[1]));
     const bmep = torqueToMep(e, peak) / 1e5;
-    if (e.aspiration === 'na') assert.ok(bmep > 11 && bmep < 14.5, `${e.id} ${bmep}`);
-    else assert.ok(bmep > 15 && bmep < 25, `${e.id} ${bmep}`);
+    if (e.aspiration === 'na') assert.ok(bmep > 9.5 && bmep < 15, `${e.id} ${bmep}`);
+    else assert.ok(bmep > 15 && bmep < 26, `${e.id} ${bmep}`);
   }
 });

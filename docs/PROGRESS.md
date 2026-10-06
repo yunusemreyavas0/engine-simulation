@@ -4,8 +4,8 @@
 
 ## 2. tur özeti
 1. R1 revizyonlar (A1–A8): tamamlandı.
-2. R2 yeni motorlar (B1): sırada.
-3. R3 ses (B3) + tema (B4): bekliyor.
+2. R2 yeni motorlar (B1): tamamlandı (9 yeni motor, Wankel kesiti, hibrit elektrik desteği).
+3. R3 ses (B3) + tema (B4): sırada.
 4. R4 BİRLİKTE yol görünümü (B5): bekliyor.
 5. R5 cila, README, ekran görüntüleri, PR: bekliyor.
 
@@ -17,6 +17,9 @@
 - [x] A5 Otomatik 4 / 5 / 9 ileri; genel planet çözücü (`solveGearset`), eleman tablosu, hidrolik, arka setler
 - [x] A6 Yumuşak devir sınırlayıcı (aşağıdaki "A6 inceleme" notuna bakın) + `tests/limiter.test.mjs`
 - [x] A7 Alt indisler: `x_{alt}` → HTML `<sub>`, canvas'ta `fillTextSub` (`src/core/subtext.js`)
+- [x] B1 Yeni motorlar: 1.0 TSI (3 sil.), 2.5 TFSI (5 sil.), 3.0 sıralı 6, Boxer 4 2.0, Boxer 6 3.8, V10 5.2, V6 3.0 TDI,
+  Wankel 1.3 iki rotor (`src/engine/wankel.js`, `src/render/wankelSection.js`), Hibrit 2.0 + elektrik (`src/engine/hybrid.js`;
+  güç aktarımında destek, rejeneratif şarj, batarya doluluğu). `tests/newengines.test.mjs` (8 test). Yeni araç: hafif spor coupe (RWD).
 - [x] A8 Kontak: motor kapalı başlar, "Motoru çalıştır/Durdur" + `K` tuşu, marş ~200 d/dk (dizel 1,4 s, benzinli 0,8 s), EV'de "Hazır"
 
 ## A6 inceleme (devir sınırlayıcı)
@@ -35,6 +38,13 @@
   denklemleriyle hesaplanır. 9 ileride bazı geçişlerde iki eleman aynı anda değişir.
 - Varsayım: 5/9 ileride hidrolik şemada her kavrama/fren için doğrudan basınç solenoidi gösterilir (4 ileride ikili kodlu S1/S2).
 - Varsayım: Kontak kısayolu `K`. Marş motoru motoru ~200 d/dk'da tutacak tork verir; ateşleme sonrası 0,8 s boyunca stop sayılmaz.
+- Varsayım: Wankel, 6 eşdeğer "odacık" (2 rotor × 3 yüz) olarak modellenir; odacık hacmi sinüs biçimli sanal pistonla
+  hesaplanır (biyel çok uzun). Çevrim açısı α = mil açısı / 1,5; mil torku = odacık torku × 2/3. Tork hesabı için 4 zamanlı
+  eşdeğer hacim 2,6 L kullanılır (ekranda 1,3 L gösterilir). Kesitteki sıkıştırma oranı görsel olarak ≈ 9'dur.
+- Varsayım: Hibrit paralel tiptir (elektrik motoru krank milinde). Batarya %60 dolu başlar; gaz verildiğinde destek, gaz
+  kesilince (devir rölanti + 500 d/dk üstündeyse) ve frende rejeneratif şarj. Batarya %10'un altında destek kesilir.
+- Varsayım: BMEP testi aralıkları genişletildi: atmosferik/Wankel/Atkinson 9,5–15 bar, turbo 15–26 bar (küçük yüksek basınçlı
+  turbo motorlar ≈ 25 bar). Supap testinde Atkinson geç kapanış nedeniyle emme eşiği %70.
 - Varsayım: Araç görünümü her zaman kırmızı spor coupe'dur; araç seçimi yalnızca kütle, lastik, aerodinamik vb. fizik verilerini değiştirir.
 
 ---

@@ -19,7 +19,9 @@ import { axleLoads } from '../../vehicle/vehicle.js';
 import { fullLoadTorque, brakeTorque } from '../../engine/torqueModel.js';
 import { motorTorqueLimit, regenTorqueLimit } from '../../engine/electric.js';
 
-const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli' };
+const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli',
+  '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan',
+};
 const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#e599f7'];
 
 export function createCombinedPage() {
@@ -303,6 +305,7 @@ export function createCombinedPage() {
     ui.stats.set('slip', fmt(s.slip * 100, 0));
     ui.stats.set('acc', fmt(s.accel / G, 2));
     if (pt.isEV) ui.stats.set('extra', `${fmt(s.pBattery / 1000, 0)} kW · %${fmt(s.soc * 100, 0)}`);
+    else if (e.hybrid) ui.stats.set('extra', `EM ${fmt(s.emTorque, 0)} Nm · %${fmt(s.soc * 100, 0)}`);
     else if (e.aspiration === 'turbo') ui.stats.set('extra', `${fmt(s.boostBar, 2)} / ${fmt(s.boostTargetBar, 2)} bar`);
     else ui.stats.set('extra', e.aspiration === 'supercharger' ? 'kompresör' : 'atmosferik');
     const ce = clutchEngagement(pt.clutch);

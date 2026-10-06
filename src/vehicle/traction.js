@@ -37,7 +37,9 @@ export function tractionCurves(engine, gb, veh, r) {
     const pts = [];
     for (let n = engine.idleRpm; n <= engine.redline + 1; n += 100) {
       const v = ((n / ratio) * TAU * r * 3.6) / 60;
-      pts.push([v, (fullLoadTorque(engine, n) * ratio * eta) / r]);
+      // Hibritte elektrik motorunun tam desteği de eklenir
+      const t = fullLoadTorque(engine, n) + (engine.hybrid && n <= engine.hybrid.maxRpm ? motorTorqueLimit(engine.hybrid, n) : 0);
+      pts.push([v, (t * ratio * eta) / r]);
     }
     out.push({ name, ratio, points: pts });
   }

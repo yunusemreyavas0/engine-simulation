@@ -121,7 +121,7 @@ export function drawEngineLayout(view, engine, geo, { globalDeg, selected }) {
     ctx.fillStyle = '#e6edf3';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : `${engine.bankAngle}° V`;
+    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : `${engine.bankAngle}° V`;
     ctx.fillText(txt, cx, cy + 14);
   }
   ctx.restore();

@@ -14,6 +14,7 @@ import { G, clamp, rpmToRadS, radSToRpm, approach } from '../core/math.js';
 import { brakeTorque, minTorque, peakTorque, powerKw } from '../engine/torqueModel.js';
 import { TurboState } from '../engine/turbo.js';
 import { commandedTorque, regenTorqueLimit, motorLosses } from '../engine/electric.js';
+import { assistTorque, regenTorque, electricPower, updateSoc } from '../engine/hybrid.js';
 import { selectedRatio, finalDriveRatio } from '../gearbox/manual.js';
 import { AutomaticController } from '../gearbox/automatic.js';
 import { makeConverter, converterTorques } from '../gearbox/torqueConverter.js';
@@ -99,7 +100,8 @@ export class Powertrain {
     this.timer = { state: 'idle', t0: 0, result: null };
     this.out = {};
     this.energyWh = 0;
-    this.soc = 0.8;
+    this.soc = this.engine.hybrid ? 0.6 : 0.8;
+    this.emTorque = 0;
     this.overRev = false;
     this.tcsFactor = 1;
     this.tcsActive = false;
@@ -220,6 +222,7 @@ export class Powertrain {
   engineTorque(we, aMax) {
     const e = this.engine;
     const n = radSToRpm(we);
+    this.emTorque = 0;
     if (!this.running) {
       const fr = Math.abs(we) < 1 ? 0 : Math.sign(we) * -Math.abs(minTorque(e, Math.max(100, Math.abs(n))));
       if (this.crank) {
@@ -240,6 +243,17 @@ export class Powertrain {
     const a = Math.max(thr, aIdle) * fLim;
     this.limiting = fLim < 0.97 && thr > 0.05;
     this.loadCmd = a;
+    // Paralel hibrit: krank milindeki elektrik motoru gazla destek verir, gaz kesilince/frende şarj eder
+    const hy = e.hybrid;
+    if (hy) {
+      let Tem = 0;
+      if (thr > 0.02) Tem = assistTorque(hy, n, thr * fLim, this.soc);
+      else if (n > e.idleRpm + 500) Tem = regenTorque(hy, n, 0.25 + 0.75 * this.brake, this.soc) * clamp((n - e.idleRpm - 500) / 500, 0, 1);
+      this.emTorque = Tem;
+      this.pBattery = electricPower(Tem, n);
+      this.soc = updateSoc(hy, this.soc, Tem, n, H);
+      return brakeTorque(e, Math.max(n, 300), a) + Tem;
+    }
     return brakeTorque(e, Math.max(n, 300), a);
   }
 
@@ -626,6 +640,8 @@ export class Powertrain {
       messages: this.messages,
       pBattery: this.pBattery || 0,
       soc: this.soc,
+      emTorque: this.emTorque || 0,
+      hybrid: !!this.engine.hybrid,
       tcsActive: this.tcsActive,
       engineState: this.engineState,
       turbineRpm: this.isAuto ? radSToRpm(this.wt) : 0,

@@ -14,10 +14,12 @@ export function engineGeometry(engine) {
   const vd = area * stroke; // tek silindir süpürme hacmi [m³]
   const vc = vd / (engine.compressionRatio - 1); // yanma odası (ölü) hacim [m³]
   // İleri-geri giden kütle (piston + pim + segman + biyelin ~1/3'ü) — çapın küpüyle ölçeklenen tahmin
-  const mRec = 1.5e-6 * engine.bore ** 3 * (engine.type === 'diesel' ? 1.3 : 1);
+  // Wankel'de ileri-geri giden kütle yoktur (rotor döner)
+  const mRec = engine.type === 'wankel' ? 0 : 1.5e-6 * engine.bore ** 3 * (engine.type === 'diesel' ? 1.3 : 1);
   return {
     bore, stroke, r, l, lambda: r / l, area, vd, vc,
-    vdTotal: vd * engine.cylinders,
+    // vdTotalEq: tork hesabı için 4 zamanlı eşdeğer hacim (Wankel'de 2 × rotor × odacık hacmi)
+    vdTotal: engine.vdTotalEq ? engine.vdTotalEq * 1e-6 : vd * engine.cylinders,
     cylinders: engine.cylinders,
     mRec,
   };
