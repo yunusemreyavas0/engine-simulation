@@ -131,6 +131,7 @@ async function run() {
     await page.click('.topbar', { position: { x: 4, y: 4 } }); // kullanıcı hareketi (tık) → AudioContext başlar
     for (const [name, hash, action] of routes) {
       currentName = `${mode}:${name}`;
+      const tStart = Date.now();
       await page.evaluate(h => { location.hash = h; }, hash);
       await page.waitForTimeout(1000);
       if (action) await page.evaluate(`(async () => { ${action} })()`);
@@ -151,7 +152,7 @@ async function run() {
       if (bodyLen < 20) errors.push(`[${currentName}] sayfa boş görünüyor`);
       const overflow = await page.evaluate(m => document.documentElement.scrollWidth - (m ? 390 : window.innerWidth), MOBILE);
       if (overflow > 2) errors.push(`[${currentName}] yatay taşma: ${overflow}px`);
-      console.log(`✓ ${currentName} → ${shot}`);
+      console.log(`✓ ${currentName} → ${shot} (${((Date.now() - tStart) / 1000).toFixed(1)} s)`);
     }
     const audio = await page.evaluate(() => (window.__sound ? window.__sound.ctx.state : 'yok'));
     const smode = await page.evaluate(async () => (window.__sound ? await window.__sound.ready : 'yok'));
