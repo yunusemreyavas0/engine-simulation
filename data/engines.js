@@ -411,6 +411,33 @@ export const ENGINES = [
       'desteği verir, frenlerken enerjiyi bataryaya geri kazanır. Atkinson çevrimi düşük güç ama yüksek verim sağlar.',
   },
   {
+    id: 'f1',
+    name: 'F1 1.6 V6 turbo hibrit',
+    fullName: 'F1 güç ünitesi — 1.6 V6 turbo + MGU-K elektrik motoru (2014+ kuralları, temsili)',
+    type: 'si',
+    layout: 'V',
+    cylinders: 6,
+    bankAngle: 90,
+    rows: [{ angle: -45, cyl: [1, 2, 3], label: 'Sol sıra (A)' }, { angle: 45, cyl: [4, 5, 6], label: 'Sağ sıra (B)' }],
+    firingOrder: [1, 4, 2, 5, 3, 6],
+    bore: 80.0, stroke: 53.0, conrod: 112,
+    compressionRatio: 15.0,
+    aspiration: 'turbo', turboCount: 1, boostBar: 3.0,
+    injection: 'Yüksek basınçlı (500 bar) benzin direkt enjeksiyon + ön yanma odası, yakıt debisi sınırı 100 kg/sa',
+    valvesPerCyl: 4,
+    idleRpm: 3000, redline: 13500, maxRpm: 15000,
+    // Yakıt debisi sınırı (≈10 500 d/dk altında debi devirle orantılı) → geniş, düz bir tork bölgesi
+    torqueCurve: [[1000, 120], [2000, 190], [3000, 250], [4000, 300], [6000, 370], [8000, 420], [10500, 470], [11500, 455],
+      [12500, 420], [13500, 370], [15000, 290]],
+    ratedPower: { kw: 560, rpm: '10500–12000' }, ratedTorque: { nm: 470, rpm: '10500' },
+    inertia: 0.045,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    // MGU-K: krank miline bağlı 120 kW'lık elektrik motoru (frende enerji geri kazanır)
+    hybrid: { peakPowerKw: 120, peakTorque: 200, maxRpm: 15000, regenPowerKw: 120, regenTorque: 200, batteryKwh: 1.2, batteryV: 800 },
+    description: 'Formula 1 güç ünitesi: kısa stroklu 1,6 litrelik V6 turbo motor 15 000 d/dk\'ya çıkar; yakıt debisi kuralla sınırlıdır. ' +
+      'Krank miline bağlı MGU-K elektrik motoru 120 kW destek verir ve frenlerken enerjiyi bataryaya geri kazanır (toplam ≈ 680 kW).',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',

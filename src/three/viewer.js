@@ -374,6 +374,8 @@ export class Viewer {
     const center = box.getCenter(new THREE.Vector3());
     const r = Math.max(size.x, size.y, size.z) * 0.62 || 1;
     this.frame = { center, r, box };
+    // isteğe bağlı odak kutusu (ör. BİRLİKTE: saydam gövde yerine güç aktarma organlarına yakın başla)
+    this.focus = built.focusBox || null;
     this.explodeScale = r * 0.9;
     this.camera.near = r / 200;
     this.camera.far = r * 60;
@@ -401,9 +403,11 @@ export class Viewer {
   resetView() {
     if (!this.orbit || !this.frame) return;
     // Uzun modellerde (şanzıman) en büyük boyut yerine boyutların ortalamasıyla daha yakın başla
-    const sz = this.frame.box.getSize(new THREE.Vector3());
-    const rr = Math.max(this.frame.r * 0.7, ((sz.x + sz.y + sz.z) / 3) * 0.62);
-    this.orbit.set(0.75, 1.12, rr * 2.6, this.frame.center);
+    const fb = this.focus || this.frame.box;
+    const sz = fb.getSize(new THREE.Vector3());
+    const fr = Math.max(sz.x, sz.y, sz.z) * 0.62;
+    const rr = Math.max(fr * 0.7, ((sz.x + sz.y + sz.z) / 3) * 0.62);
+    this.orbit.set(0.75, 1.12, rr * 2.6, fb.getCenter(new THREE.Vector3()));
     this.viewSet = true;
   }
 

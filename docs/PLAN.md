@@ -133,3 +133,21 @@ Senaryolar (dik, paralel, 45°, geri geri dik), seviyeler, bisiklet direksiyon m
 4. **Sahne kalitesi**: gökyüzü kubbesi + güneş, uzak dağlar, asfalt dokusu, sokak lambaları, tabelalar, çalılar, koyu temada gece
    (farlar yanar), park alanında binalar/ağaçlar/lambalar, daha şık HUD. Düşük kalite anahtarı korunur.
 5. Doğrulama, ekran görüntüleri, docs, en sonda PR.
+
+---
+
+# Plan — 5. tur (oyun seçenekleri, F1 aracı, BİRLİKTE 3D)
+
+1. **Gündüz/Gece seçeneği** (iki oyun; kurulumda "Zaman": Temaya göre / Gündüz / Gece).
+2. **Formula 1 aracı** (gümüş-turkuaz, 2020'ler F1 esinli; logo/yazı yok) + 1.6 V6 turbo hibrit F1 motoru verisi.
+3. **Direksiyon hassasiyeti** ayarı (kaydırıcı, kalıcı), iki oyunda.
+4. **Yüksek devir sesi**: tiz/rahatsız edici bileşenler (tıslama rezonansı, emme, supap tıkırtısı, kırpma) yumuşatılır.
+5. **Sonsuz yol**: şerit çizgileri, ağaçlar, bariyerler ve diğer süsler uzun mesafede de kaybolmadan tekrar eder.
+6. **Araç kalitesi**: oyuncu aracı ve trafik araçları daha gerçekçi (daha sık örgü, yumuşak gövde, panel çizgileri, ızgara,
+   detaylı farlar, iç mekân: koltuk + direksiyon, lastik yanağı, egzoz uçları, gölge).
+7. **BİRLİKTE 3D**: mevcut 2D sahneye dokunmadan "3D güç aktarma" görünümü eklenir: motor + şanzıman (manuel/otomatik/EV) +
+   tahrik mili + diferansiyel + tekerlekler, simülasyonla senkron (krank açısı, devredeki vites, tekerlek dönüşü).
+8. **Çarpışma**: "Çarptın!" ile motor sesi susar; çarpışma sesi (metal + cam sentezi) ve animasyonu (savrulma, parçacıklar, flaş).
+9. **Emniyet şeridi**: en sağda trafiğe kapalı boş şerit; yalnızca oyuncu girebilir.
+10. **Park oyunu**: ekranda ↑ ↓ ← → düğmeleri ve D/R düğmesi (masaüstünde de); "↓ durunca geri vites" kolay kontrol seçeneği.
+11. Doğrulama (birim + e2e http/file/mobil/açık), docs, en sonda PR.

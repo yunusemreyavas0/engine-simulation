@@ -4,10 +4,10 @@ import { h } from '../../core/dom.js';
 import { fmt } from '../../core/format.js';
 import { rich } from '../../../data/glossary.js';
 import { pageHeader, card, shouldIgnoreKey } from '../components.js';
-import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi.js';
+import { gameSetup, gameHud, touchControls, gearLabel, pauseUi, gameOptions, gameOpts } from '../gameUi.js';
 import { DrivingGame } from '../../game/driving.js';
 import { DriveWorld } from '../../three/gameScene.js';
-import { feedPowertrain, silenceSound } from '../soundControl.js';
+import { feedPowertrain, silenceSound, crashSound } from '../soundControl.js';
 import { viewModePref, qualityPref } from '../view3d.js';
 
 let best = 0;
@@ -31,10 +31,11 @@ export function createDrivingGamePage() {
     }));
     ui.setup = gameSetup({ onStart: cfg => newGame(cfg, true) });
     root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
+      gameOptions(o => { if (world) world.setTime(o.time); }),
       h('p', { class: 'game-keys', html: rich(
         '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
         'Manuel: <kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> debriyaj · Otomatik: <kbd>D</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>P</kbd> · ' +
-        '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma!') })));
+        '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma! En sağdaki emniyet şeridi boştur (yalnızca sen).') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
@@ -70,7 +71,7 @@ export function createDrivingGamePage() {
     game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
     if (!world && !failed) {
       try {
-        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
+        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref(), time: gameOpts.time });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -120,20 +121,30 @@ export function createDrivingGamePage() {
     inp.brake = Math.max(keys.brake, touch.brakeT);
     inp.clutch = keys.clutch;
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
-    steerS += (want - steerS) * Math.min(1, dt * 8);
+    const sens = gameOpts.steerSens || 1;
+    game.steerSens = sens;
+    steerS += (want - steerS) * Math.min(1, dt * 8 * sens);
     inp.steer = steerS;
     if (game.paused) return;
     game.step(Math.min(dt, 0.05));
-    feedPowertrain(game.pt, game.pt.snapshot());
+    if (game.state !== 'crash') feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
       ui.crashShown = true;
-      if (world) world.shake(0.7);
+      const ci = game.crashInfo;
+      silenceSound(); // motor stop etti: ses hemen kesilir
+      crashSound(ci.intensity);
+      if (world) world.crashFx(ci.point.x, ci.point.y, ci.hitColor, ci.intensity, ci.kmh / 3.6);
       best = Math.max(best, game.crashInfo.score);
       try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
+      ui.hud.message('', '');
+    }
+    // Sonuç paneli savrulma görüldükten sonra (≈ 1 s) açılır
+    if (game.state === 'crash' && !ui.crashMsg && (!game.crashAnim || game.crashAnim.t > 1.0)) {
+      ui.crashMsg = true;
       ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
       ui.hud.center.appendChild(ui.restart);
     }
-    if (game.state !== 'crash') ui.crashShown = false;
+    if (game.state !== 'crash') { ui.crashShown = false; ui.crashMsg = false; }
   }
 
   function draw(dt = 1 / 60) {

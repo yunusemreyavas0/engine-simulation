@@ -301,9 +301,9 @@ export class Powertrain {
   substep(aMax) {
     const veh = this.veh;
     const r = this.rw;
-    const mu = this.mu;
+    const mu = this.mu * (veh.mu || 1); // yüzey × lastik (yarış lastiği > 1)
     const m = veh.mass;
-    const loads = axleLoads(veh, this.aFilt, this.grade);
+    const loads = axleLoads(veh, this.aFilt, this.grade, this.v);
     // Lastik
     const s = slipRatio(this.ww * r, this.v);
     const Fx = mu * loads.drive * tireForceFactor(s);
@@ -632,7 +632,7 @@ export class Powertrain {
       totalRatio: iTot,
       wheelTorque: (this.lastFx || 0) * this.rw,
       tractionForce: this.lastFx || 0,
-      tractionLimit: this.mu * loads.drive,
+      tractionLimit: this.mu * (veh.mu || 1) * loads.drive,
       slip: this.lastSlip || 0,
       accel: this.aFilt,
       resistance: this.lastFres || 0,

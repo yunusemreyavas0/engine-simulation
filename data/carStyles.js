@@ -45,6 +45,8 @@ export const CAR_STYLES = {
   spor: { type: 'supercar', length: 4.57, width: 2.03, height: 1.17, color: 0xf2b705, rim: 'y', caliper: 0x1a1a1a, lights: 'arrow' },
   hiper: { type: 'hyper', length: 4.54, width: 2.04, height: 1.21, color: 0x1c2b4a, rim: 'turbine', caliper: 0xd8a20d, lights: 'bar' },
   elektrikli: { type: 'ev', length: 4.26, width: 1.81, height: 1.57, color: 0xe9edf2, rim: 'aero', caliper: 0x2f6fd6, lights: 'bar' },
+  // F1: açık tekerlekli; gövde ayrı modelle çizilir (burun, kokpit, halo, kanatlar, yan kutular). Uzunluk park yuvasına sığsın diye 5,45 m (gerçekte ≈ 5,6 m)
+  f1: { type: 'f1', length: 5.45, width: 2.0, height: 0.95, color: 0xb8bfc6, accent: 0x00d2be, rim: 'f1', caliper: 0x1a1a1a, lights: 'f1', clearance: 0.04, frontShare: 0.6 },
   coupe: { type: 'coupe', length: 4.55, width: 1.96, height: 1.22, color: 0xc8141c, rim: 'five', caliper: 0xd8a20d, lights: 'round' },
 };
 
@@ -68,14 +70,14 @@ export function carStyleFor(vehicle, paint = 'auto') {
   const wheelbase = v.wheelbase || 2.65;
   // ön/arka çıkıntılar: ön biraz daha uzun (önden çekişte motor önde)
   const overhang = st.length - wheelbase;
-  const frontShare = st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5;
+  const frontShare = st.frontShare || (st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5);
   return {
     ...st,
     color: paint !== 'auto' && PAINT_HEX[paint] !== undefined ? PAINT_HEX[paint] : st.color,
     wheelbase, wheelR, tireW: (v.tire ? v.tire[0] : 225) / 1000,
     rearOverhang: overhang * (1 - frontShare),
     frontOverhang: overhang * frontShare,
-    track: st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
+    track: st.type === 'f1' ? st.width - (v.tire ? v.tire[0] / 1000 : 0.4) : st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
     clearance: st.clearance || (st.type === 'supercar' || st.type === 'hyper' ? 0.11 : 0.15),
   };
 }

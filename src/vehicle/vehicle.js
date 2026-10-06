@@ -40,10 +40,13 @@ export function slipRatio(wheelSpeed, v) {
 }
 
 // Tahrik aksı (ve tahriksiz aks) normal yükleri [N]
-export function axleLoads(veh, accel, gradeRad = 0) {
-  const W = veh.mass * G * Math.cos(gradeRad);
+// Aerodinamik bastırma (isteğe bağlı, ör. F1): F_z = ½·ρ·C_L·A·v², ön/arka dağılımı aeroFront
+export function axleLoads(veh, accel, gradeRad = 0, v = 0) {
+  const down = veh.clA ? 0.5 * 1.2 * veh.clA * v * v : 0;
+  const W0 = veh.mass * G * Math.cos(gradeRad);
+  const W = W0 + down;
   const transfer = (veh.mass * accel * veh.cgHeight) / veh.wheelbase;
-  const front = clamp(W * veh.weightFront - transfer, 0.05 * W, W);
+  const front = clamp(W0 * veh.weightFront + down * (veh.aeroFront ?? 0.45) - transfer, 0.05 * W, W);
   const rear = W - front;
   if (veh.drive === 'AWD') return { drive: W, other: 0, front, rear };
   if (veh.drive === 'RWD') return { drive: rear, other: front, front, rear };

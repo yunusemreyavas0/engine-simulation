@@ -157,7 +157,8 @@ test('BMEP tam yükte gerçekçi aralıkta (turbo ~15–26 bar, atmosferik/Wanke
   for (const e of ICE) {
     const peak = Math.max(...e.torqueCurve.map(p => p[1]));
     const bmep = torqueToMep(e, peak) / 1e5;
-    if (e.aspiration === 'na') assert.ok(bmep > 9.5 && bmep < 15, `${e.id} ${bmep}`);
+    if (e.id === 'f1') assert.ok(bmep > 30 && bmep < 40, `${e.id} ${bmep}`); // F1 güç üniteleri ≈ 35–38 bar (yarış)
+    else if (e.aspiration === 'na') assert.ok(bmep > 9.5 && bmep < 15, `${e.id} ${bmep}`);
     else assert.ok(bmep > 15 && bmep < 26, `${e.id} ${bmep}`);
   }
 });

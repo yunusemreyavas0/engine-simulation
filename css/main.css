@@ -362,3 +362,18 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .pause-sub { font-size: 14px; opacity: .85; }
 .pause-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
 .pause-btns .btn { min-width: 150px; padding: 10px 16px; font-size: 15px; }
+/* Park oyunu ekran yön düğmeleri */
+.drive-pad { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: flex-end; gap: 10px; z-index: 2; user-select: none; -webkit-user-select: none; }
+.pad-arrows { display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(2, 48px); gap: 6px; }
+.pad-gears { display: flex; flex-direction: column; gap: 6px; }
+.pad-btn { width: 48px; height: 48px; border-radius: 12px; border: 1px solid rgba(255,255,255,.45); background: rgba(13,17,23,.5); color: #fff; font-size: 18px; font-weight: 800; cursor: pointer; touch-action: none; }
+.pad-btn:hover { background: rgba(40,50,62,.65); }
+.pad-btn.on { background: rgba(79,179,255,.65); }
+.pad-gas { background: rgba(63,207,110,.35); }
+.pad-brakeT { background: rgba(255,92,92,.35); }
+.pad-gear.active { background: rgba(245,176,65,.8); color: #1b1300; }
+@media (max-width: 760px) {
+  .pad-arrows { grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 44px); }
+  .pad-btn { width: 44px; height: 44px; }
+}
+.game-opts { margin-top: 10px; align-items: flex-end; }

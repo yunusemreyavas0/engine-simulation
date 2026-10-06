@@ -44,7 +44,63 @@ export function sideGeometry(st) {
   return { P, L, H, xr, axR, axF, top, bot, glass };
 }
 
+// F1 yan görünüşü: açık tekerlekli; burun, kokpit + halo + kask, yan kutu, motor kapağı, ön/arka kanat (logo/yazı yok)
+function drawF1Side(ctx, st, ppm, brake) {
+  const X = x => x * ppm;
+  const Y = y => -y * ppm;
+  const L = st.length;
+  const xr = -L / 2;
+  const axR = xr + st.rearOverhang;
+  const axF = axR + st.wheelbase;
+  const silver = hex(st.color);
+  const teal = hex(st.accent || 0x00d2be);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 2, (L / 2) * ppm, 0.08 * ppm, 0, 0, TAU); ctx.fill();
+  // taban
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axR - 0.25), Y(0.08), (st.wheelbase + 0.1) * ppm, 0.04 * ppm);
+  // gövde (burun → kokpit → yan kutu → motor kapağı)
+  const b = new Path2D();
+  const pts = [[axF + 1.0, 0.2], [axF + 0.3, 0.32], [axF - 0.35, 0.55], [axF - 1.35, 0.66], [axF - 1.6, 0.66], [axF - 1.75, 0.95], [axF - 2.1, 0.92], [axR + 0.1, 0.55], [axR - 0.3, 0.38], [axR - 0.3, 0.12], [axF - 1.2, 0.08], [axF + 0.4, 0.16]];
+  pts.forEach(([x, y], i) => (i ? b.lineTo(X(x), Y(y)) : b.moveTo(X(x), Y(y))));
+  b.closePath();
+  const gr = ctx.createLinearGradient(0, Y(0.95), 0, Y(0.1));
+  gr.addColorStop(0, shade(st.color, 1.3)); gr.addColorStop(0.5, silver); gr.addColorStop(1, shade(st.color, 0.5));
+  ctx.fillStyle = gr; ctx.fill(b);
+  ctx.strokeStyle = shade(st.color, 0.4); ctx.lineWidth = 1; ctx.stroke(b);
+  // motor kapağı karbon + turkuaz şerit
+  ctx.fillStyle = '#17191c';
+  ctx.beginPath(); ctx.moveTo(X(axF - 2.1), Y(0.92)); ctx.lineTo(X(axR + 0.1), Y(0.55)); ctx.lineTo(X(axR + 0.1), Y(0.42)); ctx.lineTo(X(axF - 2.0), Y(0.66)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = teal; ctx.lineWidth = Math.max(1.5, 0.025 * ppm);
+  ctx.beginPath(); ctx.moveTo(X(axF + 0.6), Y(0.27)); ctx.lineTo(X(axF - 0.9), Y(0.55)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(axF - 1.4), Y(0.5)); ctx.lineTo(X(axR + 0.4), Y(0.4)); ctx.stroke();
+  // kask + halo
+  ctx.fillStyle = '#f2f4f6';
+  ctx.beginPath(); ctx.arc(X(axF - 1.78), Y(0.8), 0.13 * ppm, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#0a1a2a'; ctx.fillRect(X(axF - 1.72), Y(0.84), 0.09 * ppm, 0.05 * ppm);
+  ctx.strokeStyle = '#16181b'; ctx.lineWidth = Math.max(2, 0.04 * ppm);
+  ctx.beginPath(); ctx.moveTo(X(axF - 2.05), Y(0.66)); ctx.quadraticCurveTo(X(axF - 1.9), Y(0.95), X(axF - 1.35), Y(0.92)); ctx.lineTo(X(axF - 1.15), Y(0.66)); ctx.stroke();
+  // ön kanat + uç plakası, arka kanat
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axF + 0.75), Y(0.2), 0.42 * ppm, 0.2 * ppm);
+  ctx.fillStyle = teal; ctx.fillRect(X(axF + 0.7), Y(0.17), 0.45 * ppm, 0.03 * ppm);
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axR - 0.62), Y(1.02), 0.5 * ppm, 0.62 * ppm);
+  ctx.fillStyle = teal; ctx.fillRect(X(axR - 0.62), Y(1.02), 0.5 * ppm, 0.03 * ppm);
+  ctx.fillStyle = brake ? '#ff2b2b' : '#7a0909';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 12; }
+  ctx.fillRect(X(axR - 0.68), Y(0.36), 0.05 * ppm, 0.06 * ppm);
+  ctx.shadowBlur = 0;
+  // süspansiyon salıncakları
+  ctx.strokeStyle = '#1b1d21'; ctx.lineWidth = Math.max(1, 0.015 * ppm);
+  for (const ax of [axF, axR]) { ctx.beginPath(); ctx.moveTo(X(ax), Y(st.wheelR)); ctx.lineTo(X(ax + (ax === axF ? -0.4 : 0.4)), Y(0.42)); ctx.moveTo(X(ax), Y(st.wheelR)); ctx.lineTo(X(ax + (ax === axF ? -0.4 : 0.4)), Y(0.18)); ctx.stroke(); }
+  ctx.restore();
+  return { xR: axR * ppm, xF: axF * ppm, wheelR: st.wheelR * ppm };
+}
+
 export function drawCarSide2D(ctx, st, { ppm, brake = false, reverse = false }) {
+  if (st.type === 'f1') return drawF1Side(ctx, st, ppm, brake);
   const G = sideGeometry(st);
   const X = x => x * ppm;
   const Y = y => -y * ppm;
@@ -124,6 +180,7 @@ export function drawCarSide2D(ctx, st, { ppm, brake = false, reverse = false }) 
 
 // Arka görünüm: cx = aracın ortası (ekran x), gy = yer seviyesi (ekran y)
 export function drawCarRear2D(ctx, st, cx, gy, ppm, { brake = false, reverse = false } = {}) {
+  if (st.type === 'f1') return drawF1Rear(ctx, st, cx, gy, ppm, brake);
   const P = BODY_PROFILES[st.type] || BODY_PROFILES.hatch;
   const W = st.width / 2;
   const H = st.height;
@@ -194,5 +251,35 @@ export function drawCarRear2D(ctx, st, cx, gy, ppm, { brake = false, reverse = f
       ctx.beginPath(); ctx.arc(px, py, 0.045 * ppm, 0, TAU); ctx.fill();
     }
   }
+  ctx.restore();
+}
+
+// F1 arkadan: açıkta geniş arka lastikler, motor kapağı, arka kanat + uç plakaları, yağmur lambası
+function drawF1Rear(ctx, st, cx, gy, ppm, brake) {
+  const P = (x, y) => [cx + x * ppm, gy - y * ppm];
+  const teal = hex(st.accent || 0x00d2be);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(cx, gy + 2, (st.width / 2 + 0.1) * ppm, 0.08 * ppm, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#131519';
+  for (const s of [-1, 1]) { const [x, y] = P(s * (st.track / 2) - st.tireW / 2, st.wheelR * 2); ctx.beginPath(); ctx.roundRect(x, y, st.tireW * ppm, st.wheelR * 2 * ppm, 0.06 * ppm); ctx.fill(); }
+  // taban + difüzör
+  ctx.fillStyle = '#16181b';
+  { const [x, y] = P(-0.8, 0.1); ctx.fillRect(x, y, 1.6 * ppm, 0.05 * ppm); }
+  { const [x, y] = P(-0.5, 0.3); ctx.fillRect(x, y, 1.0 * ppm, 0.2 * ppm); }
+  // motor kapağı (gümüş + karbon)
+  ctx.fillStyle = hex(st.color);
+  ctx.beginPath(); ctx.moveTo(...P(-0.55, 0.3)); ctx.quadraticCurveTo(...P(-0.5, 0.62), ...P(-0.12, 0.7)); ctx.lineTo(...P(0.12, 0.7)); ctx.quadraticCurveTo(...P(0.5, 0.62), ...P(0.55, 0.3)); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#17191c';
+  ctx.beginPath(); ctx.moveTo(...P(-0.14, 0.3)); ctx.lineTo(...P(-0.1, 0.95)); ctx.lineTo(...P(0.1, 0.95)); ctx.lineTo(...P(0.14, 0.3)); ctx.closePath(); ctx.fill();
+  // arka kanat + uç plakaları
+  ctx.fillStyle = '#16181b';
+  { const [x, y] = P(-0.5, 1.0); ctx.fillRect(x, y, 1.0 * ppm, 0.07 * ppm); }
+  for (const s of [-1, 1]) { const [x, y] = P(s * 0.5 - 0.012, 1.02); ctx.fillRect(x, y, 0.024 * ppm, 0.62 * ppm); }
+  ctx.fillStyle = teal;
+  { const [x, y] = P(-0.5, 1.03); ctx.fillRect(x, y, 1.0 * ppm, 0.025 * ppm); }
+  ctx.fillStyle = brake ? '#ff2b2b' : '#7a0909';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 16; }
+  { const [x, y] = P(-0.06, 0.38); ctx.fillRect(x, y, 0.12 * ppm, 0.05 * ppm); }
   ctx.restore();
 }

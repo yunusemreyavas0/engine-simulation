@@ -3,6 +3,7 @@
 // Sayfalar her karede feedSound(motor, durum) çağırır; sayfa değişince silenceSound().
 import { h } from '../core/dom.js';
 import { EngineSound } from '../audio/engineSound.js';
+import { crashSamples } from '../audio/crashSound.js';
 
 const KEY = 'mss-sound';
 const S = { enabled: true, volume: 0.6, sound: null, failed: false, ui: null };
@@ -114,5 +115,23 @@ export function beep(freq = 1800, dur = 0.07, vol = 0.18) {
     g.connect(ctx.destination);
     o.start(t);
     o.stop(t + dur + 0.03);
+  } catch { /* yok say */ }
+}
+
+// Çarpışma sesi (tek seferlik; intensity 0…1 çarpma hızıyla)
+export function crashSound(intensity = 1) {
+  if (!S.sound || !S.enabled) return;
+  const ctx = S.sound.ctx;
+  try {
+    const data = crashSamples(ctx.sampleRate, intensity, (Math.random() * 1e9) | 0);
+    const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    buf.getChannelData(0).set(data);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = 0.9 * S.volume;
+    src.connect(g);
+    g.connect(ctx.destination);
+    src.start();
   } catch { /* yok say */ }
 }

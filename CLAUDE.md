@@ -21,10 +21,11 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
 - `src/vehicle/` — araç boyuna dinamiği (DOM'suz)
 - `src/render/` — Canvas çizimleri (kesit, dişliler, grafikler)
 - `src/ui/` — sayfalar ve arayüz bileşenleri
-- `src/audio/` — Web Audio motor sesi sentezi (yeniden kullanılabilir modül; ileride oyunlar da kullanacak)
+- `src/audio/` — Web Audio motor sesi sentezi (`engineSynth.js`, AudioWorklet) + çarpışma sesi (`crashSound.js`); DOM'suz çekirdekler testli
 - `src/core/theme.js` — Koyu/Açık tema ve canvas renk jetonları (3D sahneler de kullanır)
 - `src/vendor/` — üçüncü taraf hazır dosyalar (Three.js r160, MIT; elle düzenlenmez)
-- `src/three/` — 3D görüntüleyici ve prosedürel modeller (motorlar, şanzımanlar, araç)
+- `src/three/` — 3D görüntüleyici ve prosedürel modeller (motorlar, şanzımanlar, araçlar: `carModel.js` + `carParts.js` + `f1Model.js`,
+  BİRLİKTE güç aktarma düzeni `powertrain3d.js`)
 - `src/game/` — oyun mantığı (sürüş/park fiziği, trafik, çarpışma, başarı koşulu; DOM'suz, test edilir)
 - `data/` — motor, şanzıman, araç ve sözlük verileri (JS modülü; JSON değil, file:// için)
 - `tests/` — `node --test tests/*.test.mjs` ile birim testleri; `tests/e2e.mjs` Playwright ile ekran görüntüsü

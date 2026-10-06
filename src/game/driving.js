@@ -1,4 +1,4 @@
-// Sürüş oyunu mantığı (DOM'suz): 3 şeritli sonsuz yol, trafik, çarpışma, skor, geri sayım.
+// Sürüş oyunu mantığı (DOM'suz): 3 şeritli sonsuz yol + sağda boş emniyet şeridi, trafik, çarpışma, skor, geri sayım.
 // Boyuna hareket gerçek simülasyondan (Powertrain: tork eğrisi, vites oranları, marş, devir sınırlayıcı) gelir;
 // yanal hareket bisiklet modeliyle (hıza duyarlı direksiyon sınırı) hesaplanır.
 import { Powertrain } from '../vehicle/powertrain.js';
@@ -8,8 +8,14 @@ import { COUNTDOWN, applyClutch, requestShift, countdownStep, countdownText } fr
 
 export const LANE_W = 3.6;
 export const LANES = [-LANE_W, 0, LANE_W];
-export const ROAD_HALF = LANE_W * 1.5; // yol yarı genişliği (kenar çizgileri)
-export const RAIL_X = ROAD_HALF + 1.2; // bariyerler
+export const ROAD_HALF = LANE_W * 1.5; // trafik şeritlerinin yarı genişliği (sol kenar çizgisi = −ROAD_HALF)
+// Emniyet şeridi: en sağda, trafiğe kapalı; yalnızca oyuncu girebilir
+export const EMERGENCY_W = 3.2;
+export const EMERGENCY_X = ROAD_HALF + EMERGENCY_W / 2; // şerit ortası
+export const ROAD_RIGHT = ROAD_HALF + EMERGENCY_W; // sağ kenar çizgisi
+export const RAIL_L = -(ROAD_HALF + 1.2); // sol bariyer
+export const RAIL_R = ROAD_RIGHT + 1.0; // sağ bariyer
+export const RAIL_X = ROAD_HALF + 1.2; // (eski ad) sol bariyer uzaklığı
 export { COUNTDOWN };
 
 const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f99, 0x6b2fd6];
@@ -17,6 +23,7 @@ const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f
 export class DrivingGame {
   constructor({ engine, gearbox, vehicle, seed = 7, autoClutch = true } = {}) {
     this.cfg = { engine, gearbox, vehicle, seed, autoClutch };
+    this.steerSens = 1; // direksiyon hassasiyeti (kullanıcı ayarı, 0,4…2)
     this.reset();
   }
 
@@ -34,6 +41,7 @@ export class DrivingGame {
     this.passed = 0;
     this.score = 0;
     this.crashInfo = null;
+    this.crashAnim = null;
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: 0 };
     this.nextId = 1;
     this.autoShiftT = 0;
@@ -97,11 +105,13 @@ export class DrivingGame {
     pt.step(dt);
     // Yanal: bisiklet modeli
     const v = pt.v;
-    const lim = steerLimit(Math.abs(v), 30, 7);
+    const sens = this.steerSens;
+    const lim = steerLimit(Math.abs(v), 30, 7 * sens); // hassasiyet: yüksek hızdaki sınır gevşer
     const target = (live ? inp.steer : 0) * lim;
-    const rate = 1.6 * dt;
+    const rate = 1.6 * sens * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     this.pose = bicycleStep(this.pose, v, this.delta, this.dims.wheelbase, dt);
+    if (this.state === 'crash') this.crashStep(dt);
     // Kendiliğinden düzelme (yön açısını yavaşça yola hizala; oyun hissi)
     if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
     this.time += dt;
@@ -129,19 +139,60 @@ export class DrivingGame {
   checkCrash() {
     const pb = this.playerBox();
     for (const t of this.traffic) {
-      if (boxesOverlap(pb, this.trafficBox(t))) return this.crash(`Trafikteki bir araca çarptın (${Math.round(Math.abs(this.pt.v) * 3.6)} km/h).`);
+      if (boxesOverlap(pb, this.trafficBox(t))) return this.crash(`Trafikteki bir araca çarptın (${Math.round(Math.abs(this.pt.v) * 3.6)} km/h).`, t);
     }
     // Bariyer: araç köşelerinden biri bariyeri geçtiyse
     const hw = Math.abs(pb.hw * Math.cos(pb.psi)) + Math.abs(pb.hl * Math.sin(pb.psi));
-    if (Math.abs(pb.cx) + hw > RAIL_X) return this.crash('Yol kenarındaki bariyere çarptın.');
+    if (pb.cx - hw < RAIL_L) return this.crash('Yol kenarındaki bariyere çarptın.', null, 1);
+    if (pb.cx + hw > RAIL_R) return this.crash('Yol kenarındaki bariyere çarptın.', null, -1);
     return false;
   }
 
-  crash(msg) {
+  // Çarpışma: motor stop eder, araç kalan hızla savrulur (≈ 2 s sönümlü kayma + dönme); çarpılan araç da itilir
+  crash(msg, hit = null, railSide = 0) {
+    const v = this.pt.v;
+    const kmh = Math.abs(v) * 3.6;
     this.state = 'crash';
-    this.crashInfo = { msg, kmh: Math.abs(this.pt.v) * 3.6, score: this.score, distance: this.pose.y };
+    const side = hit ? (this.pose.x >= hit.x ? 1 : -1) : railSide; // itilme yönü (x)
+    const sp = Math.min(1, Math.abs(v) / 35);
+    const turn = (hit ? -side : railSide) || 1;
+    this.crashAnim = { t: 0, vx: side * (0.8 + 4.5 * sp), vy: v * (hit ? 0.25 : 0.6), w: turn * (0.6 + 3.2 * sp) };
+    if (hit) {
+      hit.vx = -side * (0.6 + 3 * sp);
+      hit.w = side * (0.5 + 2.5 * sp);
+      hit.psi = 0;
+      hit.v = hit.v + Math.max(0, v - hit.v) * 0.5; // momentum aktarımı (kabaca)
+    }
+    const pb = this.playerBox();
+    const front = { x: pb.cx + Math.sin(this.pose.psi) * pb.hl, y: pb.cy + Math.cos(this.pose.psi) * pb.hl };
+    this.crashInfo = {
+      msg, kmh, score: this.score, distance: this.pose.y,
+      intensity: Math.min(1, 0.25 + kmh / 120),
+      point: hit ? { x: (front.x + hit.x) / 2, y: Math.min(front.y, hit.y - hit.len / 2) } : { x: railSide > 0 ? RAIL_L : RAIL_R, y: front.y },
+      hitColor: hit ? hit.color : 0xb5bdc6,
+      hitId: hit ? hit.id : null,
+    };
+    this.pt.stopEngine(); // motor stop eder: "Çarptın!" sonrası motor sesi kesilir
     this.pt.haltVehicle();
     return true;
+  }
+
+  // Çarpışma sonrası savrulma (görsel; fizik dışı basit sönümlü hareket)
+  crashStep(dt) {
+    const a = this.crashAnim;
+    if (!a || a.t > 2.2) return;
+    a.t += dt;
+    const d = Math.exp(-dt * 2.0);
+    this.pose = { x: this.pose.x + a.vx * dt, y: this.pose.y + a.vy * dt, psi: this.pose.psi + a.w * dt };
+    a.vx *= d; a.vy *= d; a.w *= d;
+    // bariyerin içinde kal
+    const lim = this.dims.width / 2 + 0.1;
+    this.pose.x = Math.max(RAIL_L + lim, Math.min(RAIL_R - lim, this.pose.x));
+    for (const t of this.traffic) {
+      if (t.w === undefined) continue;
+      t.x += t.vx * dt; t.psi += t.w * dt; t.y += t.v * dt * 0.3;
+      t.vx *= d; t.w *= d; t.v *= d;
+    }
   }
 
   // Vites isteği (manuel): otomatik debriyaj yardımı açıkken debriyajı kısa süre ayırır

@@ -5,7 +5,7 @@ import { getEngine } from '../data/engines.js';
 import { getVehicle } from '../data/vehicles.js';
 import { MANUAL_5, AUTOMATICS } from '../data/gearboxes.js';
 import { bicycleStep, turnRadius, boxesOverlap, boxDistance, steerLimit, carBox, CAR_DIMS, pointInBox } from '../src/game/physics.js';
-import { DrivingGame, LANES } from '../src/game/driving.js';
+import { DrivingGame, LANES, ROAD_HALF, EMERGENCY_X, RAIL_R } from '../src/game/driving.js';
 
 test('bisiklet modeli: sabit direksiyonla R = L/tan δ yarıçaplı çember', () => {
   const L = 2.65;
@@ -65,6 +65,39 @@ test('sürüş oyunu: öndeki araca çarpınca "crash"; bariyere çarpınca da',
   run(h, 12, gg => { gg.traffic = []; gg.input.throttle = 0.8; gg.input.steer = 1; });
   assert.equal(h.state, 'crash');
   assert.match(h.crashInfo.msg, /bariyer/);
+});
+
+test('sürüş oyunu: çarpışmada motor stop eder, araç savrulur, çarpılan araç itilir', () => {
+  const g = new DrivingGame({ engine: getEngine('v8'), gearbox: AUTOMATICS[9], vehicle: getVehicle('spor') });
+  g.start();
+  run(g, 3.1);
+  g.traffic = [{ id: 99, lane: 1, x: LANES[1] + 0.6, y: 60, v: 5, len: 4.4, width: 1.85, passed: false, color: 0x2f6fd6 }];
+  run(g, 20, gg => { if (gg.state === 'run') { gg.input.throttle = 1; gg.traffic = gg.traffic.filter(t => t.id === 99); } });
+  assert.equal(g.state, 'crash');
+  assert.equal(g.pt.engineState, 'off', 'motor stop etti (ses kesilir)');
+  const ci = g.crashInfo;
+  assert.ok(ci.intensity > 0.25 && ci.intensity <= 1);
+  assert.ok(ci.point && Number.isFinite(ci.point.x) && Number.isFinite(ci.point.y));
+  const hit = g.traffic.find(t => t.id === 99);
+  assert.ok(hit && Math.abs(hit.psi) > 0.05, 'çarpılan araç döndü');
+  assert.ok(Math.abs(g.pose.psi) > 0.1, 'oyuncu aracı savruldu');
+  assert.ok(g.crashAnim.t > 2, 'animasyon bitti');
+  const p0 = { ...g.pose };
+  run(g, 1);
+  assert.ok(Math.abs(g.pose.x - p0.x) < 1e-6 && Math.abs(g.pose.psi - p0.psi) < 1e-6, 'animasyon sonunda araç durur');
+});
+
+test('sürüş oyunu: emniyet şeridi trafiğe kapalı, oyuncu orada sürebilir', () => {
+  const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), seed: 3 });
+  g.start();
+  run(g, 3.1);
+  g.pose.x = EMERGENCY_X; // emniyet şeridine geç
+  let maxX = -Infinity;
+  run(g, 40, gg => { gg.input.throttle = 0.9; for (const t of gg.traffic) maxX = Math.max(maxX, t.x + t.width / 2); });
+  assert.equal(g.state, 'run', g.crashInfo && g.crashInfo.msg);
+  assert.ok(maxX < ROAD_HALF, `trafik emniyet şeridine girmez (${maxX})`);
+  assert.ok(g.pose.y > 300, 'emniyet şeridinde uzun süre sürüldü');
+  assert.ok(EMERGENCY_X + g.dims.width / 2 < RAIL_R, 'şerit aracı alır');
 });
 
 test('sürüş oyunu: manuel + otomatik debriyaj yardımı ile kalkış ve vites büyütme', () => {
@@ -213,4 +246,36 @@ test('3D araç modeli: tüm gövde tipleri kurulur, sayısal olarak sağlam, ren
     assert.equal(m.paint.color.getHex(), 0x1f5fd0);
     m.dispose();
   }
+});
+
+test('kolay kontrol: dururken ↓ geri vitese alır ve geri gider, ↑ ile yeniden ileri', async () => {
+  const { ParkingGame, SCENARIOS } = await import('../src/game/parking.js');
+  const { arcadeDrive, inReverse } = await import('../src/game/controls.js');
+  for (const gb of [AUTOMATICS[4], MANUAL_5]) {
+    const g = new ParkingGame({ engine: getEngine('14tsi'), gearbox: gb, vehicle: getVehicle('kompakt'), scenario: SCENARIOS[0] });
+    g.start();
+    run(g, 3.2);
+    const y0 = g.pose.y;
+    run(g, 3, gg => Object.assign(gg.input, arcadeDrive(gg, 0, 1)));
+    assert.ok(inReverse(g.pt), `${gb.id || 'manuel'}: geri viteste`);
+    assert.ok(g.pt.v < -0.2, `geri gidiyor (${g.pt.v})`);
+    run(g, 4, gg => Object.assign(gg.input, arcadeDrive(gg, 1, 0)));
+    assert.ok(!inReverse(g.pt) && g.pt.v > 0.2, `yeniden ileri (${g.pt.v})`);
+    void y0;
+  }
+});
+
+test('direksiyon hassasiyeti: yüksek hassasiyet daha hızlı ve daha çok döndürür', () => {
+  const turn = (sens) => {
+    const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt') });
+    g.steerSens = sens;
+    g.start();
+    run(g, 3.1);
+    run(g, 6, gg => { gg.traffic = []; gg.input.throttle = 0.8; });
+    run(g, 0.4, gg => { gg.traffic = []; gg.input.throttle = 0.8; gg.input.steer = 1; });
+    return g.delta;
+  };
+  const lo = turn(0.5);
+  const hi = turn(1.8);
+  assert.ok(hi > lo * 1.5, `δ: ${lo} → ${hi}`);
 });

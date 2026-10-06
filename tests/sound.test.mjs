@@ -1,5 +1,6 @@
 // Motor sesi: frekans formülleri ve ses grafiği (sahte AudioContext ile, Node'da).
 import { test } from 'node:test';
+import { crashSamples } from '../src/audio/crashSound.js';
 import assert from 'node:assert/strict';
 import { getEngine, ENGINES } from '../data/engines.js';
 import {
@@ -163,4 +164,46 @@ test('worklet kaynak kodu kendi başına çalışır (dış bağımlılık yok)'
   const out = [[new Float32Array(128)]];
   for (let k = 0; k < 200; k++) proc.process([], out);
   assert.ok(out[0][0].some(v => v !== 0));
+});
+
+test('çarpışma sesi: sınırlı genlik, güçlü darbe başlangıcı, sönen kuyruk, şiddetle uzar', () => {
+  const fs = 48000;
+  const a = crashSamples(fs, 1, 5);
+  const b = crashSamples(fs, 0.2, 5);
+  assert.ok(a.length > b.length, 'şiddetli çarpışma daha uzun');
+  let peak = 0;
+  for (const x of a) { assert.ok(Number.isFinite(x)); peak = Math.max(peak, Math.abs(x)); }
+  assert.ok(peak <= 0.9 + 1e-9 && peak > 0.3, `tepe ${peak}`);
+  const rms = (arr, i0, i1) => { let s2 = 0; for (let i = i0; i < i1; i++) s2 += arr[i] * arr[i]; return Math.sqrt(s2 / (i1 - i0)); };
+  const head = rms(a, 0, fs * 0.1);
+  const tail = rms(a, a.length - fs * 0.15, a.length);
+  assert.ok(head > tail * 4, `başlangıç ${head} > kuyruk ${tail}`);
+  assert.ok(Math.abs(a[a.length - 1]) < 1e-3, 'sonda tık olmaz');
+});
+
+test('yüksek devirde tizlik sınırlı: A-ağırlıklı enerjinin 6 kHz üstü payı küçük (turbo + elektrikli)', () => {
+  const fs = 48000;
+  const render = (id, rpm) => {
+    const s = new EngineSynth(fs);
+    s.setProfile(buildSynthProfile(getEngine(id)));
+    s.setParams({ rpm, load: 1, throttle: 1, state: 'run', boost: 1, kmh: 60 });
+    const out = new Float32Array(fs);
+    for (let i = 0; i < out.length; i += 128) s.process(out.subarray(i, i + 128), 128);
+    return out.subarray(fs / 2, fs / 2 + 8192);
+  };
+  const aw = f => { const f2 = f * f; return (12194 ** 2 * f2 * f2) / ((f2 + 20.6 ** 2) * Math.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2)); };
+  const highShare = x => {
+    let hi = 0; let tot = 0;
+    for (let f = 40; f < 14000; f += 40) {
+      const w = (2 * Math.PI * f) / fs; const c = 2 * Math.cos(w); let s1 = 0; let s2 = 0;
+      for (let i = 0; i < x.length; i++) { const s0 = x[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / x.length)) + c * s1 - s2; s2 = s1; s1 = s0; }
+      const p = (s1 * s1 + s2 * s2 - c * s1 * s2) * aw(f) ** 2;
+      tot += p; if (f > 6000) hi += p;
+    }
+    return hi / tot;
+  };
+  for (const [id, rpm, lim] of [['20tsi', 4500, 0.03], ['v8', 6500, 0.03], ['ev', 15000, 0.06]]) {
+    const r = highShare(render(id, rpm));
+    assert.ok(r < lim, `${id} ${rpm} d/dk: 6 kHz üstü pay ${(r * 100).toFixed(1)}%`);
+  }
 });

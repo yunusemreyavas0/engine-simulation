@@ -92,6 +92,14 @@ const SECTIONS = [
       ['dψ/dt = v·tan δ / L,  dx/dt = v·sin ψ,  dy/dt = v·cos ψ', '[[bisiklet|Bisiklet modeli]]: δ direksiyon açısı, L dingil mesafesi; dönüş yarıçapı R = L / tan δ.'],
       ['δ_maks(v) = δ_0 / (1 + (v / v_ref)²)', 'Hıza duyarlı direksiyon: otoyolda küçük açılar yeter, araç kararlı kalır.'],
       ['Ayırma ekseni teoremi (SAT)', 'İki dikdörtgenin dört eksen üzerindeki izdüşümleri bir yerde ayrılıyorsa çarpışma yoktur; hepsinde örtüşüyorsa çarpışma vardır.'],
+      ['δ_maks(v) = δ_0 / (1 + (v / (v_ref · k))²)', 'Direksiyon hassasiyeti k (kullanıcı ayarı): yüksek k daha hızlı ve yüksek hızda daha çok döndürür.'],
+    ],
+  },
+  {
+    title: '11. Formula 1 ve bastırma kuvveti',
+    items: [
+      ['F_z = ½ · ρ · C_L · A · v²', 'Kanatlar ve taban aracı yola bastırır: hız arttıkça lastiklerin taşıyabileceği çekiş kuvveti (μ·F_z) de artar.'],
+      ['BMEP = 4π · T / V_d', 'F1 motoru 1,6 L ile 470 N·m verir → ≈ 37 bar ortalama efektif basınç (yol motorlarında 15–26 bar).'],
     ],
   },
 ];
