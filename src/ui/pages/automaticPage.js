@@ -6,23 +6,26 @@ import { fmt } from '../../core/format.js';
 import { rpmToRadS } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
-import { AUTO_4 } from '../../../data/gearboxes.js';
+import { AUTO_4, AUTOMATICS } from '../../../data/gearboxes.js';
 import { getVehicle } from '../../../data/vehicles.js';
 import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } from '../components.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
-import { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, MEMBER_COLORS } from '../../render/autoDetails.js';
+import { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, drawRearSets, MEMBER_COLORS } from '../../render/autoDetails.js';
 import { Powertrain } from '../../vehicle/powertrain.js';
-import { ELEMENT_NAMES, upshiftRpm, downshiftRpmInLower, shiftSpeedKmh } from '../../gearbox/automatic.js';
+import { elementNames, upshiftRpm, downshiftRpmInLower, shiftSpeedKmh, topGear } from '../../gearbox/automatic.js';
+import { navigate } from '../../core/router.js';
 import { ravigneauxPlanetSpins, simplePlanetRatio, simplePlanetSpin } from '../../gearbox/planetary.js';
+
+const MAP_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa'];
 import { torqueRatio } from '../../gearbox/torqueConverter.js';
 
 const VIS = 1 / 40;
 const LAB = { zs: 30, zp: 21, zr: 72 };
 const LAB_NAMES = { s: 'güneş', c: 'taşıyıcı', r: 'çember' };
 
-export function createAutomaticPage() {
-  const gb = AUTO_4;
+export function createAutomaticPage(speeds = 4) {
+  const gb = AUTOMATICS[speeds] || AUTO_4;
   const veh = getVehicle('kompakt');
   const S = {
     engineId: '20tdi', speed: 1, paused: false, throttle: 0, brake: 0, gasKey: false, brakeKey: false, anim: 0,
@@ -47,7 +50,7 @@ export function createAutomaticPage() {
 
   function mount(root) {
     root.appendChild(pageHeader({
-      crumbs: 'Şanzıman', title: 'Otomatik şanzıman (4 ileri, tork konvertörlü)',
+      crumbs: 'Şanzıman', title: `Otomatik şanzıman (${gb.speeds} ileri, tork konvertörlü)`,
       desc: 'Debriyaj yerine yağla çalışan bir [[torkkonvertoru|tork konvertörü]], dişliler yerine bir [[ravigneaux|Ravigneaux planet seti]] ' +
         've hangi parçanın döneceğine/duracağına karar veren [[kavramaok|kavramalar]] ile [[fren|frenler]]. ' +
         'Vitesleri [[tcu]] ve [[valfgovdesi|hidrolik valf gövdesi]] değiştirir.',
@@ -65,8 +68,12 @@ export function createAutomaticPage() {
     engSel.addEventListener('change', () => { S.engineId = engSel.value; pt = makePt(); charts.map.cacheKey = null; charts.conv.cacheKey = null; });
     ui.speedSeg = segmented({ label: 'Zaman', value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }, { value: 0.05, label: '×1/20' }] });
     ui.msg = h('div', { class: 'msg-bar' });
+    const variant = segmented({
+      label: 'Şanzıman tipi', value: gb.speeds, onChange: v => navigate(`sanziman/otomatik/${v}`),
+      options: [{ value: 4, label: '4 ileri' }, { value: 5, label: '5 ileri' }, { value: 9, label: '9 ileri (spor)' }],
+    });
     root.appendChild(card({},
-      h('div', { class: 'controls' }, thrSl.el, brSl.el,
+      h('div', { class: 'controls' }, variant.el, thrSl.el, brSl.el,
         h('div', { class: 'ctrl', style: { flex: '0 1 auto' } }, h('span', { class: 'lbl' }, 'Vites kolu (P R N D M)'),
           h('div', { class: 'btn-row' }, ui.sel.el, minus, plus))),
       h('div', { class: 'btn-row', style: { marginTop: '10px' } }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => pt.reset()),
@@ -99,10 +106,18 @@ export function createAutomaticPage() {
 
     // Elemanlar + planet seti
     const elCard = card({ title: 'Kavramalar ve frenler', hint: 'Hangi eleman neyi bağlıyor/tutuyor?' });
-    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440, minWidth: 480 });
+    const nRear = (gb.rearSets || []).length;
+    const elView = createCanvas(elCard, { height: 320 + nRear * 74, minWidth: 480 });
     const rvCard = card({ title: '[[ravigneaux|Ravigneaux planet seti]] (önden)', hint: 'Dönüş görseli yavaşlatıldı' });
     const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400, minWidth: 460 });
     rvCard.appendChild(legend([[MEMBER_COLORS.S1, 'Büyük güneş S1'], [MEMBER_COLORS.S2, 'Küçük güneş S2'], [MEMBER_COLORS.C, 'Taşıyıcı C'], [MEMBER_COLORS.R, 'Çember R (çıkış)'], ['#5aa9ff', 'GİRİŞ'], ['#ff6b6b', 'SABİT']]));
+    let rsView = null;
+    if (nRear) {
+      const rsCard = card({ title: 'Arka planet setleri (önden)', hint: 'Seri bağlı: önceki setin çıkışı → sonraki setin çemberi' });
+      rsView = createCanvas(rsCard, { aspect: nRear > 1 ? 2.4 : 1.6, minHeight: 220, maxHeight: 340, minWidth: 420 });
+      rsCard.appendChild(legend([[MEMBER_COLORS.R, 'Çember (giriş)'], [MEMBER_COLORS.S1, 'Güneş'], [MEMBER_COLORS.C, 'Taşıyıcı (çıkış)']]));
+      rvCard.appendChild(h('div', { style: { marginTop: '10px' } }, rsCard));
+    }
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, elCard, rvCard));
 
     // Hidrolik + tablo
@@ -143,7 +158,8 @@ export function createAutomaticPage() {
     charts.map = new Chart(mapView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Gaz pedalı [%]', yMin: 0, yMax: 100 });
     charts.conv = new Chart(cvView, { xLabel: 'Hız oranı SR = n_türbin / n_pompa', yLabel: 'TR ve η', xMin: 0, xMax: 1.02, yMin: 0, yMax: 2.2, yTickFormat: v => fmt(v, 1), xTickFormat: v => fmt(v, 1) });
     views = [tcView, gaugeView, elView, rvView, hyView, mapView, cvView, labView];
-    Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView });
+    Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView, rsView });
+    if (rsView) views.push(rsView);
 
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
@@ -175,6 +191,10 @@ export function createAutomaticPage() {
     S.speeds = sp;
     const k = dt * S.speed * VIS;
     for (const m of ['S1', 'S2', 'C', 'R']) S.ang[m] += rpmToRadS(sp[m] || 0) * k;
+    for (const rs of gb.rearSets || []) {
+      for (const m of [rs.s, rs.c, rs.r]) S.ang[m] = (S.ang[m] || 0) + rpmToRadS(sp[m] || 0) * k;
+      S.ang[`p:${rs.c}`] = (S.ang[`p:${rs.c}`] || 0) + rpmToRadS(simplePlanetSpin(rs.zs, rs.zp, sp[rs.s] || 0, sp[rs.c] || 0)) * k;
+    }
     const spins = ravigneauxPlanetSpins(gb.teeth, sp);
     S.ang.long += rpmToRadS(spins.long) * k;
     S.ang.short += rpmToRadS(spins.short) * k;
@@ -225,7 +245,8 @@ export function createAutomaticPage() {
     const pressures = a.elementPressures();
     // F yalnız 1. viteste ve çekişteyken kilitli (motor freni yaparken serbest kalır)
     if (pressures.F > 0 && s.engineTorque < 0) pressures.F = 0.3;
-    drawAutoElements(ui.elView, { pressures, speeds: S.speeds, gearLabel: a.currentGearLabel() });
+    drawAutoElements(ui.elView, { pressures, speeds: S.speeds, gearLabel: a.currentGearLabel(), rear: gb.rearSets });
+    if (ui.rsView) drawRearSets(ui.rsView, { sets: gb.rearSets, angles: S.ang, speeds: S.speeds, pressures });
     const key = a.selector === 'D' || a.selector === 'M' ? a.gear : a.selector;
     const els = gb.shiftTable[key] || [];
     const held = [];
@@ -240,6 +261,7 @@ export function createAutomaticPage() {
     drawRavigneaux(ui.rvView, { teeth: gb.teeth, angles: S.ang, held, inputs, speeds: S.speeds });
     drawHydraulics(ui.hyView, {
       selector: a.selector, linePressure: a.linePressure(pt.throttle), pressures, solenoids: a.solenoids(), tcc: a.tccCmd,
+      elements: elementNames(gb).filter(e => e !== 'F'),
       throttle: pt.throttle, kmh: Math.abs(s.kmh), flowAnim: S.anim,
     });
     renderTable();
@@ -269,15 +291,16 @@ export function createAutomaticPage() {
     const key = `${cur}|${to}|${a.shiftPhase().name}`;
     if (key === ui.tableKey) return;
     ui.tableKey = key;
-    const rowsDef = ['P', 'R', 'N', '1', '2', '3', '4'];
+    const rowsDef = ['P', 'R', 'N', ...gb.forwardGears.map(String)];
+    const ELS = elementNames(gb);
     const t = h('table', { class: 'gears' },
-      h('tr', null, h('th', null, 'Konum'), ...ELEMENT_NAMES.map(e => h('th', null, e)), h('th', null, 'Oran')),
+      h('tr', null, h('th', null, 'Konum'), ...ELS.map(e => h('th', null, e)), h('th', null, 'Oran')),
       ...rowsDef.map(rw => {
         const els = gb.shiftTable[rw] || [];
         const ratio = a.ratios[rw];
         const cls = rw === cur ? 'on' : rw === to ? 'on' : '';
         return h('tr', { class: cls },
-          h('td', null, rw), ...ELEMENT_NAMES.map(e => h('td', { style: { textAlign: 'center' } }, els.includes(e) ? '●' : '')),
+          h('td', null, rw), ...ELS.map(e => h('td', { style: { textAlign: 'center' } }, els.includes(e) ? '●' : '')),
           h('td', null, ratio ? fmt(Math.abs(ratio), 3) + (ratio < 0 ? ' (ters)' : '') : '—'));
       }));
     ui.table.innerHTML = '';
@@ -297,7 +320,8 @@ export function createAutomaticPage() {
     } else {
       const els = gb.shiftTable[cur] || [];
       html = els.length
-        ? `<b>${cur}. vites:</b> ${els.map(e => `${e}`).join(' + ')} devrede. ${cur === '3' ? 'Giriş iki elemana birden bağlı → set kilitli, oran 1:1 (direkt).' : cur === '4' ? 'Taşıyıcı giriş, büyük güneş sabit → çember daha hızlı döner (overdrive).' : cur === '1' ? 'Küçük güneş giriş, taşıyıcı tek yönlü kavramayla tutuluyor.' : cur === '2' ? 'Küçük güneş giriş, büyük güneş frenle tutuluyor.' : 'Büyük güneş giriş, taşıyıcı tutuluyor → çember ters döner.'}`
+        ? gb.speeds !== 4 ? `<b>${cur}. vites:</b> ${els.map(e => `${e} (${gb.gearset.elements[e].desc})`).join(' + ')} devrede. Toplam oran ${fmt(a.ratios[cur], 3)} = ön set × arka set(ler).`
+        : `<b>${cur}. vites:</b> ${els.map(e => `${e}`).join(' + ')} devrede. ${cur === '3' ? 'Giriş iki elemana birden bağlı → set kilitli, oran 1:1 (direkt).' : cur === '4' ? 'Taşıyıcı giriş, büyük güneş sabit → çember daha hızlı döner (overdrive).' : cur === '1' ? 'Küçük güneş giriş, taşıyıcı tek yönlü kavramayla tutuluyor.' : cur === '2' ? 'Küçük güneş giriş, büyük güneş frenle tutuluyor.' : 'Büyük güneş giriş, taşıyıcı tutuluyor → çember ters döner.'}`
         : `<b>${cur}:</b> Hiçbir kavrama devrede değil, güç iletilmiyor.${cur === 'P' ? ' Park mandalı çıkış milini mekanik olarak kilitler.' : ''}`;
     }
     ui.phase.innerHTML = rich(html);
@@ -308,18 +332,17 @@ export function createAutomaticPage() {
     const eng = pt.engine;
     const a = pt.auto;
     const r = pt.rw;
-    const vMax = Math.ceil(shiftSpeedKmh(eng.redline, a.ratios[4], a.fd, r) / 20) * 20;
+    const vMax = Math.ceil(shiftSpeedKmh(eng.redline, a.ratios[topGear(gb)], a.fd, r) / 20) * 20;
     ch.set({ xMin: 0, xMax: Math.min(vMax, 300) });
     ch.render(S.engineId, ctx => {
       const thr = [];
       for (let t = 0; t <= 1.0001; t += 0.05) thr.push(t);
-      const cols = ['#ff6b6b', '#ffd43b', '#69db7c'];
-      for (let g = 1; g <= 3; g++) {
+      for (let g = 1; g < topGear(gb); g++) {
         const up = thr.map(t => shiftSpeedKmh(upshiftRpm(gb, eng, t), a.ratios[g], a.fd, r));
         const dn = thr.map(t => shiftSpeedKmh(downshiftRpmInLower(gb, eng, t), a.ratios[g], a.fd, r));
-        ch.line(ctx, up, thr.map(t => t * 100), { color: cols[g - 1], width: 2.2 });
-        ch.line(ctx, dn, thr.map(t => t * 100), { color: cols[g - 1], width: 1.5, dash: [5, 4] });
-        ch.text(ctx, `${g}→${g + 1}`, ch.tx(up[up.length - 1]) + 2, ch.ty(100) + 2, { color: cols[g - 1], font: '700 11px system-ui, sans-serif' });
+        ch.line(ctx, up, thr.map(t => t * 100), { color: MAP_COLORS[(g - 1) % 8], width: 2.2 });
+        ch.line(ctx, dn, thr.map(t => t * 100), { color: MAP_COLORS[(g - 1) % 8], width: 1.5, dash: [5, 4] });
+        ch.text(ctx, `${g}→${g + 1}`, ch.tx(up[up.length - 1]) + 2, ch.ty(100) + 2, { color: MAP_COLORS[(g - 1) % 8], font: '700 11px system-ui, sans-serif' });
       }
     }, ctx => {
       ch.marker(ctx, Math.abs(snap.kmh), pt.throttle * 100, { color: '#fff', label: `${a.currentGearLabel()}. vites` });

@@ -27,7 +27,7 @@ function pageFor(route) {
     }
     case 'sanziman':
       return route.sub === 'otomatik'
-        ? createAutomaticPage()
+        ? createAutomaticPage(Number(route.parts[2]) || 4)
         : createManualPage();
     case 'birlikte':
       return createCombinedPage();

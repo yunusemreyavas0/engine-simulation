@@ -49,6 +49,7 @@ export const ROUTES = [
   ['motor-ev', '#/motor/ev', ACT.ev],
   ['sanziman-manuel', '#/sanziman/manuel', ACT.manual],
   ['sanziman-otomatik', '#/sanziman/otomatik', ACT.auto],
+  ['sanziman-otomatik9', '#/sanziman/otomatik/9', ACT.auto],
   ['birlikte', '#/birlikte', ACT.combined],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],

@@ -1,13 +1,18 @@
 // Otomatik şanzıman kontrol mantığı (DOM'suz): vites seçici (P R N D M), vites geçiş haritası,
 // geçiş evreleri (doldurma → tork fazı → atalet fazı), kilitleme kavraması ve sadeleştirilmiş hidrolik.
 import { clamp, lerp } from '../core/math.js';
-import { ravigneauxRatio, solveRavigneaux } from './planetary.js';
+import { gearsetRatio, solveGearset } from './planetary.js';
 
 export const ELEMENT_NAMES = ['K1', 'K2', 'K3', 'B1', 'B2', 'F'];
 
+// Şanzımandaki tüm kavrama/fren adları (4 ileride ELEMENT_NAMES ile aynı)
+export function elementNames(gb) {
+  return Object.keys(gb.gearset.elements);
+}
+
 export function autoGearRatios(gb) {
   const out = {};
-  for (const g of [...gb.forwardGears, 'R']) out[g] = ravigneauxRatio(gb.teeth, gb.shiftTable[g]);
+  for (const g of [...gb.forwardGears, 'R']) out[g] = gearsetRatio(gb.gearset, gb.shiftTable[g]);
   return out;
 }
 
@@ -34,6 +39,10 @@ export function shiftSpeedKmh(rpm, ratio, fd, wheelRadius) {
 
 // Solenoid tablosu (TCU'nun açıp kapattığı vites solenoidleri) — temsili
 export const SOLENOIDS = { 1: [1, 0], 2: [1, 1], 3: [0, 1], 4: [0, 0], R: [0, 0], P: [0, 0], N: [0, 0] };
+
+export function topGear(gb) {
+  return gb.forwardGears[gb.forwardGears.length - 1];
+}
 
 export class AutomaticController {
   constructor(gb) {
@@ -78,7 +87,7 @@ export class AutomaticController {
   // Mevcut hızda uygun vites (D'ye alınırken)
   bestGear(turbineRpmInFirst) {
     let g = 1;
-    while (g < 4 && turbineRpmInFirst * (this.ratios[g] / this.ratios[1]) > (this.engine ? upshiftRpm(this.gb, this.engine, this.thrFilt) : 2500)) g++;
+    while (g < topGear(this.gb) && turbineRpmInFirst * (this.ratios[g] / this.ratios[1]) > (this.engine ? upshiftRpm(this.gb, this.engine, this.thrFilt) : 2500)) g++;
     return g;
   }
 
@@ -86,7 +95,7 @@ export class AutomaticController {
   manualShift(dir, rpmNow, redline = 6000) {
     if (this.selector !== 'M' || this.shift) return { ok: false };
     const to = this.gear + dir;
-    if (to < 1 || to > 4) return { ok: false };
+    if (to < 1 || to > topGear(this.gb)) return { ok: false };
     if (dir < 0 && rpmNow * (this.ratios[to] / this.ratios[this.gear]) > redline) {
       return { ok: false, message: 'Küçültme reddedildi: motor aşırı devre çıkardı.' };
     }
@@ -115,7 +124,7 @@ export class AutomaticController {
       const nT = Math.abs(s.rpmTurbine);
       const nUp = upshiftRpm(this.gb, this.engine, thr);
       const nLower = this.gear > 1 ? nT * (this.ratios[this.gear - 1] / this.ratios[this.gear]) : Infinity;
-      if (this.gear < 4 && nT > nUp) this.startShift(this.gear + 1);
+      if (this.gear < topGear(this.gb) && nT > nUp) this.startShift(this.gear + 1);
       else if (this.gear > 1 && nLower < downshiftRpmInLower(this.gb, this.engine, thr)) this.startShift(this.gear - 1);
     } else if (this.selector === 'M' && !this.shift) {
       // Manuel modda: kırmızı çizgide otomatik büyütme yok; çok düşük devirde otomatik küçültme
@@ -166,7 +175,7 @@ export class AutomaticController {
   elementPressures() {
     const table = this.gb.shiftTable;
     const p = {};
-    ELEMENT_NAMES.forEach(e => { p[e] = 0; });
+    elementNames(this.gb).forEach(e => { p[e] = 0; });
     const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
     if (!this.shift) {
       (table[key] || []).forEach(e => { p[e] = 1; });
@@ -177,7 +186,7 @@ export class AutomaticController {
     const f = this.shift.t / this.shift.dur;
     const onRamp = clamp(f / 0.5, 0, 1); // dolum + tork fazında yükselir
     const offRamp = 1 - clamp((f - 0.3) / 0.25, 0, 1);
-    ELEMENT_NAMES.forEach(e => {
+    elementNames(this.gb).forEach(e => {
       const inF = from.includes(e);
       const inT = to.includes(e);
       if (inF && inT) p[e] = 1;
@@ -193,17 +202,29 @@ export class AutomaticController {
     return 5 + 11 * clamp(throttle, 0, 1) + (this.selector === 'R' ? 3 : 0);
   }
 
+  // Solenoid durumları: 4 ileride iki vites solenoidi (ikili kod tablosu); 5/9 ileride
+  // her kavrama/fren için doğrudan basınç kontrol solenoidi (modern şanzımanlarda olduğu gibi).
   solenoids() {
-    const k = this.selector === 'D' || this.selector === 'M' ? (this.shift ? this.shift.to : this.gear) : this.selector;
-    return SOLENOIDS[k] || [0, 0];
+    if (this.gb.speeds === 4 || !this.gb.speeds) {
+      const k = this.selector === 'D' || this.selector === 'M' ? (this.shift ? this.shift.to : this.gear) : this.selector;
+      const v = SOLENOIDS[k] || [0, 0];
+      return [{ name: 'S1', on: !!v[0] }, { name: 'S2', on: !!v[1] }];
+    }
+    const p = this.elementPressures();
+    return elementNames(this.gb).filter(e => e !== 'F').map(e => ({ name: e, on: p[e] > 0.5 }));
   }
 
   // Planet elemanlarının hızları (giriş = türbin devri)
   memberSpeeds(turbineRpm, outputRpm) {
     const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
     const els = this.gb.shiftTable[key] || [];
-    if (els.length === 2) return solveRavigneaux(this.gb.teeth, els, { member: 'R', value: outputRpm });
-    // Boşta: çember çıkışla döner, giriş türbinle; diğerleri belirsiz → taşıyıcıyı 0 kabul et (gösterim)
-    return solveRavigneaux(this.gb.teeth, ['B1'], { member: 'R', value: outputRpm }) || { IN: turbineRpm, S1: 0, S2: 0, C: 0, R: outputRpm };
+    const def = this.gb.gearset;
+    const sol = els.length ? solveGearset(def, els, { member: def.output, value: outputRpm }) : null;
+    if (sol) return sol;
+    // Boşta: elemanlar serbest; gösterim için giriş türbinle, çıkış araçla döner, diğerleri 0 kabul edilir
+    const z = Object.fromEntries(def.members.map(m => [m, 0]));
+    z[def.input] = turbineRpm;
+    z[def.output] = outputRpm;
+    return z;
   }
 }

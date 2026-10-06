@@ -6,7 +6,7 @@ import { fmt } from '../../core/format.js';
 import { G, clamp } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
-import { MANUAL_5, AUTO_4, EV_REDUCTION } from '../../../data/gearboxes.js';
+import { MANUAL_5, AUTOMATICS, EV_REDUCTION } from '../../../data/gearboxes.js';
 import { VEHICLES, SURFACES, getVehicle } from '../../../data/vehicles.js';
 import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } from '../components.js';
 import { hShifter } from '../shifter.js';
@@ -20,7 +20,7 @@ import { fullLoadTorque, brakeTorque } from '../../engine/torqueModel.js';
 import { motorTorqueLimit, regenTorqueLimit } from '../../engine/electric.js';
 
 const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli' };
-const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#b197fc'];
+const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#e599f7'];
 
 export function createCombinedPage() {
   const S = {
@@ -38,7 +38,8 @@ export function createCombinedPage() {
 
   function gearbox() {
     if (getEngine(S.engineId).type === 'electric') return EV_REDUCTION;
-    return S.gbId === 'otomatik' ? AUTO_4 : MANUAL_5;
+    if (S.gbId.startsWith('otomatik')) return AUTOMATICS[Number(S.gbId.slice(8)) || 4];
+    return MANUAL_5;
   }
 
   function rebuild() {
@@ -95,7 +96,7 @@ export function createCombinedPage() {
       ui.gbSel.querySelector('select').disabled = getEngine(v).type === 'electric';
       rebuild();
     }, 'Motor');
-    ui.gbSel = sel([['manuel', 'Manuel 5 ileri'], ['otomatik', 'Otomatik 4 ileri']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
+    ui.gbSel = sel([['manuel', 'Manuel 5 ileri'], ['otomatik4', 'Otomatik 4 ileri'], ['otomatik5', 'Otomatik 5 ileri'], ['otomatik9', 'Otomatik 9 ileri (spor)']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
     ui.vehSel = sel(VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; rebuild(); }, 'Araç');
     const surfSel = sel(SURFACES.map(x => [x.id, `${x.name} (μ ≈ ${fmt(x.mu, 1)})`]), S.surface, v => { S.surface = v; pt.mu = SURFACES.find(x => x.id === v).mu; charts.tr.cacheKey = null; }, 'Yol yüzeyi');
     const gradeSl = slider({ label: 'Yol eğimi', min: -10, max: 20, step: 1, value: 0, format: v => `%${fmt(v, 0)}`, onInput: v => { S.grade = v; pt.grade = Math.atan(v / 100); charts.tr.cacheKey = null; } });
@@ -358,9 +359,9 @@ export function createCombinedPage() {
     ch.set({ xMin: 0, xMax, yMin: 0, yMax });
     ch.render(`${S.engineId}|${S.gbId}|${S.vehId}|${S.surface}|${S.grade}`, ctx => {
       curves.forEach((c, k) => {
-        ch.line(ctx, c.points.map(p => p[0]), c.points.map(p => p[1] / 1000), { color: GEAR_COLORS[k % 6], width: 2.2 });
+        ch.line(ctx, c.points.map(p => p[0]), c.points.map(p => p[1] / 1000), { color: GEAR_COLORS[k % 9], width: 2.2 });
         const last = c.points[Math.min(c.points.length - 1, Math.floor(c.points.length * 0.15))];
-        ch.text(ctx, c.name, ch.tx(last[0]) + 3, ch.ty(last[1] / 1000) - 14, { color: GEAR_COLORS[k % 6], font: '700 12px system-ui, sans-serif' });
+        ch.text(ctx, c.name, ch.tx(last[0]) + 3, ch.ty(last[1] / 1000) - 14, { color: GEAR_COLORS[k % 9], font: '700 12px system-ui, sans-serif' });
       });
       const rl = roadLoadCurve(v, xMax, pt.grade);
       ch.line(ctx, rl.map(p => p[0]), rl.map(p => Math.max(0, p[1]) / 1000), { color: '#e6edf3', width: 1.8, dash: [6, 4] });

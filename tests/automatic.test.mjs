@@ -143,3 +143,64 @@ test('R konumunda araç geri gider', () => {
   run(pt, 3, p => { p.brake = 0; p.throttle = 0.3; });
   assert.ok(pt.v < -1, `geri hız ${pt.v}`);
 });
+
+import { AUTO_5, AUTO_9, AUTOMATICS } from '../data/gearboxes.js';
+import { gearsetRatio, gearsetDof, solveGearset } from '../src/gearbox/planetary.js';
+
+test('genel çözücü 4 ileride eski Ravigneaux çözücüyle aynı oranları verir', () => {
+  for (const g of [1, 2, 3, 4, 'R']) {
+    const a = gearsetRatio(AUTO_4.gearset, AUTO_4.shiftTable[g]);
+    const b = solveRavigneaux(AUTO_4.teeth, AUTO_4.shiftTable[g], { member: 'R', value: 1 }).IN;
+    near(a, b, 1e-9, String(g));
+  }
+});
+
+test('5 ve 9 ileri: her viteste sistem tam belirli, oranlar küçülür, geri vites ters', () => {
+  for (const gb of [AUTO_5, AUTO_9]) {
+    const dof = gearsetDof(gb.gearset);
+    let prev = Infinity;
+    for (const g of gb.forwardGears) {
+      assert.equal(gb.shiftTable[g].length, dof - 1, `${gb.id} ${g}: eleman sayısı`);
+      const r = gearsetRatio(gb.gearset, gb.shiftTable[g]);
+      assert.ok(r > 0 && r < prev, `${gb.id} ${g}: ${r}`);
+      prev = r;
+    }
+    assert.ok(gearsetRatio(gb.gearset, gb.shiftTable.R) < 0);
+  }
+  near(gearsetRatio(AUTO_5.gearset, AUTO_5.shiftTable[1]), (76 / 28) * 1.4, 1e-9);
+  near(gearsetRatio(AUTO_9.gearset, AUTO_9.shiftTable[1]), (76 / 28) * 1.6, 1e-9);
+  near(gearsetRatio(AUTO_9.gearset, AUTO_9.shiftTable[7]), 1, 1e-9);
+});
+
+test('ardışık viteslerde en fazla iki eleman değişir; Willis denklemleri sağlanır', () => {
+  for (const gb of [AUTO_5, AUTO_9]) {
+    for (let k = 1; k < gb.forwardGears.length; k++) {
+      const a = gb.shiftTable[gb.forwardGears[k - 1]];
+      const b = gb.shiftTable[gb.forwardGears[k]];
+      const off = a.filter(e => !b.includes(e)).length;
+      assert.ok(off >= 1 && off <= 2, `${gb.id} ${k}→${k + 1}`);
+    }
+    const sp = solveGearset(gb.gearset, gb.shiftTable[2], { member: gb.gearset.output, value: 1000 });
+    for (const st of gb.gearset.sets) {
+      const res = st.type === 'double' ? st.zs * sp[st.s] - st.zr * sp[st.r] - (st.zs - st.zr) * sp[st.c]
+        : st.zs * sp[st.s] + st.zr * sp[st.r] - (st.zs + st.zr) * sp[st.c];
+      near(res, 0, 1e-6, `${gb.id} ${st.name}`);
+    }
+  }
+});
+
+test('5 ve 9 ileri ile tam gaz: tüm vitesler sırayla, 0–100 makul', () => {
+  for (const gb of [AUTO_5, AUTO_9]) {
+    const pt = new Powertrain({ engineOn: true, engine: getEngine('20tsi'), gearbox: gb, vehicle: getVehicle('kompakt') });
+    pt.brake = 1;
+    run(pt, 0.3);
+    pt.requestSelector('D');
+    const gears = [];
+    run(pt, 60, p => { p.brake = 0; p.throttle = 1; const g = p.auto.gear; if (gears[gears.length - 1] !== g) gears.push(g); });
+    assert.ok(gears.length >= gb.forwardGears.length - 2, `${gb.id}: ${gears}`);
+    for (let k = 1; k < gears.length; k++) assert.equal(gears[k], gears[k - 1] + 1, `${gb.id} sırayla: ${gears}`);
+    const t = pt.timer.result;
+    assert.ok(t > 5 && t < 9.5, `${gb.id} 0-100 ${t}`);
+  }
+  assert.deepEqual(Object.keys(AUTOMATICS), ['4', '5', '9']);
+});
