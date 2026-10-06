@@ -117,3 +117,28 @@ export function gearLabel(pt) {
   }
   return pt.gear;
 }
+
+// Duraklatma: HUD'da ⏸ düğmesi + orta menü (Devam, Yeniden başlat, Kurulum)
+export function pauseUi({ onToggle, onRestart, onSetup, extra = [] }) {
+  const btn = h('button', { type: 'button', class: 'hud-pause', title: 'Duraklat / devam (Esc)', 'aria-label': 'Duraklat' }, '⏸');
+  btn.addEventListener('click', e => { e.stopPropagation(); onToggle(); });
+  const resume = h('button', { type: 'button', class: 'btn primary' }, '▶ Devam et');
+  resume.addEventListener('click', () => onToggle(false));
+  const restart = h('button', { type: 'button', class: 'btn' }, '↺ Yeniden başlat');
+  restart.addEventListener('click', onRestart);
+  const setup = h('button', { type: 'button', class: 'btn' }, '⚙ Kurulum');
+  setup.addEventListener('click', onSetup);
+  const menu = h('div', { class: 'pause-menu', hidden: true },
+    h('div', { class: 'pause-title' }, 'Duraklatıldı'),
+    h('div', { class: 'pause-sub' }, 'Oyun, fizik ve motor sesi durdu. Devam etmek için Esc.'),
+    h('div', { class: 'pause-btns' }, resume, restart, setup, ...extra));
+  return {
+    btn, menu,
+    set(paused) {
+      menu.hidden = !paused;
+      btn.textContent = paused ? '▶' : '⏸';
+      btn.setAttribute('aria-label', paused ? 'Devam et' : 'Duraklat');
+      if (paused) resume.focus({ preventScroll: true });
+    },
+  };
+}

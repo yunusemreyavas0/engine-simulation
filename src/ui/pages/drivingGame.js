@@ -4,10 +4,10 @@ import { h } from '../../core/dom.js';
 import { fmt } from '../../core/format.js';
 import { rich } from '../../../data/glossary.js';
 import { pageHeader, card, shouldIgnoreKey } from '../components.js';
-import { gameSetup, gameHud, touchControls, gearLabel } from '../gameUi.js';
+import { gameSetup, gameHud, touchControls, gearLabel, pauseUi } from '../gameUi.js';
 import { DrivingGame } from '../../game/driving.js';
 import { DriveWorld } from '../../three/gameScene.js';
-import { feedPowertrain } from '../soundControl.js';
+import { feedPowertrain, silenceSound } from '../soundControl.js';
 import { viewModePref } from '../view3d.js';
 
 let best = 0;
@@ -30,14 +30,23 @@ export function createDrivingGamePage() {
       desc: 'Seçtiğin motor ve şanzımanla 3 şeritli yolda sür. Hız ve ivme gerçek simülasyondan gelir: tork eğrisi, vites oranları, devir sınırlayıcı ve motor sesi.',
     }));
     ui.setup = gameSetup({ onStart: cfg => newGame(cfg, true) });
-    root.appendChild(card({ title: 'Kurulum' }, ui.setup.el,
+    root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
       h('p', { class: 'game-keys', html: rich(
-        '<kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
+        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
         'Manuel: <kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> debriyaj · Otomatik: <kbd>D</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>P</kbd> · ' +
         '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma!') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
+    ui.pause = pauseUi({
+      onToggle: v => togglePause(v),
+      onRestart: () => newGame(ui.setup.config(), true),
+      onSetup: () => { togglePause(true); ui.setupCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    });
+    ui.stage.appendChild(ui.pause.btn);
+    ui.stage.appendChild(ui.pause.menu);
+    ui.vis = () => { if (document.hidden && game) togglePause(true); };
+    document.addEventListener('visibilitychange', ui.vis);
     ui.restart = h('button', { type: 'button', class: 'btn primary hud-btn' }, '↺ Yeniden başlat');
     ui.restart.addEventListener('click', () => newGame(ui.setup.config(), true));
     let coarse = false;
@@ -71,15 +80,25 @@ export function createDrivingGamePage() {
     }
     if (world) world.snap = true;
     ui.hud.message(autostart ? '' : '<div class="hud-big">Hazır?</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>', autostart ? '' : 'show');
+    if (ui.pause) ui.pause.set(false);
     if (autostart) game.start();
+  }
+
+  function togglePause(v) {
+    if (!game) return;
+    const p = game.togglePause(v);
+    ui.pause.set(p);
+    if (p) { silenceSound(); ui.hud.message('', ''); ui.cdShown = true; }
   }
 
   function onKey(e, down) {
     if (shouldIgnoreKey(e)) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape') { if (down) { e.preventDefault(); togglePause(); } return; }
     const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
     if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
     if (!down) return;
+    if (game && game.paused && (k === ' ' || k === 'enter')) { e.preventDefault(); togglePause(false); return; }
     if (k === ' ' || k === 'enter') {
       e.preventDefault();
       if (!game || game.state === 'crash') newGame(ui.setup.config(), true);
@@ -102,6 +121,7 @@ export function createDrivingGamePage() {
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
     steerS += (want - steerS) * Math.min(1, dt * 8);
     inp.steer = steerS;
+    if (game.paused) return;
     game.step(Math.min(dt, 0.05));
     feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
@@ -118,7 +138,7 @@ export function createDrivingGamePage() {
     if (!game) return;
     const pt = game.pt;
     const cd = game.countdownText;
-    if (game.state === 'countdown' || (game.state === 'run' && cd)) {
+    if (game.paused) { /* duraklatma menüsü görünür */ } else if (game.state === 'countdown' || (game.state === 'run' && cd)) {
       ui.hud.message(`<div class="hud-big ${cd === 'START' ? 'go' : ''}">${cd}</div>`, 'show');
       ui.cdShown = true;
     } else if (ui.cdShown && game.state === 'run') { ui.hud.message('', ''); ui.cdShown = false; }
@@ -133,6 +153,7 @@ export function createDrivingGamePage() {
   function unmount() {
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
+    document.removeEventListener('visibilitychange', ui.vis);
     if (world) world.dispose();
     world = null;
   }

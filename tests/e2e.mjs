@@ -79,6 +79,7 @@ export const ROUTES = [
   ['birlikte', '#/birlikte', ACT.combined],
   ['birlikte-arka', '#/birlikte', `${ACT.combined} window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); ${wait}`],
   ['surus', '#/surus', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 2500));`],
+  ['surus-duraklat', '#/surus', `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await new Promise(r => setTimeout(r, 800)); if (!window.__sim.page.game.paused) throw new Error('duraklamadı');`],
   ['park', '#/park', `document.querySelector('.game-start').click(); await new Promise(r => setTimeout(r, 3600)); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); await new Promise(r => setTimeout(r, 1500)); window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }));`],
   ['park-ustten', '#/park', `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); await new Promise(r => setTimeout(r, 1200));`],
   ['sozluk', '#/sozluk'],

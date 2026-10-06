@@ -148,3 +148,34 @@ test('park: duvara çarpınca araç durur ve çarpışma bir kez sayılır; geri
   assert.ok(p.pose.y < y0 - 0.5, `geri gitmedi: ${p.pose.y - y0}`);
   assert.ok(p.sensor < 5);
 });
+
+test('duraklat/devam: duraklatınca fizik, trafik ve süre durur; devamda kaldığı yerden sürer', () => {
+  const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt') });
+  g.start();
+  assert.ok(g.togglePause(), 'geri sayımda duraklar');
+  run(g, 5);
+  assert.equal(g.cd, 0, 'geri sayım donar');
+  assert.ok(!g.togglePause());
+  run(g, 3.2);
+  run(g, 3, gg => { gg.input.throttle = 1; });
+  const snap = { y: g.pose.y, v: g.pt.v, t: g.time, ty: g.traffic.map(t => t.y) };
+  g.togglePause(true);
+  assert.equal(g.state, 'paused');
+  run(g, 4, gg => { gg.input.throttle = 1; });
+  assert.equal(g.pose.y, snap.y);
+  assert.equal(g.pt.v, snap.v);
+  assert.equal(g.time, snap.t);
+  assert.deepEqual(g.traffic.map(t => t.y), snap.ty);
+  g.togglePause(false);
+  assert.equal(g.state, 'run');
+  run(g, 1, gg => { gg.input.throttle = 1; });
+  assert.ok(g.pose.y > snap.y);
+  const p = new ParkingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), scenario: SCENARIOS[0] });
+  assert.ok(!p.togglePause(), 'hazır durumdayken duraklamaz');
+  p.start();
+  run(p, 3.2);
+  p.togglePause(true);
+  const t0 = p.time;
+  run(p, 2);
+  assert.equal(p.time, t0);
+});

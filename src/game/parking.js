@@ -86,6 +86,17 @@ export class ParkingGame {
     this.result = null;
   }
 
+
+  // Duraklat / devam: yalnızca geri sayım veya sürüş sırasında
+  get paused() { return this.state === 'paused'; }
+
+  togglePause(force) {
+    const want = force === undefined ? this.state !== 'paused' : force;
+    if (want && (this.state === 'countdown' || this.state === 'run')) { this.prevState = this.state; this.state = 'paused'; }
+    else if (!want && this.state === 'paused') this.state = this.prevState || 'run';
+    return this.state === 'paused';
+  }
+
   start() {
     if (this.state !== 'ready') return;
     this.state = 'countdown';
@@ -107,6 +118,7 @@ export class ParkingGame {
   }
 
   step(dt) {
+    if (this.state === 'paused') return;
     const pt = this.pt;
     const inp = this.input;
     if (this.state === 'countdown' && countdownStep(this, dt) && pt.isAuto) this.shift('D');

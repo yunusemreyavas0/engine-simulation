@@ -13499,6 +13499,7 @@ Object.defineProperty(__exports, "gameSetup", { enumerable: true, get: () => gam
 Object.defineProperty(__exports, "gameHud", { enumerable: true, get: () => gameHud });
 Object.defineProperty(__exports, "touchControls", { enumerable: true, get: () => touchControls });
 Object.defineProperty(__exports, "gearLabel", { enumerable: true, get: () => gearLabel });
+Object.defineProperty(__exports, "pauseUi", { enumerable: true, get: () => pauseUi });
 // Oyunlar için ortak arayüz: kurulum (motor/şanzıman/araç seçimi), küçük HUD (devir göstergesi, hız, vites),
 // orta ekran mesajları ve dokunmatik düğmeler.
 const { h, setText } = __require("src/core/dom.js");
@@ -13617,6 +13618,31 @@ function gearLabel(pt) {
     return a.selector === 'D' || a.selector === 'M' ? `${a.selector}${a.gear}` : a.selector;
   }
   return pt.gear;
+}
+
+// Duraklatma: HUD'da ⏸ düğmesi + orta menü (Devam, Yeniden başlat, Kurulum)
+function pauseUi({ onToggle, onRestart, onSetup, extra = [] }) {
+  const btn = h('button', { type: 'button', class: 'hud-pause', title: 'Duraklat / devam (Esc)', 'aria-label': 'Duraklat' }, '⏸');
+  btn.addEventListener('click', e => { e.stopPropagation(); onToggle(); });
+  const resume = h('button', { type: 'button', class: 'btn primary' }, '▶ Devam et');
+  resume.addEventListener('click', () => onToggle(false));
+  const restart = h('button', { type: 'button', class: 'btn' }, '↺ Yeniden başlat');
+  restart.addEventListener('click', onRestart);
+  const setup = h('button', { type: 'button', class: 'btn' }, '⚙ Kurulum');
+  setup.addEventListener('click', onSetup);
+  const menu = h('div', { class: 'pause-menu', hidden: true },
+    h('div', { class: 'pause-title' }, 'Duraklatıldı'),
+    h('div', { class: 'pause-sub' }, 'Oyun, fizik ve motor sesi durdu. Devam etmek için Esc.'),
+    h('div', { class: 'pause-btns' }, resume, restart, setup, ...extra));
+  return {
+    btn, menu,
+    set(paused) {
+      menu.hidden = !paused;
+      btn.textContent = paused ? '▶' : '⏸';
+      btn.setAttribute('aria-label', paused ? 'Devam et' : 'Duraklat');
+      if (paused) resume.focus({ preventScroll: true });
+    },
+  };
 }
 
 };
@@ -13857,6 +13883,17 @@ class DrivingGame {
     return car;
   }
 
+
+  // Duraklat / devam: yalnızca geri sayım veya sürüş sırasında
+  get paused() { return this.state === 'paused'; }
+
+  togglePause(force) {
+    const want = force === undefined ? this.state !== 'paused' : force;
+    if (want && (this.state === 'countdown' || this.state === 'run')) { this.prevState = this.state; this.state = 'paused'; }
+    else if (!want && this.state === 'paused') this.state = this.prevState || 'run';
+    return this.state === 'paused';
+  }
+
   start() {
     if (this.state !== 'ready') return;
     this.state = 'countdown';
@@ -13877,6 +13914,7 @@ class DrivingGame {
   }
 
   step(dt) {
+    if (this.state === 'paused') return;
     const pt = this.pt;
     const inp = this.input;
     if (this.state === 'countdown' && countdownStep(this, dt) && pt.isAuto) pt.requestSelector('D');
@@ -14508,10 +14546,10 @@ const { h } = __require("src/core/dom.js");
 const { fmt } = __require("src/core/format.js");
 const { rich } = __require("data/glossary.js");
 const { pageHeader, card, shouldIgnoreKey } = __require("src/ui/components.js");
-const { gameSetup, gameHud, touchControls, gearLabel } = __require("src/ui/gameUi.js");
+const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src/ui/gameUi.js");
 const { DrivingGame } = __require("src/game/driving.js");
 const { DriveWorld } = __require("src/three/gameScene.js");
-const { feedPowertrain } = __require("src/ui/soundControl.js");
+const { feedPowertrain, silenceSound } = __require("src/ui/soundControl.js");
 const { viewModePref } = __require("src/ui/view3d.js");
 
 let best = 0;
@@ -14534,14 +14572,23 @@ function createDrivingGamePage() {
       desc: 'Seçtiğin motor ve şanzımanla 3 şeritli yolda sür. Hız ve ivme gerçek simülasyondan gelir: tork eğrisi, vites oranları, devir sınırlayıcı ve motor sesi.',
     }));
     ui.setup = gameSetup({ onStart: cfg => newGame(cfg, true) });
-    root.appendChild(card({ title: 'Kurulum' }, ui.setup.el,
+    root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
       h('p', { class: 'game-keys', html: rich(
-        '<kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
+        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
         'Manuel: <kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> debriyaj · Otomatik: <kbd>D</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>P</kbd> · ' +
         '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma!') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
+    ui.pause = pauseUi({
+      onToggle: v => togglePause(v),
+      onRestart: () => newGame(ui.setup.config(), true),
+      onSetup: () => { togglePause(true); ui.setupCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    });
+    ui.stage.appendChild(ui.pause.btn);
+    ui.stage.appendChild(ui.pause.menu);
+    ui.vis = () => { if (document.hidden && game) togglePause(true); };
+    document.addEventListener('visibilitychange', ui.vis);
     ui.restart = h('button', { type: 'button', class: 'btn primary hud-btn' }, '↺ Yeniden başlat');
     ui.restart.addEventListener('click', () => newGame(ui.setup.config(), true));
     let coarse = false;
@@ -14575,15 +14622,25 @@ function createDrivingGamePage() {
     }
     if (world) world.snap = true;
     ui.hud.message(autostart ? '' : '<div class="hud-big">Hazır?</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>', autostart ? '' : 'show');
+    if (ui.pause) ui.pause.set(false);
     if (autostart) game.start();
+  }
+
+  function togglePause(v) {
+    if (!game) return;
+    const p = game.togglePause(v);
+    ui.pause.set(p);
+    if (p) { silenceSound(); ui.hud.message('', ''); ui.cdShown = true; }
   }
 
   function onKey(e, down) {
     if (shouldIgnoreKey(e)) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape') { if (down) { e.preventDefault(); togglePause(); } return; }
     const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
     if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
     if (!down) return;
+    if (game && game.paused && (k === ' ' || k === 'enter')) { e.preventDefault(); togglePause(false); return; }
     if (k === ' ' || k === 'enter') {
       e.preventDefault();
       if (!game || game.state === 'crash') newGame(ui.setup.config(), true);
@@ -14606,6 +14663,7 @@ function createDrivingGamePage() {
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
     steerS += (want - steerS) * Math.min(1, dt * 8);
     inp.steer = steerS;
+    if (game.paused) return;
     game.step(Math.min(dt, 0.05));
     feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
@@ -14622,7 +14680,7 @@ function createDrivingGamePage() {
     if (!game) return;
     const pt = game.pt;
     const cd = game.countdownText;
-    if (game.state === 'countdown' || (game.state === 'run' && cd)) {
+    if (game.paused) { /* duraklatma menüsü görünür */ } else if (game.state === 'countdown' || (game.state === 'run' && cd)) {
       ui.hud.message(`<div class="hud-big ${cd === 'START' ? 'go' : ''}">${cd}</div>`, 'show');
       ui.cdShown = true;
     } else if (ui.cdShown && game.state === 'run') { ui.hud.message('', ''); ui.cdShown = false; }
@@ -14637,6 +14695,7 @@ function createDrivingGamePage() {
   function unmount() {
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
+    document.removeEventListener('visibilitychange', ui.vis);
     if (world) world.dispose();
     world = null;
   }
@@ -14738,6 +14797,17 @@ class ParkingGame {
     this.result = null;
   }
 
+
+  // Duraklat / devam: yalnızca geri sayım veya sürüş sırasında
+  get paused() { return this.state === 'paused'; }
+
+  togglePause(force) {
+    const want = force === undefined ? this.state !== 'paused' : force;
+    if (want && (this.state === 'countdown' || this.state === 'run')) { this.prevState = this.state; this.state = 'paused'; }
+    else if (!want && this.state === 'paused') this.state = this.prevState || 'run';
+    return this.state === 'paused';
+  }
+
   start() {
     if (this.state !== 'ready') return;
     this.state = 'countdown';
@@ -14759,6 +14829,7 @@ class ParkingGame {
   }
 
   step(dt) {
+    if (this.state === 'paused') return;
     const pt = this.pt;
     const inp = this.input;
     if (this.state === 'countdown' && countdownStep(this, dt) && pt.isAuto) this.shift('D');
@@ -14825,10 +14896,10 @@ const { h } = __require("src/core/dom.js");
 const { fmt } = __require("src/core/format.js");
 const { rich } = __require("data/glossary.js");
 const { pageHeader, card, shouldIgnoreKey, segmented } = __require("src/ui/components.js");
-const { gameSetup, gameHud, touchControls, gearLabel } = __require("src/ui/gameUi.js");
+const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src/ui/gameUi.js");
 const { ParkingGame, SCENARIOS } = __require("src/game/parking.js");
 const { ParkWorld } = __require("src/three/gameScene.js");
-const { feedPowertrain, beep } = __require("src/ui/soundControl.js");
+const { feedPowertrain, beep, silenceSound } = __require("src/ui/soundControl.js");
 
 let lastScenario = 0;
 
@@ -14862,17 +14933,26 @@ function createParkingGamePage() {
     sensCb.checked = true;
     sensCb.addEventListener('change', () => { sensorOn = sensCb.checked; });
     ui.desc = h('p', { class: 'game-keys' });
-    root.appendChild(card({ title: 'Kurulum' }, ui.setup.el,
+    root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
       h('div', { class: 'controls', style: { marginTop: '10px' } },
         h('label', { class: 'ctrl' }, h('span', { class: 'lbl' }, 'Senaryo (kolaydan zora)'), scSel), ui.camSeg.el,
         h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Park sensörü'), h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, sensCb, 'Bip sesi'))),
       ui.desc,
       h('p', { class: 'game-keys', html: rich(
-        '<kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
+        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
         'Otomatik: <kbd>D</kbd> ileri, <kbd>R</kbd> geri · Manuel: <kbd>1</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> · <kbd>V</kbd> kamera · <kbd>Boşluk</kbd> başla/tekrar') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
+    ui.pause = pauseUi({
+      onToggle: v => togglePause(v),
+      onRestart: () => newGame(ui.setup.config(), true),
+      onSetup: () => { togglePause(true); ui.setupCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    });
+    ui.stage.appendChild(ui.pause.btn);
+    ui.stage.appendChild(ui.pause.menu);
+    ui.vis = () => { if (document.hidden && game) togglePause(true); };
+    document.addEventListener('visibilitychange', ui.vis);
     ui.sensor = h('div', { class: 'park-sensor' });
     ui.stage.appendChild(ui.sensor);
     let coarse = false;
@@ -14917,6 +14997,7 @@ function createParkingGamePage() {
     if (world) { world.load(sc); world.camMode = camMode; }
     ui.successShown = false;
     ui.hud.message(autostart ? '' : `<div class="hud-big" style="font-size:40px">${sc.level}. ${sc.title}</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>`, autostart ? '' : 'show');
+    if (ui.pause) ui.pause.set(false);
     if (autostart) game.start();
   }
 
@@ -14927,12 +15008,21 @@ function createParkingGamePage() {
     newGame(ui.setup.config(), true);
   }
 
+  function togglePause(v) {
+    if (!game) return;
+    const p = game.togglePause(v);
+    ui.pause.set(p);
+    if (p) { silenceSound(); ui.hud.message('', ''); ui.cdShown = true; }
+  }
+
   function onKey(e, down) {
     if (shouldIgnoreKey(e)) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape') { if (down) { e.preventDefault(); togglePause(); } return; }
     const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
     if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
     if (!down) return;
+    if (game && game.paused && (k === ' ' || k === 'enter')) { e.preventDefault(); togglePause(false); return; }
     if (k === ' ' || k === 'enter') {
       e.preventDefault();
       if (!game || game.state === 'success') newGame(ui.setup.config(), true);
@@ -14956,6 +15046,7 @@ function createParkingGamePage() {
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
     steerS += (want - steerS) * Math.min(1, dt * 10);
     inp.steer = steerS;
+    if (game.paused) return;
     game.step(Math.min(dt, 0.05));
     feedPowertrain(game.pt, game.pt.snapshot());
     // Park sensörü bip
@@ -14980,7 +15071,7 @@ function createParkingGamePage() {
     if (!game) return;
     const pt = game.pt;
     const cd = game.countdownText;
-    if (game.state === 'countdown' || (game.state === 'run' && cd)) {
+    if (game.paused) { /* duraklatma menüsü görünür */ } else if (game.state === 'countdown' || (game.state === 'run' && cd)) {
       ui.hud.message(`<div class="hud-big ${cd === 'START' ? 'go' : ''}">${cd}</div>`, 'show');
       ui.cdShown = true;
     } else if (ui.cdShown && game.state === 'run') { ui.hud.message('', ''); ui.cdShown = false; }
@@ -15001,6 +15092,7 @@ function createParkingGamePage() {
   function unmount() {
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
+    document.removeEventListener('visibilitychange', ui.vis);
     if (world) world.dispose();
     world = null;
   }

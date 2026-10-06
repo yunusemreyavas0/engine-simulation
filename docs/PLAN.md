@@ -116,3 +116,20 @@ Senaryolar (dik, paralel, 45°, geri geri dik), seviyeler, bisiklet direksiyon m
 (yuva içinde, açı/konum toleransı, ~1 s durma, çarpışmasız), çarpışma sayısı ve süre, park sensörü bip.
 
 ## Aşama 3D-6 — Cila, performans, README/docs, ekran görüntüleri, en sonda PR
+
+---
+
+# Plan — 4. tur (oyun cilası, gerçekçi ses, araç modelleri)
+
+1. **Duraklatma menüsü** (iki oyun): Esc veya ⏸ düğmesi; menü: Devam et, Yeniden başlat, Kurulum. Duraklayınca fizik ve ses durur.
+2. **Gerçekçi motor sesi**: osilatör yerine fiziksel esinli sentez — her silindirin ateşleme anında egzoz basınç darbesi
+   (rastgele küçük sapmalı), egzoz borusu/susturucu rezonansları (biquad + tarak süzgeç), emme gürültüsü, dizel yanma tıkırtısı,
+   gaz kesince patlamalar, turbo. Elektrikli araç: inverter anahtarlama tonu, elektromanyetik tork dalgalanması harmonikleri,
+   redüktör dişli kavrama vınlaması (z·n/60), lastik/yol ve rüzgar gürültüsü. DSP çekirdeği DOM'suz (`src/audio/engineSynth.js`,
+   Node'da frekans testleri), tarayıcıda AudioWorklet (Blob URL, file:// uyumlu) veya ScriptProcessor yedeği.
+3. **Araç modelleri**: araç seçimine göre gövde (hatchback, sedan, SUV, süper spor, hiper otomobil, elektrikli, hafif coupe);
+   kesitlerden örülmüş (loft) yuvarlak gövde, cam evi, detaylı çok kollu jantlar + fren diskleri, farlar/stoplar, ayna,
+   ortam yansımalı vernikli boya (PMREM), renk seçimi. Çarpışma kutusu araç ölçüleriyle eşleşir.
+4. **Sahne kalitesi**: gökyüzü kubbesi + güneş, uzak dağlar, asfalt dokusu, sokak lambaları, tabelalar, çalılar, koyu temada gece
+   (farlar yanar), park alanında binalar/ağaçlar/lambalar, daha şık HUD. Düşük kalite anahtarı korunur.
+5. Doğrulama, ekran görüntüleri, docs, en sonda PR.

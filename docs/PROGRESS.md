@@ -1,5 +1,15 @@
 # İlerleme
 
+> **YARIM: 4. tur devam ediyor** — eksik: duraklatma menüsü, gerçekçi ses, araç modelleri, sahne kalitesi, docs.
+
+## 4. tur varsayımları
+- Varsayım: 3. tur PR'ı birleştirildi; dal güncel main üzerine taşındı (yalnızca ana sayfa ekran görüntüsü commit'i main'de yoktu).
+- Varsayım: Duraklatma tuşu Esc (P otomatik vites seçicisinde "Park" olarak kullanıldığı için).
+
+---
+
+# 3. tur kaydı
+
 > **TÜM İŞ BİTTİ, merge edilebilir.** (3. tur: B2 3D modeller, B6 Sürüş Oyunu, B7 Park Oyunu + cila/docs tamam.)
 
 ## 3. tur özeti (10 satır)
