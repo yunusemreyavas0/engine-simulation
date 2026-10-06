@@ -5,7 +5,7 @@ import { getEngine } from '../data/engines.js';
 import { getVehicle } from '../data/vehicles.js';
 import { MANUAL_5, AUTOMATICS } from '../data/gearboxes.js';
 import { bicycleStep, turnRadius, boxesOverlap, boxDistance, steerLimit, carBox, CAR_DIMS, pointInBox } from '../src/game/physics.js';
-import { DrivingGame, LANES } from '../src/game/driving.js';
+import { DrivingGame, LANES, ROAD_HALF, EMERGENCY_X, RAIL_R } from '../src/game/driving.js';
 
 test('bisiklet modeli: sabit direksiyonla R = L/tan δ yarıçaplı çember', () => {
   const L = 2.65;
@@ -65,6 +65,19 @@ test('sürüş oyunu: öndeki araca çarpınca "crash"; bariyere çarpınca da',
   run(h, 12, gg => { gg.traffic = []; gg.input.throttle = 0.8; gg.input.steer = 1; });
   assert.equal(h.state, 'crash');
   assert.match(h.crashInfo.msg, /bariyer/);
+});
+
+test('sürüş oyunu: emniyet şeridi trafiğe kapalı, oyuncu orada sürebilir', () => {
+  const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt'), seed: 3 });
+  g.start();
+  run(g, 3.1);
+  g.pose.x = EMERGENCY_X; // emniyet şeridine geç
+  let maxX = -Infinity;
+  run(g, 40, gg => { gg.input.throttle = 0.9; for (const t of gg.traffic) maxX = Math.max(maxX, t.x + t.width / 2); });
+  assert.equal(g.state, 'run', g.crashInfo && g.crashInfo.msg);
+  assert.ok(maxX < ROAD_HALF, `trafik emniyet şeridine girmez (${maxX})`);
+  assert.ok(g.pose.y > 300, 'emniyet şeridinde uzun süre sürüldü');
+  assert.ok(EMERGENCY_X + g.dims.width / 2 < RAIL_R, 'şerit aracı alır');
 });
 
 test('sürüş oyunu: manuel + otomatik debriyaj yardımı ile kalkış ve vites büyütme', () => {

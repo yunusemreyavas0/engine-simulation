@@ -7,7 +7,7 @@ import { TH, onThemeChange } from '../core/theme.js';
 import { buildCarModel, makeEnvironment } from './carModel.js';
 import { carStyleFor, CAR_STYLES, npcVehicle } from '../../data/carStyles.js';
 import { VEHICLES } from '../../data/vehicles.js';
-import { LANE_W, ROAD_HALF, RAIL_X } from '../game/driving.js';
+import { LANE_W, ROAD_HALF, ROAD_RIGHT, EMERGENCY_X, EMERGENCY_W, RAIL_L, RAIL_R } from '../game/driving.js';
 
 const SKY = {
   light: { top: 0x4f8fd6, horizon: 0xcfe3f5, fog: 0xc6dcef, ground: 0x6f9a5d, hemi: 1.15, sun: 2.6, exposure: 1.0 },
@@ -100,6 +100,9 @@ class Smoke {
     it.sp.position.set(x, 0.35, z);
     it.sp.visible = true;
   }
+
+  // Kayan orijin değişince parçacıkları kaydır
+  shift(dz) { for (const it of this.items) it.sp.position.z += dz; }
 
   update(dt) {
     for (const it of this.items) {
@@ -320,25 +323,33 @@ export class DriveWorld extends GameScene {
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
     S.add(this.ground);
-    // Banket (yol kenarı açık asfalt şeridi)
-    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_X * 2 + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+    // Banket (yol kenarı açık asfalt şeridi); yol sağa doğru emniyet şeridi kadar geniştir
+    const midX = (RAIL_L + RAIL_R) / 2;
+    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_R - RAIL_L + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
     this.shoulder.rotation.x = -Math.PI / 2;
-    this.shoulder.position.y = 0.005;
+    this.shoulder.position.set(midX, 0.005, 0);
     this.shoulder.receiveShadow = true;
     S.add(this.shoulder);
-    const roadW = ROAD_HALF * 2 + 0.6;
+    const roadW = ROAD_RIGHT + ROAD_HALF + 0.6;
     this.roadTex = asphaltTex();
     this.road = new THREE.Mesh(new THREE.PlaneGeometry(roadW, 1400), new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: 0.88, metalness: 0.0 }));
     this.road.rotation.x = -Math.PI / 2;
-    this.road.position.y = 0.01;
+    this.road.position.set((ROAD_RIGHT - ROAD_HALF) / 2, 0.01, 0);
     this.road.receiveShadow = true;
     S.add(this.road);
+    // Emniyet şeridi: hafif açık ton
+    this.emergency = new THREE.Mesh(new THREE.PlaneGeometry(EMERGENCY_W - 0.3, 1400), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, transparent: true, opacity: 0.12, roughness: 0.9, depthWrite: false }));
+    this.emergency.rotation.x = -Math.PI / 2;
+    this.emergency.position.set(EMERGENCY_X, 0.015, 0);
+    S.add(this.emergency);
     const white = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.55, emissive: new THREE.Color(0x222222) });
+    this.white = white;
     this.edges = [];
-    for (const s of [-1, 1]) {
-      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 1400), white);
+    // sol kenar, trafik/emniyet şeridi ayrımı (kalın), sağ kenar
+    for (const [x, w] of [[-(ROAD_HALF - 0.15), 0.2], [ROAD_HALF, 0.28], [ROAD_RIGHT - 0.15, 0.2]]) {
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(w, 1400), white);
       edge.rotation.x = -Math.PI / 2;
-      edge.position.set(s * (ROAD_HALF - 0.15), 0.02, 0);
+      edge.position.set(x, 0.02, 0);
       S.add(edge);
       this.edges.push(edge);
     }
@@ -346,12 +357,17 @@ export class DriveWorld extends GameScene {
     this.nDash = 80;
     this.dashes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 3).rotateX(-Math.PI / 2), white, this.nDash * 2);
     S.add(this.dashes);
+    // Emniyet şeridi çapraz taramaları (her 24 m)
+    this.hatchStep = 24;
+    this.nHatch = 30;
+    this.hatches = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.18, 2.6).rotateZ(0.9).rotateX(-Math.PI / 2), white, this.nHatch);
+    S.add(this.hatches);
     // Çift dalgalı bariyer + direkler
     const rail = new THREE.MeshStandardMaterial({ color: 0xb5bdc6, metalness: 0.85, roughness: 0.3 });
     this.rails = [];
-    for (const s of [-1, 1]) for (const hgt of [0.52, 0.7]) {
+    for (const x of [RAIL_L, RAIL_R]) for (const hgt of [0.52, 0.7]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 1400), rail);
-      r.position.set(s * RAIL_X, hgt, 0);
+      r.position.set(x, hgt, 0);
       r.castShadow = hq;
       S.add(r);
       this.rails.push(r);
@@ -411,6 +427,10 @@ export class DriveWorld extends GameScene {
       S.add(m);
       this.signs.push(m);
     }
+    // Yeniden kullanılan örnekli parçalar araçla birlikte ilerler: önbellekteki sınır küresi eski konumda kalıp
+    // görünüm dışı sayılmasınlar (uzun mesafede çizgilerin/ağaçların kaybolması buydu)
+    for (const im of [this.dashes, this.hatches, this.posts, this.lampPoles, this.lampArms, this.lampHeads, this.trunks, this.cones, this.blobs, this.bushes]) im.frustumCulled = false;
+    this.origin = 0; // kayan orijin (m): çok uzun mesafede kayan nokta hassasiyeti korunur
     this.trafficMeshes = new Map();
     this.mtx = new THREE.Matrix4();
     this.camBack = 8.6;
@@ -422,34 +442,47 @@ export class DriveWorld extends GameScene {
   }
 
   sync(game, dt) {
+    // Kayan orijin: sahne z = −(y − origin); 2 km'de bir kaydırılır, kamera/duman da aynı miktarda kayar
+    const org = Math.floor(game.pose.y / 2000) * 2000;
+    if (org !== this.origin) {
+      const d = org - this.origin;
+      this.origin = org;
+      this.camPos.z += d; this.camLook.z += d;
+      this.smoke.shift(d);
+      if (this.debris) this.debris.shift(d);
+    }
+    const O = this.origin;
     const py = game.pose.y;
-    const z0 = -py;
-    for (const o of [this.ground, this.shoulder, this.road, ...this.edges, ...this.rails]) o.position.z = z0;
-    this.roadTex.offset.y = py / (1400 / 60);
-    if (this.ground.material.map) this.ground.material.map.offset.y = py / (1400 / 90);
+    const z0 = -(py - O);
+    for (const o of [this.ground, this.shoulder, this.road, this.emergency, ...this.edges, ...this.rails]) o.position.z = z0;
+    this.roadTex.offset.y = (py % 1400) / (1400 / 60);
+    if (this.ground.material.map) this.ground.material.map.offset.y = (py % 1400) / (1400 / 90);
     this.mountains.position.set(game.pose.x * 0.95, 0, z0);
     const m = this.mtx;
     const base = Math.floor((py - 60) / this.dashStep) * this.dashStep;
     let i = 0;
     for (let k = 0; k < this.nDash; k++) {
       const y = base + k * this.dashStep + 1.5;
-      for (const x of [-LANE_W / 2, LANE_W / 2]) { m.makeTranslation(x, 0.02, -y); this.dashes.setMatrixAt(i++, m); }
+      for (const x of [-LANE_W / 2, LANE_W / 2]) { m.makeTranslation(x, 0.02, -(y - O)); this.dashes.setMatrixAt(i++, m); }
     }
     this.dashes.instanceMatrix.needsUpdate = true;
+    const hb = Math.floor((py - 60) / this.hatchStep) * this.hatchStep;
+    for (let k = 0; k < this.nHatch; k++) { m.makeTranslation(EMERGENCY_X, 0.022, -(hb + k * this.hatchStep - O)); this.hatches.setMatrixAt(k, m); }
+    this.hatches.instanceMatrix.needsUpdate = true;
     const pb = Math.floor((py - 40) / this.postStep) * this.postStep;
     i = 0;
     for (let k = 0; k < this.nPost; k++) {
       const y = pb + k * this.postStep;
-      for (const s of [-1, 1]) { m.makeTranslation(s * (RAIL_X + 0.05), 0.4, -y); this.posts.setMatrixAt(i++, m); }
+      for (const x of [RAIL_L - 0.05, RAIL_R + 0.05]) { m.makeTranslation(x, 0.4, -(y - O)); this.posts.setMatrixAt(i++, m); }
     }
     this.posts.instanceMatrix.needsUpdate = true;
     const lb = Math.floor((py - 40) / this.lampStep) * this.lampStep;
     for (let k = 0; k < this.nLamp; k++) {
-      const y = lb + k * this.lampStep;
-      const x = RAIL_X + 1.1;
-      m.makeTranslation(x, 4, -y); this.lampPoles.setMatrixAt(k, m);
-      m.makeTranslation(x - 1.05, 7.95, -y); this.lampArms.setMatrixAt(k, m);
-      m.makeTranslation(x - 2.0, 7.85, -y); this.lampHeads.setMatrixAt(k, m);
+      const z = -(lb + k * this.lampStep - O);
+      const x = RAIL_R + 1.1;
+      m.makeTranslation(x, 4, z); this.lampPoles.setMatrixAt(k, m);
+      m.makeTranslation(x - 1.05, 7.95, z); this.lampArms.setMatrixAt(k, m);
+      m.makeTranslation(x - 2.0, 7.85, z); this.lampHeads.setMatrixAt(k, m);
     }
     this.lampPoles.instanceMatrix.needsUpdate = true;
     this.lampArms.instanceMatrix.needsUpdate = true;
@@ -460,18 +493,20 @@ export class DriveWorld extends GameScene {
     for (let k = 0; k < this.nTree; k++) {
       const idx = tb + k;
       for (const s of [-1, 1]) {
-        const hsh = Math.sin(idx * 12.9898 + s * 78.233) * 43758.5453;
+        // sin() büyük argümanda hassasiyet kaybeder: dizini sınırlı tut (desen 100 km'de bir tekrar eder)
+        const hsh = Math.sin((idx % 15000) * 12.9898 + s * 78.233) * 43758.5453;
         const f = hsh - Math.floor(hsh);
         const g2 = (f * 7.13) % 1;
-        const x = s * (RAIL_X + 4.5 + f * 22);
-        const y = idx * this.treeStep + f * 4;
+        const rx = s < 0 ? RAIL_L : RAIL_R;
+        const x = rx + s * (4.5 + f * 22);
+        const z = -(idx * this.treeStep + f * 4 - O);
         const sc = 0.7 + g2 * 0.7;
-        m.makeScale(sc, sc, sc).setPosition(x, 1.2 * sc, -y);
+        m.makeScale(sc, sc, sc).setPosition(x, 1.2 * sc, z);
         this.trunks.setMatrixAt(i, m);
-        if (g2 > 0.45) { m.makeScale(sc, sc, sc).setPosition(x, (2.4 + 2.2) * sc, -y); this.cones.setMatrixAt(i, m); this.blobs.setMatrixAt(i, hide); }
-        else { m.makeScale(sc, sc * 0.9, sc).setPosition(x, (2.4 + 1.5) * sc, -y); this.blobs.setMatrixAt(i, m); this.cones.setMatrixAt(i, hide); }
-        const bx = s * (RAIL_X + 2.2 + g2 * 3);
-        m.makeScale(0.6 + f, 0.5 + f * 0.6, 0.6 + f).setPosition(bx, 0.3, -(y + 3));
+        if (g2 > 0.45) { m.makeScale(sc, sc, sc).setPosition(x, (2.4 + 2.2) * sc, z); this.cones.setMatrixAt(i, m); this.blobs.setMatrixAt(i, hide); }
+        else { m.makeScale(sc, sc * 0.9, sc).setPosition(x, (2.4 + 1.5) * sc, z); this.blobs.setMatrixAt(i, m); this.cones.setMatrixAt(i, hide); }
+        const bx = rx + s * (2.2 + g2 * 3);
+        m.makeScale(0.6 + f, 0.5 + f * 0.6, 0.6 + f).setPosition(bx, 0.3, z - 3);
         this.bushes.setMatrixAt(i, m);
         i++;
       }
@@ -480,7 +515,7 @@ export class DriveWorld extends GameScene {
     const sb = Math.floor(py / 100) * 100;
     this.signs.forEach((sg, k) => {
       const d = sb + (k + 1) * 100 - 100;
-      sg.position.set(RAIL_X + 1.6, 2.2, -d);
+      sg.position.set(RAIL_R + 1.6, 2.2, -(d - O));
       if (sg.userData.km !== d) {
         sg.userData.km = d;
         const ctx = sg.userData.canvas.getContext('2d');
@@ -504,7 +539,7 @@ export class DriveWorld extends GameScene {
       }
       // trafik aracı konumu merkezde: arka aks = merkez − (L/2 − arka çıkıntı)
       const mid = car.style.length / 2 - car.style.rearOverhang;
-      car.group.position.set(t.x, 0, -(t.y - mid));
+      car.group.position.set(t.x, 0, -(t.y - mid - O));
       car.wheel = (car.wheel || 0) + (t.v / car.style.wheelR) * dt * (game.state === 'run' ? 1 : 0);
       car.update({ wheelAngle: car.wheel, brake: false });
     }
@@ -513,7 +548,7 @@ export class DriveWorld extends GameScene {
     }
     const pt = game.pt;
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
+    this.placeCar({ x: game.pose.x, y: game.pose.y - O, psi: game.pose.psi }, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
   }
 
   dispose() {
@@ -669,7 +704,7 @@ export class ParkWorld extends GameScene {
     const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
     if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
+    this.placeCar({ x: game.pose.x, y: game.pose.y - O, psi: game.pose.psi }, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
     if (this.camMode === 'top') {
       const s = game.sc.slot;
       const mx = (this.car.group.position.x + s.cx) / 2;

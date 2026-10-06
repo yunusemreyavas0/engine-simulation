@@ -1,4 +1,4 @@
-// Sürüş oyunu mantığı (DOM'suz): 3 şeritli sonsuz yol, trafik, çarpışma, skor, geri sayım.
+// Sürüş oyunu mantığı (DOM'suz): 3 şeritli sonsuz yol + sağda boş emniyet şeridi, trafik, çarpışma, skor, geri sayım.
 // Boyuna hareket gerçek simülasyondan (Powertrain: tork eğrisi, vites oranları, marş, devir sınırlayıcı) gelir;
 // yanal hareket bisiklet modeliyle (hıza duyarlı direksiyon sınırı) hesaplanır.
 import { Powertrain } from '../vehicle/powertrain.js';
@@ -8,8 +8,14 @@ import { COUNTDOWN, applyClutch, requestShift, countdownStep, countdownText } fr
 
 export const LANE_W = 3.6;
 export const LANES = [-LANE_W, 0, LANE_W];
-export const ROAD_HALF = LANE_W * 1.5; // yol yarı genişliği (kenar çizgileri)
-export const RAIL_X = ROAD_HALF + 1.2; // bariyerler
+export const ROAD_HALF = LANE_W * 1.5; // trafik şeritlerinin yarı genişliği (sol kenar çizgisi = −ROAD_HALF)
+// Emniyet şeridi: en sağda, trafiğe kapalı; yalnızca oyuncu girebilir
+export const EMERGENCY_W = 3.2;
+export const EMERGENCY_X = ROAD_HALF + EMERGENCY_W / 2; // şerit ortası
+export const ROAD_RIGHT = ROAD_HALF + EMERGENCY_W; // sağ kenar çizgisi
+export const RAIL_L = -(ROAD_HALF + 1.2); // sol bariyer
+export const RAIL_R = ROAD_RIGHT + 1.0; // sağ bariyer
+export const RAIL_X = ROAD_HALF + 1.2; // (eski ad) sol bariyer uzaklığı
 export { COUNTDOWN };
 
 const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f99, 0x6b2fd6];
@@ -133,7 +139,7 @@ export class DrivingGame {
     }
     // Bariyer: araç köşelerinden biri bariyeri geçtiyse
     const hw = Math.abs(pb.hw * Math.cos(pb.psi)) + Math.abs(pb.hl * Math.sin(pb.psi));
-    if (Math.abs(pb.cx) + hw > RAIL_X) return this.crash('Yol kenarındaki bariyere çarptın.');
+    if (pb.cx - hw < RAIL_L || pb.cx + hw > RAIL_R) return this.crash('Yol kenarındaki bariyere çarptın.');
     return false;
   }
 
