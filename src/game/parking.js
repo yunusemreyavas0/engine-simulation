@@ -130,9 +130,10 @@ export class ParkingGame {
     applyClutch(pt, inp, this, this.cfg.autoClutch, dt);
     pt.step(dt);
     // Direksiyon: düşük hızda tam kilit (≈34°); bırakınca yavaşça ortalanır
-    const lim = steerLimit(Math.abs(pt.v));
+    const sens = this.steerSens || 1; // direksiyon hassasiyeti (kullanıcı ayarı)
+    const lim = steerLimit(Math.abs(pt.v), 34, 9 * sens);
     const target = (live ? inp.steer : 0) * lim;
-    const rate = (Math.abs(inp.steer) > 0.05 ? 0.9 : 0.5) * dt;
+    const rate = (Math.abs(inp.steer) > 0.05 ? 0.9 : 0.5) * sens * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     const next = bicycleStep(this.pose, pt.v, this.delta, this.dims.wheelbase, dt);
     // Çarpışma: hareketi geri al, aracı durdur, sayacı artır (temas başına bir kez)

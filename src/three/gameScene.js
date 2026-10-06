@@ -234,8 +234,9 @@ class Debris {
 }
 
 export class GameScene {
-  constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
+  constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto', time = 'auto' } = {}) {
     this.quality = quality;
+    this.timeMode = time; // 'auto' (temaya göre) | 'day' | 'night'
     this.viewer = new Viewer(container, { quality, orbit: false, fov: 55 });
     const v = this.viewer;
     v.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -309,8 +310,15 @@ export class GameScene {
     this.heads = null;
   }
 
+  // Gündüz/gece seçimi (kurulumdaki "Zaman")
+  setTime(mode) {
+    if (mode === this.timeMode) return;
+    this.timeMode = mode;
+    this.applyTheme();
+  }
+
   applyTheme() {
-    const t = TH.name === 'light' ? 'light' : 'dark';
+    const t = this.timeMode === 'day' ? 'light' : this.timeMode === 'night' ? 'dark' : TH.name === 'light' ? 'light' : 'dark';
     const P = SKY[t];
     this.night = t === 'dark';
     const cols = this.sky.geometry.attributes.color;
@@ -824,7 +832,7 @@ export class ParkWorld extends GameScene {
     const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
     if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar({ x: game.pose.x, y: game.pose.y - O, psi: game.pose.psi }, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
     if (this.camMode === 'top') {
       const s = game.sc.slot;
       const mx = (this.car.group.position.x + s.cx) / 2;

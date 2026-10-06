@@ -23,6 +23,7 @@ const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f
 export class DrivingGame {
   constructor({ engine, gearbox, vehicle, seed = 7, autoClutch = true } = {}) {
     this.cfg = { engine, gearbox, vehicle, seed, autoClutch };
+    this.steerSens = 1; // direksiyon hassasiyeti (kullanıcı ayarı, 0,4…2)
     this.reset();
   }
 
@@ -104,9 +105,10 @@ export class DrivingGame {
     pt.step(dt);
     // Yanal: bisiklet modeli
     const v = pt.v;
-    const lim = steerLimit(Math.abs(v), 30, 7);
+    const sens = this.steerSens;
+    const lim = steerLimit(Math.abs(v), 30, 7 * sens); // hassasiyet: yüksek hızdaki sınır gevşer
     const target = (live ? inp.steer : 0) * lim;
-    const rate = 1.6 * dt;
+    const rate = 1.6 * sens * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     this.pose = bicycleStep(this.pose, v, this.delta, this.dims.wheelbase, dt);
     if (this.state === 'crash') this.crashStep(dt);

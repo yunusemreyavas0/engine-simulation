@@ -16,6 +16,28 @@ const SUGGEST = {
 
 let saved = null; // oturum içinde son seçim
 
+// Kalıcı oyun seçenekleri (zaman, direksiyon hassasiyeti); localStorage'da, iki oyunda ortak
+const OPT_KEY = 'mss-game-opts';
+export const gameOpts = { time: 'auto', steerSens: 1, easy: true };
+try { Object.assign(gameOpts, JSON.parse(window.localStorage.getItem(OPT_KEY) || '{}')); } catch { /* yok say */ }
+function saveOpts() { try { window.localStorage.setItem(OPT_KEY, JSON.stringify(gameOpts)); } catch { /* yok say */ } }
+export function setGameOpt(k, v) { gameOpts[k] = v; saveOpts(); }
+
+// Seçenek satırı: Zaman (temaya göre / gündüz / gece) + direksiyon hassasiyeti. onChange(opts) anında uygulanır.
+export function gameOptions(onChange = () => {}) {
+  const time = h('select', { 'aria-label': 'Zaman' }, [['auto', 'Temaya göre'], ['day', 'Gündüz'], ['night', 'Gece']].map(([v, t]) => h('option', { value: v }, t)));
+  time.value = gameOpts.time;
+  time.addEventListener('change', () => { setGameOpt('time', time.value); onChange(gameOpts); });
+  const sens = h('input', { type: 'range', min: '0.4', max: '2', step: '0.05', 'aria-label': 'Direksiyon hassasiyeti' });
+  sens.value = String(gameOpts.steerSens);
+  const sensVal = h('span', { class: 'val' }, `${Math.round(gameOpts.steerSens * 100)}%`);
+  sens.addEventListener('input', () => { setGameOpt('steerSens', Number(sens.value)); sensVal.textContent = `${Math.round(gameOpts.steerSens * 100)}%`; onChange(gameOpts); });
+  return h('div', { class: 'controls game-opts' },
+    h('label', { class: 'ctrl', style: { flex: '0 1 170px' } }, h('span', { class: 'lbl' }, 'Zaman'), time),
+    h('label', { class: 'ctrl', style: { flex: '1 1 220px' }, title: 'Sol/sağ tuşlarına ne kadar hızlı ve ne kadar çok tepki verileceği (yüksek hızda direksiyon sınırı da buna göre gevşer)' },
+      h('span', { class: 'lbl' }, 'Direksiyon hassasiyeti (← →) ', sensVal), sens));
+}
+
 export function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} }) {
   const S = saved || { engineId: '20tsi', gbId: 'otomatik9', vehId: 'coupe', paint: 'auto', autoClutch: true, ...defaults };
   const sel = (label, opts, value, onChange) => {
@@ -105,6 +127,32 @@ export function touchControls(input, extraButtons = []) {
   const gas = mk('Gaz', 'gas', 'gas');
   const brake = mk('Fren', 'brakeT', 'brk');
   return h('div', { class: 'touch-pad' }, h('div', { class: 'tp-l' }, left, right), h('div', { class: 'tp-m' }, ...extraButtons), h('div', { class: 'tp-r' }, brake, gas));
+}
+
+// Ekran yön düğmeleri (park oyunu; masaüstünde de görünür): ▲ ▼ ◀ ▶ + vites düğmeleri (D, R)
+// input: { gas, brakeT, left, right } (basılı = 1); gears: [[etiket, fn, başlık]]
+export function drivePad(input, gears = []) {
+  const mk = (label, key, title) => {
+    const b = h('button', { type: 'button', class: `pad-btn pad-${key}`, title, 'aria-label': title }, label);
+    const on = e => { e.preventDefault(); input[key] = 1; b.classList.add('on'); };
+    const off = e => { e.preventDefault(); input[key] = 0; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointerleave', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    return b;
+  };
+  const g = gears.map(([label, fn, title]) => {
+    const b = h('button', { type: 'button', class: 'pad-btn pad-gear', title, 'aria-label': title }, label);
+    b.addEventListener('click', e => { e.preventDefault(); fn(); });
+    return b;
+  });
+  return h('div', { class: 'drive-pad' },
+    h('div', { class: 'pad-gears' }, ...g),
+    h('div', { class: 'pad-arrows' },
+      h('span'), mk('▲', 'gas', 'İleri / gaz (↑, W)'), h('span'),
+      mk('◀', 'left', 'Sola (←, A)'), mk('▼', 'brakeT', 'Fren / geri (↓, S)'), mk('▶', 'right', 'Sağa (→, D)')));
 }
 
 export function gearLabel(pt) {

@@ -14211,11 +14211,15 @@ function drawGameTach(ctx, S, { rpm = 0, maxRpm = 7000, redline = 6500, running 
 
 };
 __defs["src/ui/gameUi.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "setGameOpt", { enumerable: true, get: () => setGameOpt });
+Object.defineProperty(__exports, "gameOptions", { enumerable: true, get: () => gameOptions });
 Object.defineProperty(__exports, "gameSetup", { enumerable: true, get: () => gameSetup });
 Object.defineProperty(__exports, "gameHud", { enumerable: true, get: () => gameHud });
 Object.defineProperty(__exports, "touchControls", { enumerable: true, get: () => touchControls });
+Object.defineProperty(__exports, "drivePad", { enumerable: true, get: () => drivePad });
 Object.defineProperty(__exports, "gearLabel", { enumerable: true, get: () => gearLabel });
 Object.defineProperty(__exports, "pauseUi", { enumerable: true, get: () => pauseUi });
+Object.defineProperty(__exports, "gameOpts", { enumerable: true, get: () => gameOpts });
 // Oyunlar için ortak arayüz: kurulum (motor/şanzıman/araç seçimi), küçük HUD (devir göstergesi, hız, vites),
 // orta ekran mesajları ve dokunmatik düğmeler.
 const { h, setText } = __require("src/core/dom.js");
@@ -14233,6 +14237,28 @@ const SUGGEST = {
 };
 
 let saved = null; // oturum içinde son seçim
+
+// Kalıcı oyun seçenekleri (zaman, direksiyon hassasiyeti); localStorage'da, iki oyunda ortak
+const OPT_KEY = 'mss-game-opts';
+const gameOpts = { time: 'auto', steerSens: 1, easy: true };
+try { Object.assign(gameOpts, JSON.parse(window.localStorage.getItem(OPT_KEY) || '{}')); } catch { /* yok say */ }
+function saveOpts() { try { window.localStorage.setItem(OPT_KEY, JSON.stringify(gameOpts)); } catch { /* yok say */ } }
+function setGameOpt(k, v) { gameOpts[k] = v; saveOpts(); }
+
+// Seçenek satırı: Zaman (temaya göre / gündüz / gece) + direksiyon hassasiyeti. onChange(opts) anında uygulanır.
+function gameOptions(onChange = () => {}) {
+  const time = h('select', { 'aria-label': 'Zaman' }, [['auto', 'Temaya göre'], ['day', 'Gündüz'], ['night', 'Gece']].map(([v, t]) => h('option', { value: v }, t)));
+  time.value = gameOpts.time;
+  time.addEventListener('change', () => { setGameOpt('time', time.value); onChange(gameOpts); });
+  const sens = h('input', { type: 'range', min: '0.4', max: '2', step: '0.05', 'aria-label': 'Direksiyon hassasiyeti' });
+  sens.value = String(gameOpts.steerSens);
+  const sensVal = h('span', { class: 'val' }, `${Math.round(gameOpts.steerSens * 100)}%`);
+  sens.addEventListener('input', () => { setGameOpt('steerSens', Number(sens.value)); sensVal.textContent = `${Math.round(gameOpts.steerSens * 100)}%`; onChange(gameOpts); });
+  return h('div', { class: 'controls game-opts' },
+    h('label', { class: 'ctrl', style: { flex: '0 1 170px' } }, h('span', { class: 'lbl' }, 'Zaman'), time),
+    h('label', { class: 'ctrl', style: { flex: '1 1 220px' }, title: 'Sol/sağ tuşlarına ne kadar hızlı ve ne kadar çok tepki verileceği (yüksek hızda direksiyon sınırı da buna göre gevşer)' },
+      h('span', { class: 'lbl' }, 'Direksiyon hassasiyeti (← →) ', sensVal), sens));
+}
 
 function gameSetup({ onStart, startLabel = '▶ Başla', defaults = {} }) {
   const S = saved || { engineId: '20tsi', gbId: 'otomatik9', vehId: 'coupe', paint: 'auto', autoClutch: true, ...defaults };
@@ -14323,6 +14349,32 @@ function touchControls(input, extraButtons = []) {
   const gas = mk('Gaz', 'gas', 'gas');
   const brake = mk('Fren', 'brakeT', 'brk');
   return h('div', { class: 'touch-pad' }, h('div', { class: 'tp-l' }, left, right), h('div', { class: 'tp-m' }, ...extraButtons), h('div', { class: 'tp-r' }, brake, gas));
+}
+
+// Ekran yön düğmeleri (park oyunu; masaüstünde de görünür): ▲ ▼ ◀ ▶ + vites düğmeleri (D, R)
+// input: { gas, brakeT, left, right } (basılı = 1); gears: [[etiket, fn, başlık]]
+function drivePad(input, gears = []) {
+  const mk = (label, key, title) => {
+    const b = h('button', { type: 'button', class: `pad-btn pad-${key}`, title, 'aria-label': title }, label);
+    const on = e => { e.preventDefault(); input[key] = 1; b.classList.add('on'); };
+    const off = e => { e.preventDefault(); input[key] = 0; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointerleave', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    return b;
+  };
+  const g = gears.map(([label, fn, title]) => {
+    const b = h('button', { type: 'button', class: 'pad-btn pad-gear', title, 'aria-label': title }, label);
+    b.addEventListener('click', e => { e.preventDefault(); fn(); });
+    return b;
+  });
+  return h('div', { class: 'drive-pad' },
+    h('div', { class: 'pad-gears' }, ...g),
+    h('div', { class: 'pad-arrows' },
+      h('span'), mk('▲', 'gas', 'İleri / gaz (↑, W)'), h('span'),
+      mk('◀', 'left', 'Sola (←, A)'), mk('▼', 'brakeT', 'Fren / geri (↓, S)'), mk('▶', 'right', 'Sağa (→, D)')));
 }
 
 function gearLabel(pt) {
@@ -14486,6 +14538,8 @@ Object.defineProperty(__exports, "applyClutch", { enumerable: true, get: () => a
 Object.defineProperty(__exports, "requestShift", { enumerable: true, get: () => requestShift });
 Object.defineProperty(__exports, "countdownStep", { enumerable: true, get: () => countdownStep });
 Object.defineProperty(__exports, "countdownText", { enumerable: true, get: () => countdownText });
+Object.defineProperty(__exports, "inReverse", { enumerable: true, get: () => inReverse });
+Object.defineProperty(__exports, "arcadeDrive", { enumerable: true, get: () => arcadeDrive });
 Object.defineProperty(__exports, "COUNTDOWN", { enumerable: true, get: () => COUNTDOWN });
 // İki oyunun ortak sürüş kontrolleri (DOM'suz): geri sayım + otomatik marş, debriyaj yardımı, vites isteği.
 const COUNTDOWN = ['3', '2', '1', 'START'];
@@ -14502,6 +14556,8 @@ function applyClutch(pt, input, st, autoClutch, dt) {
     c = Math.max(0, Math.min(1, 1 - (pt.rpm - e.idleRpm - 150) / 1300));
     if (input.throttle < 0.05 && Math.abs(pt.v) < 0.5 && input.creep !== true) c = 1;
   }
+  // Frenlerken devir rölantiye yaklaşınca debriyaja bas (motor stop etmesin)
+  if (st.autoShiftT <= 0 && pt.gear !== 'N' && (input.brake || 0) > 0.1 && input.throttle < 0.05 && pt.rpm < pt.engine.idleRpm + 500) c = 1;
   pt.clutch = Math.max(c, input.clutch);
 }
 
@@ -14535,6 +14591,31 @@ function countdownStep(game, dt) {
 function countdownText(game) {
   if (game.state !== 'countdown') return game.state === 'run' && game.time < 0.8 ? 'START' : '';
   return COUNTDOWN[Math.min(3, Math.floor(game.cd))];
+}
+
+// Geri viteste mi? (otomatik: seçici, elektrikli/manuel: vites)
+function inReverse(pt) {
+  return pt.isAuto ? pt.auto.selector === 'R' : pt.gear === 'R';
+}
+
+// Kolay sürüş (park oyunu): ↑ ileri, ↓ geri. Araç dururken ↓ basılıysa R'ye, ↑ basılıysa D/1'e kendiliğinden geçer;
+// ters yönde giderken basılan tuş önce fren olur. Dönen değer: { throttle, brake }. g: { pt, time, shift() }
+function arcadeDrive(g, up, down) {
+  const pt = g.pt;
+  const rev = inReverse(pt);
+  const still = Math.abs(pt.v) < 0.25;
+  const canShift = (g.time || 0) - (g.arcadeShiftAt ?? -9) > 0.5;
+  const fwdGear = pt.isAuto || pt.isEV ? 'D' : '1';
+  const want = (target) => { if (still && canShift) { g.arcadeShiftAt = g.time || 0; g.shift(target); } };
+  if (down && !rev) { want('R'); return { throttle: 0, brake: down }; }
+  if (up && rev) { want(fwdGear); return { throttle: 0, brake: up }; }
+  if (down && rev) return { throttle: down, brake: 0 };
+  if (up) {
+    const neutral = pt.isAuto ? ['P', 'N'].includes(pt.auto.selector) : ['N', 'P'].includes(pt.gear);
+    if (neutral) want(fwdGear);
+    return { throttle: up, brake: 0 };
+  }
+  return { throttle: 0, brake: 0 };
 }
 
 };
@@ -14575,6 +14656,7 @@ const TRAFFIC_COLORS = [0x2f6fd6, 0xe0e4ea, 0x2b2f35, 0x3a9a5a, 0xd9a520, 0x8a8f
 class DrivingGame {
   constructor({ engine, gearbox, vehicle, seed = 7, autoClutch = true } = {}) {
     this.cfg = { engine, gearbox, vehicle, seed, autoClutch };
+    this.steerSens = 1; // direksiyon hassasiyeti (kullanıcı ayarı, 0,4…2)
     this.reset();
   }
 
@@ -14656,9 +14738,10 @@ class DrivingGame {
     pt.step(dt);
     // Yanal: bisiklet modeli
     const v = pt.v;
-    const lim = steerLimit(Math.abs(v), 30, 7);
+    const sens = this.steerSens;
+    const lim = steerLimit(Math.abs(v), 30, 7 * sens); // hassasiyet: yüksek hızdaki sınır gevşer
     const target = (live ? inp.steer : 0) * lim;
-    const rate = 1.6 * dt;
+    const rate = 1.6 * sens * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     this.pose = bicycleStep(this.pose, v, this.delta, this.dims.wheelbase, dt);
     if (this.state === 'crash') this.crashStep(dt);
@@ -15428,8 +15511,9 @@ class Debris {
 }
 
 class GameScene {
-  constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
+  constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto', time = 'auto' } = {}) {
     this.quality = quality;
+    this.timeMode = time; // 'auto' (temaya göre) | 'day' | 'night'
     this.viewer = new Viewer(container, { quality, orbit: false, fov: 55 });
     const v = this.viewer;
     v.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -15503,8 +15587,15 @@ class GameScene {
     this.heads = null;
   }
 
+  // Gündüz/gece seçimi (kurulumdaki "Zaman")
+  setTime(mode) {
+    if (mode === this.timeMode) return;
+    this.timeMode = mode;
+    this.applyTheme();
+  }
+
   applyTheme() {
-    const t = TH.name === 'light' ? 'light' : 'dark';
+    const t = this.timeMode === 'day' ? 'light' : this.timeMode === 'night' ? 'dark' : TH.name === 'light' ? 'light' : 'dark';
     const P = SKY[t];
     this.night = t === 'dark';
     const cols = this.sky.geometry.attributes.color;
@@ -16018,7 +16109,7 @@ class ParkWorld extends GameScene {
     const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
     if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar({ x: game.pose.x, y: game.pose.y - O, psi: game.pose.psi }, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
     if (this.camMode === 'top') {
       const s = game.sc.slot;
       const mx = (this.car.group.position.x + s.cx) / 2;
@@ -16045,7 +16136,7 @@ const { h } = __require("src/core/dom.js");
 const { fmt } = __require("src/core/format.js");
 const { rich } = __require("data/glossary.js");
 const { pageHeader, card, shouldIgnoreKey } = __require("src/ui/components.js");
-const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src/ui/gameUi.js");
+const { gameSetup, gameHud, touchControls, gearLabel, pauseUi, gameOptions, gameOpts } = __require("src/ui/gameUi.js");
 const { DrivingGame } = __require("src/game/driving.js");
 const { DriveWorld } = __require("src/three/gameScene.js");
 const { feedPowertrain, silenceSound, crashSound } = __require("src/ui/soundControl.js");
@@ -16072,10 +16163,11 @@ function createDrivingGamePage() {
     }));
     ui.setup = gameSetup({ onStart: cfg => newGame(cfg, true) });
     root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
+      gameOptions(o => { if (world) world.setTime(o.time); }),
       h('p', { class: 'game-keys', html: rich(
         '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon · <kbd>K</kbd> marş · ' +
         'Manuel: <kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> debriyaj · Otomatik: <kbd>D</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>P</kbd> · ' +
-        '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma!') })));
+        '<kbd>Boşluk</kbd>/<kbd>Enter</kbd> başla / yeniden başla. Trafiğe ve bariyerlere çarpma! En sağdaki emniyet şeridi boştur (yalnızca sen).') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
@@ -16111,7 +16203,7 @@ function createDrivingGamePage() {
     game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
     if (!world && !failed) {
       try {
-        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
+        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref(), time: gameOpts.time });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -16161,7 +16253,9 @@ function createDrivingGamePage() {
     inp.brake = Math.max(keys.brake, touch.brakeT);
     inp.clutch = keys.clutch;
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
-    steerS += (want - steerS) * Math.min(1, dt * 8);
+    const sens = gameOpts.steerSens || 1;
+    game.steerSens = sens;
+    steerS += (want - steerS) * Math.min(1, dt * 8 * sens);
     inp.steer = steerS;
     if (game.paused) return;
     game.step(Math.min(dt, 0.05));
@@ -16350,9 +16444,10 @@ class ParkingGame {
     applyClutch(pt, inp, this, this.cfg.autoClutch, dt);
     pt.step(dt);
     // Direksiyon: düşük hızda tam kilit (≈34°); bırakınca yavaşça ortalanır
-    const lim = steerLimit(Math.abs(pt.v));
+    const sens = this.steerSens || 1; // direksiyon hassasiyeti (kullanıcı ayarı)
+    const lim = steerLimit(Math.abs(pt.v), 34, 9 * sens);
     const target = (live ? inp.steer : 0) * lim;
-    const rate = (Math.abs(inp.steer) > 0.05 ? 0.9 : 0.5) * dt;
+    const rate = (Math.abs(inp.steer) > 0.05 ? 0.9 : 0.5) * sens * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
     const next = bicycleStep(this.pose, pt.v, this.delta, this.dims.wheelbase, dt);
     // Çarpışma: hareketi geri al, aracı durdur, sayacı artır (temas başına bir kez)
@@ -16407,8 +16502,9 @@ const { h } = __require("src/core/dom.js");
 const { fmt } = __require("src/core/format.js");
 const { rich } = __require("data/glossary.js");
 const { pageHeader, card, shouldIgnoreKey, segmented } = __require("src/ui/components.js");
-const { gameSetup, gameHud, touchControls, gearLabel, pauseUi } = __require("src/ui/gameUi.js");
+const { gameSetup, gameHud, gearLabel, pauseUi, gameOptions, gameOpts, setGameOpt, drivePad } = __require("src/ui/gameUi.js");
 const { ParkingGame, SCENARIOS } = __require("src/game/parking.js");
+const { arcadeDrive, inReverse } = __require("src/game/controls.js");
 const { ParkWorld } = __require("src/three/gameScene.js");
 const { feedPowertrain, beep, silenceSound } = __require("src/ui/soundControl.js");
 const { qualityPref } = __require("src/ui/view3d.js");
@@ -16445,14 +16541,19 @@ function createParkingGamePage() {
     sensCb.checked = true;
     sensCb.addEventListener('change', () => { sensorOn = sensCb.checked; });
     ui.desc = h('p', { class: 'game-keys' });
+    const easyCb = h('input', { type: 'checkbox' });
+    easyCb.checked = gameOpts.easy !== false;
+    easyCb.addEventListener('change', () => setGameOpt('easy', easyCb.checked));
     root.appendChild(ui.setupCard = card({ title: 'Kurulum' }, ui.setup.el,
+      gameOptions(o => { if (world) world.setTime(o.time); }),
       h('div', { class: 'controls', style: { marginTop: '10px' } },
         h('label', { class: 'ctrl' }, h('span', { class: 'lbl' }, 'Senaryo (kolaydan zora)'), scSel), ui.camSeg.el,
-        h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Park sensörü'), h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, sensCb, 'Bip sesi'))),
+        h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Park sensörü'), h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, sensCb, 'Bip sesi')),
+        h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Kolay kontrol'), h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' }, title: 'Araç dururken ↓ basılı tutunca kendiliğinden R\'ye geçer ve geri gider; ↑ ile yeniden ileri (D/1)' }, easyCb, '↓ ile geri git'))),
       ui.desc,
       h('p', { class: 'game-keys', html: rich(
-        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren · <kbd>←</kbd>/<kbd>→</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
-        'Otomatik: <kbd>D</kbd> ileri, <kbd>R</kbd> geri · Manuel: <kbd>1</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> · <kbd>V</kbd> kamera · <kbd>Boşluk</kbd> başla/tekrar') })));
+        '<kbd>Esc</kbd> duraklat/devam · <kbd>↑</kbd>/<kbd>W</kbd> gaz · <kbd>↓</kbd>/<kbd>S</kbd> fren (kolay kontrolde durunca geri) · <kbd>←</kbd>/<kbd>A</kbd> <kbd>→</kbd>/<kbd>D</kbd> direksiyon (bırakınca yavaşça ortalanır) · <kbd>K</kbd> marş · ' +
+        'Otomatik: <kbd>1</kbd> ileri (D), <kbd>R</kbd> geri · Ekrandaki ▲ ▼ ◀ ▶ ve D/R düğmeleri · Manuel: <kbd>1</kbd>, <kbd>R</kbd>, <kbd>N</kbd>, <kbd>C</kbd> · <kbd>V</kbd> kamera · <kbd>Boşluk</kbd> başla/tekrar') })));
     ui.stage = h('div', { class: 'game-stage' });
     ui.hud = gameHud();
     ui.stage.appendChild(ui.hud.el);
@@ -16467,12 +16568,13 @@ function createParkingGamePage() {
     document.addEventListener('visibilitychange', ui.vis);
     ui.sensor = h('div', { class: 'park-sensor' });
     ui.stage.appendChild(ui.sensor);
-    let coarse = false;
-    try { coarse = window.matchMedia('(pointer: coarse)').matches; } catch { /* yok */ }
-    if (coarse) {
-      const mk = (label, fn) => { const b = h('button', { type: 'button', class: 'touch-btn' }, label); b.addEventListener('click', fn); return b; };
-      ui.stage.appendChild(touchControls(touch, [mk('D', () => game && game.shift(game.pt.isAuto ? 'D' : '1')), mk('R', () => game && game.shift('R'))]));
-    }
+    // Ekran yön düğmeleri (masaüstü + dokunmatik): ▲ ▼ ◀ ▶ ve D / R vites düğmeleri
+    ui.pad = drivePad(touch, [
+      ['D', () => game && game.shift(game.pt.isAuto || game.pt.isEV ? 'D' : '1'), 'İleri vites (D / 1)'],
+      ['R', () => game && game.shift('R'), 'Geri vites (R)'],
+    ]);
+    ui.padGears = ui.pad.querySelectorAll('.pad-gear');
+    ui.stage.appendChild(ui.pad);
     root.appendChild(h('section', { class: 'card game-card' }, ui.stage));
     root.appendChild(card({ title: 'Park ederken fizik' }, h('div', { class: 'info', html: rich(
       'Düşük hızda araç bir bisiklet modeliyle hareket eder: arka aks merkezi, ön tekerleklerin açısı δ ile R = L / tan δ yarıçaplı bir çember çizer ' +
@@ -16498,7 +16600,7 @@ function createParkingGamePage() {
     ui.desc.innerHTML = `<b>${sc.level}. ${sc.title}:</b> ${sc.desc}`;
     if (!world && !failed) {
       try {
-        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref() });
+        world = new ParkWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: qualityPref(), time: gameOpts.time });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -16532,7 +16634,8 @@ function createParkingGamePage() {
     if (shouldIgnoreKey(e)) return;
     const k = e.key.toLowerCase();
     if (k === 'escape') { if (down) { e.preventDefault(); togglePause(); } return; }
-    const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', arrowright: 'right', c: 'clutch' };
+    // WASD + yön tuşları; D sağ direksiyon olduğu için otomatikte ileri vites 1 tuşu (veya ekrandaki D düğmesi)
+    const map = { arrowup: 'gas', w: 'gas', arrowdown: 'brake', s: 'brake', arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right', c: 'clutch' };
     if (map[k] !== undefined) { keys[map[k]] = down ? 1 : 0; e.preventDefault(); return; }
     if (!down) return;
     if (game && game.paused && (k === ' ' || k === 'enter')) { e.preventDefault(); togglePause(false); return; }
@@ -16546,18 +16649,22 @@ function createParkingGamePage() {
     if (!game) return;
     const pt = game.pt;
     if (k === 'k') { pt.toggleEngine(); return; }
-    if (pt.isAuto || pt.isEV) { if (['d', 'r', 'n', 'p'].includes(k)) game.shift(k.toUpperCase()); return; }
+    if (pt.isAuto || pt.isEV) { if (k === '1') game.shift('D'); else if (['r', 'n', 'p'].includes(k)) game.shift(k.toUpperCase()); return; }
     if (['1', '2', '3', '4', '5', 'r', 'n'].includes(k)) game.shift(k.toUpperCase());
   }
 
   function update(dt) {
     if (!game) return;
     const inp = game.input;
-    inp.throttle = Math.max(keys.gas, touch.gas);
-    inp.brake = Math.max(keys.brake, touch.brakeT);
+    const up = Math.max(keys.gas, touch.gas);
+    const down = Math.max(keys.brake, touch.brakeT);
+    if (gameOpts.easy !== false && game.state === 'run') Object.assign(inp, arcadeDrive(game, up, down)); // ↓ ile geri
+    else { inp.throttle = up; inp.brake = down; }
     inp.clutch = keys.clutch;
+    const sens = gameOpts.steerSens || 1;
+    game.steerSens = sens;
     const want = (keys.right || touch.right ? 1 : 0) - (keys.left || touch.left ? 1 : 0);
-    steerS += (want - steerS) * Math.min(1, dt * 10);
+    steerS += (want - steerS) * Math.min(1, dt * 10 * sens);
     inp.steer = steerS;
     if (game.paused) return;
     game.step(Math.min(dt, 0.05));
@@ -16596,6 +16703,7 @@ function createParkingGamePage() {
         (ps ? ` · ${ps.inside ? '<span style="color:#3fcf6e">yuvada</span>' : 'yuva dışında'} · açı farkı ${fmt((ps.herr * 180) / Math.PI, 0)}°` : '') +
         (game.hold > 0 ? ` · bekle… ${fmt(Math.max(0, 1 - game.hold), 1)} s` : ''),
     });
+    if (ui.padGears) { const rev = inReverse(pt); ui.padGears[0].classList.toggle('active', !rev && gearLabel(pt) !== 'P' && gearLabel(pt) !== 'N'); ui.padGears[1].classList.toggle('active', rev); }
     const d = game.sensor;
     ui.sensor.className = `park-sensor ${d < 0.3 ? 'red' : d < 0.8 ? 'amber' : d < 1.5 ? 'green' : ''}`;
     ui.sensor.textContent = d < 1.5 ? `Sensör ${fmt(d, 2)} m` : '';

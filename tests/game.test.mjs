@@ -247,3 +247,35 @@ test('3D araç modeli: tüm gövde tipleri kurulur, sayısal olarak sağlam, ren
     m.dispose();
   }
 });
+
+test('kolay kontrol: dururken ↓ geri vitese alır ve geri gider, ↑ ile yeniden ileri', async () => {
+  const { ParkingGame, SCENARIOS } = await import('../src/game/parking.js');
+  const { arcadeDrive, inReverse } = await import('../src/game/controls.js');
+  for (const gb of [AUTOMATICS[4], MANUAL_5]) {
+    const g = new ParkingGame({ engine: getEngine('14tsi'), gearbox: gb, vehicle: getVehicle('kompakt'), scenario: SCENARIOS[0] });
+    g.start();
+    run(g, 3.2);
+    const y0 = g.pose.y;
+    run(g, 3, gg => Object.assign(gg.input, arcadeDrive(gg, 0, 1)));
+    assert.ok(inReverse(g.pt), `${gb.id || 'manuel'}: geri viteste`);
+    assert.ok(g.pt.v < -0.2, `geri gidiyor (${g.pt.v})`);
+    run(g, 4, gg => Object.assign(gg.input, arcadeDrive(gg, 1, 0)));
+    assert.ok(!inReverse(g.pt) && g.pt.v > 0.2, `yeniden ileri (${g.pt.v})`);
+    void y0;
+  }
+});
+
+test('direksiyon hassasiyeti: yüksek hassasiyet daha hızlı ve daha çok döndürür', () => {
+  const turn = (sens) => {
+    const g = new DrivingGame({ engine: getEngine('14tsi'), gearbox: AUTOMATICS[4], vehicle: getVehicle('kompakt') });
+    g.steerSens = sens;
+    g.start();
+    run(g, 3.1);
+    run(g, 6, gg => { gg.traffic = []; gg.input.throttle = 0.8; });
+    run(g, 0.4, gg => { gg.traffic = []; gg.input.throttle = 0.8; gg.input.steer = 1; });
+    return g.delta;
+  };
+  const lo = turn(0.5);
+  const hi = turn(1.8);
+  assert.ok(hi > lo * 1.5, `δ: ${lo} → ${hi}`);
+});
