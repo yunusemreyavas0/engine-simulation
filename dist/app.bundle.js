@@ -200,6 +200,320 @@ function themeContext(ctx) {
 }
 
 };
+__defs["src/audio/engineSynth.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "EngineSynth", { enumerable: true, get: () => EngineSynth });
+Object.defineProperty(__exports, "buildSynthProfile", { enumerable: true, get: () => buildSynthProfile });
+// Fiziksel esinli motor sesi sentezleyicisi (DOM'suz; Node'da test edilir, tarayıcıda AudioWorklet içinde çalışır).
+// ÖNEMLİ: Sınıf dışarıdan hiçbir tanımlayıcı kullanmaz — EngineSynth.toString() ile worklet koduna gömülür.
+//
+// İçten yanmalı motor:
+//   • Krank açısı her örnekte θ += 360·(n/60)/f_s ilerler (Wankel: çevrim açısı = mil açısı / 1,5).
+//   • Her silindir ateşleme açısına gelince bir egzoz basınç darbesi üretilir: üstel sönen zarf × (gövde + yanma gürültüsü).
+//     Darbe genliği yükle artar; silindirler arası küçük rastgele farklar (gerçek motorlar asla mükemmel değildir).
+//     V8 (düzlemsiz krank) banklar arası yol farkı, boxer eşit olmayan manifold boyları → "gurultu"nun kaynağı.
+//   • Egzoz sistemi: boru (tarak süzgeç: gecikme + geri besleme) + üç rezonans (gövde, orta, tıslama) + susturucu alçak geçiren.
+//   • Emme hışırtısı (gazla), supap mekanizması tıkırtısı, dizel yanma vuruntusu, turbo ıslığı + "psşt", gaz kesince patlamalar.
+// Elektrik motoru:
+//   • Elektromanyetik tork dalgalanması: elektriksel frekansın 6. ve 12. harmonikleri (f_e = p·n/60).
+//   • İnverter PWM anahtarlama tonu (taşıyıcı ± 2f_e yan bantları), redüktör dişli kavrama vınlaması (f = z·n/60).
+// Her iki türde: lastik/yol ve rüzgâr gürültüsü (araç hızıyla).
+
+class EngineSynth {
+  constructor(sampleRate = 48000) {
+    this.fs = sampleRate;
+    this.seed = 22222;
+    this.p = null;
+    // hedef ve yumuşatılmış parametreler
+    this.t = { rpm: 0, load: 0, throttle: 0, on: 0, crank: 0, boost: 0, kmh: 0 };
+    this.s = { rpm: 0, load: 0, throttle: 0, on: 0, crank: 0, boost: 0, kmh: 0 };
+    this.theta = 0;
+    this.pulses = [];
+    this.ph = new Float64Array(16);
+    this.delay = new Float32Array(4096);
+    this.di = 0;
+    this.bq = {};
+    this.lastThr = 0;
+    this.bov = 0;
+    this.popT = 0;
+    this.out1 = 0;
+  }
+
+  rand() {
+    // xorshift32 → [0, 1)
+    let x = this.seed;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    this.seed = x >>> 0;
+    return this.seed / 4294967296;
+  }
+
+  // RBJ biquad katsayıları; type: 'lp' | 'hp' | 'bp'
+  biquad(name, type, f, q) {
+    let b = this.bq[name];
+    if (!b) b = this.bq[name] = { x1: 0, x2: 0, y1: 0, y2: 0, f: -1, q: -1, type };
+    if (Math.abs(b.f - f) > 0.5 || b.q !== q) {
+      const w = (2 * Math.PI * Math.min(f, this.fs * 0.45)) / this.fs;
+      const cw = Math.cos(w);
+      const al = Math.sin(w) / (2 * q);
+      let b0; let b1; let b2;
+      if (type === 'lp') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; }
+      else if (type === 'hp') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; }
+      else { b0 = al; b1 = 0; b2 = -al; }
+      const a0 = 1 + al;
+      b.b0 = b0 / a0; b.b1 = b1 / a0; b.b2 = b2 / a0; b.a1 = (-2 * cw) / a0; b.a2 = (1 - al) / a0;
+      b.f = f; b.q = q;
+    }
+    return b;
+  }
+
+  run(b, x) {
+    const y = b.b0 * x + b.b1 * b.x1 + b.b2 * b.x2 - b.a1 * b.y1 - b.a2 * b.y2;
+    b.x2 = b.x1; b.x1 = x; b.y2 = b.y1; b.y1 = y;
+    return y;
+  }
+
+  setProfile(p) {
+    this.p = p;
+    this.pulses = [];
+    this.bq = {};
+    this.delay.fill(0);
+    this.theta = 0;
+  }
+
+  setParams(o) {
+    const t = this.t;
+    if (o.rpm !== undefined) t.rpm = Math.abs(o.rpm);
+    if (o.load !== undefined) t.load = Math.max(0, Math.min(1, o.load));
+    if (o.throttle !== undefined) t.throttle = Math.max(0, Math.min(1, o.throttle));
+    if (o.boost !== undefined) t.boost = Math.max(0, Math.min(1.2, o.boost));
+    if (o.kmh !== undefined) t.kmh = Math.abs(o.kmh);
+    if (o.state !== undefined) {
+      t.on = o.state === 'run' ? 1 : 0;
+      t.crank = o.state === 'crank' ? 1 : 0;
+    }
+    // gaz aniden kesilince turbo tahliyesi ("psşt") ve patlama penceresi
+    if (this.p && this.p.turbo && this.lastThr > 0.5 && t.throttle < 0.15 && t.boost > 0.25) this.bov = Math.min(1, t.boost);
+    if (this.lastThr > 0.4 && t.throttle < 0.08) this.popT = 0.9;
+    this.lastThr = t.throttle;
+  }
+
+  // Bir blok örnek üret (Float32Array); n örnek
+  process(out, n = out.length) {
+    const p = this.p;
+    if (!p) { out.fill(0, 0, n); return; }
+    if (p.kind === 'ev') this.processEV(out, n);
+    else this.processICE(out, n);
+  }
+
+  smooth(dt) {
+    const t = this.t;
+    const s = this.s;
+    const k = (tau) => 1 - Math.exp(-dt / tau);
+    s.rpm += (t.rpm - s.rpm) * k(0.025);
+    s.load += (t.load - s.load) * k(0.05);
+    s.throttle += (t.throttle - s.throttle) * k(0.03);
+    s.on += (t.on - s.on) * k(t.on > s.on ? 0.05 : 0.18);
+    s.crank += (t.crank - s.crank) * k(0.03);
+    s.boost += (t.boost - s.boost) * k(0.12);
+    s.kmh += (t.kmh - s.kmh) * k(0.2);
+  }
+
+  noise() { return this.rand() * 2 - 1; }
+
+  roadWind(dt) {
+    const s = this.s;
+    const v = s.kmh;
+    if (v < 1) return 0;
+    const r = this.run(this.biquad('road', 'bp', 260 + v * 4, 0.7), this.noise()) * Math.min(1, v / 90) * 0.12;
+    const w = this.run(this.biquad('wind', 'lp', 500 + v * 6, 0.5), this.noise()) * (v / 140) ** 2 * 0.25;
+    return r + w;
+  }
+
+  processICE(out, n) {
+    const p = this.p;
+    const s = this.s;
+    const dt = 1 / this.fs;
+    const TAU = Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      if ((i & 31) === 0) this.smooth(dt * 32);
+      const crank = s.crank > 0.5;
+      const rpm = crank ? 200 + 30 * Math.sin(this.ph[5]) : s.rpm;
+      const level = Math.max(s.on, s.crank * 0.55);
+      // çevrim açısı ilerlemesi ve ateşleme darbeleri
+      const dTheta = (360 * (rpm / 60) * dt) / (p.cycleRatio || 1);
+      const th0 = this.theta;
+      this.theta = (this.theta + dTheta) % 720;
+      const wrapped = this.theta < th0;
+      if (level > 0.002) {
+        for (let c = 0; c < p.fire.length; c++) {
+          const fa = p.fire[c];
+          const hit = wrapped ? (fa > th0 || fa <= this.theta) : (fa > th0 && fa <= this.theta);
+          if (!hit) continue;
+          const combust = s.on > 0.5 ? 1 : 0.15; // marşta yalnız sıkıştırma darbesi
+          let amp = (0.22 + 0.78 * s.load) * combust + 0.12;
+          amp *= p.cylGain[c] * (1 + (this.rand() - 0.5) * p.jitter);
+          // gaz kesik + yüksek devir: ara sıra egzozda patlama (spor motorlarda)
+          let pop = 0;
+          if (s.on > 0.5 && this.popT > 0 && s.throttle < 0.08 && rpm > 2600 && this.rand() < p.pops) pop = 1;
+          const tau = p.pulseTau * (1 + 900 / Math.max(rpm, 400)) * 0.5;
+          if (this.pulses.length < 64) this.pulses.push({ a: amp, d: Math.exp(-dt / tau), delay: Math.round(p.cylDelay[c] * this.fs), age: 0, pop });
+          if (p.diesel && s.on > 0.5) this.pulses.push({ a: 0.5 * (0.6 + 0.4 * s.load), d: Math.exp(-dt / 0.0006), delay: 0, age: 0, knock: 1 });
+        }
+      }
+      if (this.popT > 0) this.popT -= dt;
+      // darbe toplamı
+      let x = 0;
+      let knock = 0;
+      for (let k = this.pulses.length - 1; k >= 0; k--) {
+        const pu = this.pulses[k];
+        if (pu.delay > 0) { pu.delay--; continue; }
+        const e = pu.a;
+        if (pu.knock) knock += e * this.noise();
+        else {
+          // gövde: yumuşak yükselen darbe + yanma gürültüsü
+          const rise = 1 - Math.exp(-pu.age * dt / 0.00025);
+          x += e * rise * (0.85 + 0.35 * this.noise() * p.rough);
+          if (pu.pop) x += e * 2.2 * this.noise();
+        }
+        pu.a *= pu.d;
+        pu.age++;
+        if (pu.a < 0.002) this.pulses.splice(k, 1);
+      }
+      x *= level;
+      // egzoz borusu: tarak süzgeç
+      const dl = Math.max(8, Math.min(4000, Math.round(p.pipe * this.fs)));
+      const ri = (this.di - dl + 4096) & 4095;
+      const y = x + p.pipeFb * this.delay[ri];
+      this.delay[this.di] = y;
+      this.di = (this.di + 1) & 4095;
+      // rezonanslar
+      let z = 0.35 * y;
+      for (let r = 0; r < p.res.length; r++) {
+        const [f, q, g] = p.res[r];
+        z += g * this.run(this.biquad(`r${r}`, 'bp', f * (1 + (rpm / 7000) * 0.15), q), y);
+      }
+      // susturucu: kesim frekansı devir ve yükle açılır
+      const cut = p.muffler * (0.55 + 0.45 * s.load) * (0.7 + rpm / 6000);
+      z = this.run(this.biquad('muf', 'lp', cut, 0.7), z);
+      z = this.run(this.biquad('muf2', 'lp', cut * 1.3, 0.6), z);
+      // dizel tıkırtısı (yüksek frekans)
+      if (knock !== 0) z += 0.35 * this.run(this.biquad('knk', 'bp', 2600, 1.6), knock);
+      // emme hışırtısı
+      if (s.on > 0.1) z += this.run(this.biquad('intk', 'bp', 300 + rpm * 0.12, 0.9), this.noise()) * 0.05 * s.throttle * (rpm / 6000) * s.on;
+      // supap mekanizması tıkırtısı (hafif)
+      this.ph[3] = (this.ph[3] + (rpm / 60) * 0.5 * p.valveTicks * dt) % 1;
+      if (this.ph[3] < (rpm / 60) * 0.5 * p.valveTicks * dt) this.ph[6] = 1;
+      this.ph[6] *= 0.93;
+      z += this.run(this.biquad('tick', 'hp', 3500, 0.7), this.ph[6] * this.noise()) * 0.04 * level;
+      // turbo ıslığı + tahliye, mekanik kompresör uğultusu
+      if (p.turbo) {
+        const ft = 2600 + 5400 * Math.min(1, s.boost);
+        this.ph[0] = (this.ph[0] + ft * dt) % 1;
+        z += Math.sin(TAU * this.ph[0]) * 0.025 * s.boost ** 1.5 * s.on;
+        if (this.bov > 0.003) {
+          z += this.run(this.biquad('bov', 'hp', 1600, 0.6), this.noise()) * 0.3 * this.bov;
+          this.bov *= Math.exp(-dt / 0.14);
+        }
+      }
+      if (p.sc) {
+        const fsc = (rpm / 60) * 2.5 * 8;
+        this.ph[1] = (this.ph[1] + fsc * dt) % 1;
+        z += (this.ph[1] * 2 - 1) * 0.02 * s.on * (0.3 + s.load);
+      }
+      // marş motoru vınlaması
+      if (s.crank > 0.01) {
+        this.ph[2] = (this.ph[2] + 118 * dt) % 1;
+        this.ph[5] += TAU * 3.3 * dt;
+        z += this.run(this.biquad('st', 'lp', 900, 0.8), this.ph[2] * 2 - 1) * 0.14 * s.crank;
+      }
+      z += this.roadWind(dt);
+      // yumuşak sınırlama
+      out[i] = Math.tanh(z * p.gain * 1.6);
+    }
+  }
+
+  processEV(out, n) {
+    const p = this.p;
+    const s = this.s;
+    const dt = 1 / this.fs;
+    const TAU = Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      if ((i & 31) === 0) this.smooth(dt * 32);
+      const on = s.on;
+      const fm = s.rpm / 60;
+      const fe = fm * p.poles;
+      const tq = 0.12 + 0.88 * s.load;
+      let z = 0;
+      if (on > 0.002) {
+        // elektromanyetik vınlama: 6. ve 12. elektriksel harmonik (+ 24. hafif)
+        this.ph[0] = (this.ph[0] + 6 * fe * dt) % 1;
+        this.ph[1] = (this.ph[1] + 12 * fe * dt) % 1;
+        this.ph[2] = (this.ph[2] + 24 * fe * dt) % 1;
+        const fade = Math.min(1, fm / 6);
+        z += (Math.sin(TAU * this.ph[0]) * 0.05 + Math.sin(TAU * this.ph[1]) * 0.035 + Math.sin(TAU * this.ph[2]) * 0.012) * tq * fade;
+        // redüktör dişli kavraması
+        const m1 = fm * p.z1;
+        const m2 = fm * (p.z1 / p.z2) * p.z3;
+        this.ph[3] = (this.ph[3] + m1 * dt) % 1;
+        this.ph[4] = (this.ph[4] + m2 * dt) % 1;
+        this.ph[7] = (this.ph[7] + 2 * m1 * dt) % 1;
+        const g = Math.sqrt(tq) * Math.min(1, fm / 4);
+        z += (Math.sin(TAU * this.ph[3]) * 0.04 + Math.sin(TAU * this.ph[4]) * 0.05 + Math.sin(TAU * this.ph[7]) * 0.012) * g;
+        // inverter PWM: taşıyıcı ± 2 f_e yan bantları (düşük hızda daha duyulur)
+        const fc = p.carrier;
+        this.ph[5] = (this.ph[5] + (fc - 2 * fe) * dt) % 1;
+        this.ph[6] = (this.ph[6] + (fc + 2 * fe) * dt) % 1;
+        const pw = (0.006 + 0.012 * s.load) * (1 - Math.min(0.7, fm / 200));
+        z += (Math.sin(TAU * this.ph[5]) + Math.sin(TAU * this.ph[6])) * pw;
+        // hazırken çok hafif uğultu (soğutma pompası)
+        this.ph[8] = (this.ph[8] + 120 * dt) % 1;
+        z += Math.sin(TAU * this.ph[8]) * 0.004;
+        z *= on;
+      }
+      z += this.roadWind(dt);
+      out[i] = Math.tanh(z * p.gain * 2);
+    }
+  }
+}
+
+// Motor verisinden ses profili (ana iş parçacığında hesaplanır, worklet'e mesajla gönderilir)
+function buildSynthProfile(engine) {
+  if (!engine) return null;
+  if (engine.type === 'electric') {
+    return { kind: 'ev', poles: engine.polePairs || 4, z1: 17, z2: 61, z3: 20, carrier: 8000, gain: 1 };
+  }
+  const z = engine.cylinders;
+  const n = engine.firingOrder.length;
+  // Ateşleme açısı: sıradaki k. silindir 360 + k·720/N'de ateşler
+  const fire = engine.firingOrder.map((cyl, k) => (360 + (k * 720) / n) % 720);
+  const cylGain = new Array(n).fill(1);
+  const cylDelay = new Array(n).fill(0);
+  const bankOf = cyl => engine.rows.findIndex(r => r.cyl.includes(cyl));
+  const vdCyl = (Math.PI / 4) * engine.bore ** 2 * engine.stroke / 1e6; // cm³
+  const big = Math.min(1.6, Math.max(0.6, vdCyl / 500));
+  const p = {
+    kind: 'ice', fire, cylGain, cylDelay, cycleRatio: engine.cycleShaftRatio || 1,
+    jitter: 0.12, rough: 0.5, pulseTau: 0.0028 * big, pipe: 0.0042, pipeFb: 0.42,
+    res: [[95 / big, 1.6, 0.9], [420, 1.4, 0.35], [1900, 1.1, 0.1]], muffler: 1900, valveTicks: 4,
+    turbo: engine.aspiration === 'turbo', sc: engine.aspiration === 'supercharger', diesel: engine.type === 'diesel', pops: 0, gain: 1,
+  };
+  engine.firingOrder.forEach((cyl, k) => {
+    const b = bankOf(cyl);
+    if (engine.layout === 'V' && z === 8) { cylGain[k] = b === 0 ? 1.0 : 0.68; cylDelay[k] = b === 0 ? 0 : 0.0011; } // düzlemsiz krank: banklar düzensiz → gurultu
+    else if (engine.layout === 'boxer') { cylDelay[k] = [0, 0.0011, 0.0004, 0.0015, 0.0007, 0.0002][cyl % 6]; cylGain[k] = 0.85 + 0.15 * ((cyl * 7) % 3) / 2; }
+    else if (engine.layout === 'V' || engine.layout === 'W') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
+  });
+  if (engine.type === 'diesel') Object.assign(p, { pulseTau: 0.0034 * big, res: [[75, 1.4, 1.0], [320, 1.2, 0.3], [1500, 1.0, 0.08]], muffler: 1200, rough: 0.35, jitter: 0.08 });
+  if (engine.layout === 'V' && z === 8) Object.assign(p, { res: [[78, 1.8, 1.1], [360, 1.4, 0.35], [1700, 1.0, 0.1]], pipe: 0.0055, pipeFb: 0.5, pops: 0.12, muffler: 2000 });
+  if (z >= 10) Object.assign(p, { pulseTau: 0.0017, res: [[140, 1.6, 0.8], [620, 1.5, 0.45], [2600, 1.2, 0.18]], pipe: 0.0028, pipeFb: 0.35, muffler: 3600, jitter: 0.06, pops: 0.08, rough: 0.4 });
+  if (engine.layout === 'boxer') Object.assign(p, { res: [[88, 1.6, 1.0], [380, 1.3, 0.35], [1800, 1.0, 0.1]], pipeFb: 0.48, pops: z >= 6 ? 0.08 : 0.04 });
+  if (z === 5) Object.assign(p, { res: [[105, 1.7, 0.9], [480, 1.5, 0.45], [2100, 1.1, 0.14]], pops: 0.08, pipeFb: 0.46 });
+  if (z === 3) Object.assign(p, { res: [[90, 1.5, 0.95], [400, 1.3, 0.3], [1700, 1.0, 0.08]], jitter: 0.15 });
+  if (engine.type === 'wankel') Object.assign(p, { pulseTau: 0.0011, res: [[160, 1.5, 0.7], [800, 1.6, 0.5], [3000, 1.2, 0.2]], pipe: 0.0022, pipeFb: 0.3, muffler: 4200, pops: 0.1, valveTicks: 0, rough: 0.7 });
+  if (engine.hybrid) Object.assign(p, { muffler: 1500, gain: 0.85 });
+  return p;
+}
+
+};
 __defs["src/audio/engineSound.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "firingFrequency", { enumerable: true, get: () => firingFrequency });
 Object.defineProperty(__exports, "evWhineFrequencies", { enumerable: true, get: () => evWhineFrequencies });
@@ -207,10 +521,13 @@ Object.defineProperty(__exports, "turboWhistleFrequency", { enumerable: true, ge
 Object.defineProperty(__exports, "superchargerWhineFrequency", { enumerable: true, get: () => superchargerWhineFrequency });
 Object.defineProperty(__exports, "starterFrequency", { enumerable: true, get: () => starterFrequency });
 Object.defineProperty(__exports, "soundProfile", { enumerable: true, get: () => soundProfile });
+Object.defineProperty(__exports, "workletSource", { enumerable: true, get: () => workletSource });
 Object.defineProperty(__exports, "EngineSound", { enumerable: true, get: () => EngineSound });
 Object.defineProperty(__exports, "STARTER_RPM", { enumerable: true, get: () => STARTER_RPM });
 // Motor sesi sentezi (Web Audio API, ses dosyası yok) — yeniden kullanılabilir modül (oyunlar da kullanacak).
 //
+// Sentez src/audio/engineSynth.js'te (silindir ateşleme darbeleri + egzoz rezonansı; EV: elektromanyetik/inverter/dişli
+// vınlaması). Tarayıcıda AudioWorklet içinde (Blob URL ile, file:// uyumlu), olmazsa ScriptProcessor ile çalışır.
 // Temel fikir: 4 zamanlı motorda her silindir 2 turda bir ateşler →
 //   ateşleme frekansı f₀ = (n / 60) · (z / 2)   [Hz]   (n: d/dk, z: silindir sayısı)
 // Wankel: her rotor milin her turunda bir kez ateşler → f₀ = (n / 60) · rotor = (n / 60) · (z / 2) / 1,5
@@ -222,6 +539,7 @@ Object.defineProperty(__exports, "STARTER_RPM", { enumerable: true, get: () => S
 //   const s = new EngineSound({ AudioContextClass: window.AudioContext });  // kullanıcı hareketinden SONRA
 //   s.setEngine(engine);  s.update({ rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1 });
 //   s.setVolume(0.6);  s.setEnabled(false);  s.dispose();
+const { EngineSynth, buildSynthProfile } = __require("src/audio/engineSynth.js");
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -274,212 +592,106 @@ function soundProfile(engine) {
 
 // ---------- Ses grafiği ----------
 
+// Worklet kaynak kodu: sentezleyici sınıfı + işlemci (tek dosya, Blob URL olarak yüklenir)
+function workletSource() {
+  return `${EngineSynth.toString()}
+class EngineSynthProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.s = new EngineSynth(sampleRate);
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d.profile !== undefined) this.s.setProfile(d.profile);
+      if (d.params) this.s.setParams(d.params);
+    };
+  }
+  process(inputs, outputs) {
+    const o = outputs[0] && outputs[0][0];
+    if (o) this.s.process(o, o.length);
+    return true;
+  }
+}
+registerProcessor('engine-synth', EngineSynthProcessor);
+`;
+}
+
 class EngineSound {
   constructor({ AudioContextClass = (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) || null, context = null } = {}) {
     this.ctx = context || (AudioContextClass ? new AudioContextClass() : null);
     if (!this.ctx) throw new Error('Web Audio desteklenmiyor');
     this.engine = null;
-    this.nodes = null;
     this.volume = 0.6;
     this.enabled = true;
-    this.lastThrottle = 0;
+    this.mode = null;
+    this.node = null;
+    this.synth = null;
+    this.profile = null;
+    this.params = null;
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
     this.comp = this.ctx.createDynamicsCompressor ? this.ctx.createDynamicsCompressor() : null;
     if (this.comp) { this.master.connect(this.comp); this.comp.connect(this.ctx.destination); } else this.master.connect(this.ctx.destination);
-    this.noiseBuf = this.makeNoise();
     this.applyVolume();
+    this.ready = this.init();
   }
 
-  makeNoise() {
-    const len = Math.floor(this.ctx.sampleRate * 2);
-    const b = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = b.getChannelData(0);
-    let seed = 12345;
-    for (let i = 0; i < len; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; d[i] = (seed / 0x3fffffff) - 1; }
-    return b;
+  async init() {
+    try {
+      if (!this.ctx.audioWorklet || typeof Blob === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL || typeof AudioWorkletNode === 'undefined') throw new Error('worklet yok');
+      // Önce Blob URL; file:// altında Chrome Blob'u reddeder → data: URL ile yeniden dene
+      const src = workletSource();
+      const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+      try { await this.ctx.audioWorklet.addModule(url); } catch { await this.ctx.audioWorklet.addModule(`data:application/javascript,${encodeURIComponent(src)}`); }
+      URL.revokeObjectURL(url);
+      this.node = new AudioWorkletNode(this.ctx, 'engine-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+      this.mode = 'worklet';
+    } catch (err) {
+      // Yedek: ana iş parçacığında ScriptProcessor (eski ama her yerde çalışır)
+      this.synth = new EngineSynth(this.ctx.sampleRate);
+      const sp = this.ctx.createScriptProcessor(1024, 0, 1);
+      sp.onaudioprocess = ev => this.synth.process(ev.outputBuffer.getChannelData(0));
+      this.node = sp;
+      this.mode = 'script';
+    }
+    this.node.connect(this.master);
+    if (this.profile) this.post({ profile: this.profile });
+    if (this.params) this.post({ params: this.params });
+    return this.mode;
   }
 
-  noise() {
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    s.loop = true;
-    return s;
-  }
-
-  osc(type, f) {
-    const o = this.ctx.createOscillator();
-    o.type = type;
-    o.frequency.value = f;
-    return o;
-  }
-
-  gain(v = 0) {
-    const g = this.ctx.createGain();
-    g.gain.value = v;
-    return g;
-  }
-
-  filter(type, f, q = 0.8) {
-    const fl = this.ctx.createBiquadFilter();
-    fl.type = type;
-    fl.frequency.value = f;
-    fl.Q.value = q;
-    return fl;
+  post(msg) {
+    if (this.mode === 'worklet') this.node.port.postMessage(msg);
+    else if (this.synth) {
+      if (msg.profile !== undefined) this.synth.setProfile(msg.profile);
+      if (msg.params) this.synth.setParams(msg.params);
+    }
   }
 
   setEngine(engine) {
     if (engine === this.engine) return;
-    this.teardown();
     this.engine = engine;
-    if (!engine) return;
-    const P = soundProfile(engine);
-    const N = { profile: P, sources: [], harm: [] };
-    const out = this.gain(0); // motor seviyesi (durum + yük)
-    out.connect(this.master);
-    N.out = out;
-    const start = n => { n.start(); N.sources.push(n); return n; };
-
-    if (P.kind === 'ev') {
-      N.whine = start(this.osc('sine', 100));
-      N.whineG = this.gain(0);
-      N.whine.connect(N.whineG); N.whineG.connect(out);
-      N.elec = start(this.osc('triangle', 50));
-      N.elecG = this.gain(0);
-      N.elec.connect(N.elecG); N.elecG.connect(out);
-      N.inv = start(this.osc('sine', 7800)); // inverter anahtarlama tonu (çok hafif)
-      N.invG = this.gain(0);
-      N.inv.connect(N.invG); N.invG.connect(out);
-      this.nodes = N;
-      return;
-    }
-    // Harmonikler → alçak geçiren süzgeç
-    N.lp = this.filter('lowpass', P.cutoff, 0.9);
-    N.lp.connect(out);
-    for (const [k, a] of P.harmonics) {
-      const o = start(this.osc(k === 1 ? P.wave : 'sine', 50 * k));
-      const g = this.gain(a * (k === 1 ? 0.5 : 0.35));
-      o.connect(g); g.connect(N.lp);
-      N.harm.push({ o, k });
-    }
-    if (P.sub) {
-      N.sub = start(this.osc('triangle', 25));
-      N.subG = this.gain(P.sub * 0.45);
-      N.sub.connect(N.subG); N.subG.connect(N.lp);
-    }
-    // Egzoz darbesi: gürültü × (f₀ ritminde kare dalga)
-    const nz = start(this.noise());
-    N.exBp = this.filter('bandpass', 260, 0.7);
-    N.exAm = this.gain(P.noise * 0.25);
-    N.exLfo = start(this.osc('square', 50));
-    N.exLfoG = this.gain(P.noise * 0.25);
-    N.exLfo.connect(N.exLfoG); N.exLfoG.connect(N.exAm.gain);
-    nz.connect(N.exBp); N.exBp.connect(N.exAm); N.exAm.connect(out);
-    if (P.clatter) {
-      N.clBp = this.filter('bandpass', 2600, 1.2);
-      N.clAm = this.gain(0);
-      N.clLfo = start(this.osc('square', 50));
-      N.clLfoG = this.gain(P.clatter * 0.18);
-      N.clLfo.connect(N.clLfoG); N.clLfoG.connect(N.clAm.gain);
-      nz.connect(N.clBp); N.clBp.connect(N.clAm); N.clAm.connect(out);
-    }
-    if (P.turbo || P.supercharger) {
-      N.tu = start(this.osc('sine', 3000));
-      N.tuG = this.gain(0);
-      N.tu.connect(N.tuG); N.tuG.connect(this.master);
-    }
-    if (P.turbo) {
-      // "Psşt": gaz kesilince basınç tahliye valfi (blow-off) — yüksek geçiren gürültü patlaması
-      N.bovHp = this.filter('highpass', 1800, 0.7);
-      N.bovG = this.gain(0);
-      nz.connect(N.bovHp); N.bovHp.connect(N.bovG); N.bovG.connect(this.master);
-    }
-    // Marş motoru vınlaması
-    N.st = start(this.osc('sawtooth', starterFrequency()));
-    N.stLp = this.filter('lowpass', 700, 1);
-    N.stG = this.gain(0);
-    N.st.connect(N.stLp); N.stLp.connect(N.stG); N.stG.connect(this.master);
-    this.nodes = N;
+    this.profile = buildSynthProfile(engine);
+    this.post({ profile: this.profile });
   }
 
-  teardown() {
-    if (!this.nodes) return;
-    for (const s of this.nodes.sources) { try { s.stop(); } catch { /* zaten durmuş */ } }
-    try { this.nodes.out.disconnect(); } catch { /* yok say */ }
-    for (const k of ['tuG', 'bovG', 'stG']) if (this.nodes[k]) { try { this.nodes[k].disconnect(); } catch { /* yok say */ } }
-    this.nodes = null;
+  // { rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1, kmh }
+  update(params = {}) {
+    this.params = { ...this.params, ...params };
+    this.post({ params });
   }
 
-  // Parametre yumuşak geçişi (tıkırtısız)
-  ramp(param, v, tau = 0.04) {
+  silence() {
+    this.update({ state: 'off', throttle: 0, load: 0, kmh: 0 });
+  }
+
+  ramp(param, v, tau = 0.05) {
     const t = this.ctx.currentTime;
     if (param.setTargetAtTime) param.setTargetAtTime(v, t, tau);
     else param.value = v;
   }
 
-  update({ rpm = 0, load = 0, throttle = load, state = 'run', boost = 0 } = {}) {
-    const N = this.nodes;
-    const e = this.engine;
-    if (!N || !e) return;
-    const P = N.profile;
-    const L = clamp(load, 0, 1);
-    if (P.kind === 'ev') {
-      const on = state === 'run';
-      const [fs, fe] = evWhineFrequencies(e, rpm);
-      const sp = clamp(Math.abs(rpm) / (e.maxRpm || 16000), 0, 1);
-      this.ramp(N.whine.frequency, Math.max(20, fs));
-      this.ramp(N.elec.frequency, Math.max(20, fe));
-      this.ramp(N.whineG.gain, on ? (0.04 + 0.22 * L) * Math.min(1, sp * 8) : 0);
-      this.ramp(N.elecG.gain, on ? 0.05 * Math.min(1, sp * 6) : 0);
-      this.ramp(N.invG.gain, on ? 0.006 + 0.01 * L : 0);
-      this.ramp(N.out.gain, on ? 0.9 : 0, 0.1);
-      return;
-    }
-    const crank = state === 'crank';
-    const run = state === 'run';
-    const n = crank ? STARTER_RPM : rpm;
-    const f0 = Math.max(4, firingFrequency(e, n));
-    for (const { o, k } of N.harm) this.ramp(o.frequency, f0 * k);
-    if (N.sub) this.ramp(N.sub.frequency, f0 / 2);
-    this.ramp(N.exLfo.frequency, f0);
-    this.ramp(N.exBp.frequency, clamp(120 + f0 * 1.6, 120, 2400));
-    if (N.clLfo) {
-      this.ramp(N.clLfo.frequency, f0);
-      this.ramp(N.clAm.gain, run ? P.clatter * (0.12 + 0.08 * (1 - L)) : 0);
-    }
-    this.ramp(N.lp.frequency, P.cutoff + P.cutoffLoad * L + f0 * 2);
-    // Seviye: rölantide sakin, yük ve devirle artar; marşta alçak
-    const level = run ? 0.35 + 0.45 * L + 0.2 * clamp(rpm / (e.redline || 7000), 0, 1) : crank ? 0.22 : 0;
-    this.ramp(N.out.gain, level, run || crank ? 0.05 : 0.25);
-    this.ramp(N.stG.gain, crank ? 0.12 : 0, 0.03);
-    if (N.tu) {
-      const tf = P.supercharger ? superchargerWhineFrequency(rpm) : turboWhistleFrequency(boost);
-      this.ramp(N.tu.frequency, Math.min(12000, tf));
-      this.ramp(N.tuG.gain, run ? (P.supercharger ? 0.012 * L * clamp(rpm / 4000, 0, 1.5) : 0.03 * clamp(boost, 0, 1) ** 1.5) : 0, 0.15);
-    }
-    if (N.bovG && run && this.lastThrottle > 0.5 && throttle < 0.15 && boost > 0.3) this.blowOff(boost);
-    this.lastThrottle = throttle;
-  }
-
-  blowOff(boost) {
-    const g = this.nodes.bovG.gain;
-    const t = this.ctx.currentTime;
-    if (g.cancelScheduledValues) g.cancelScheduledValues(t);
-    if (g.setValueAtTime) {
-      g.setValueAtTime(0, t);
-      g.linearRampToValueAtTime(0.25 * boost, t + 0.02);
-      g.setTargetAtTime(0, t + 0.05, 0.12);
-    }
-  }
-
-  silence() {
-    if (this.nodes) this.ramp(this.nodes.out.gain, 0, 0.1);
-    if (this.nodes && this.nodes.tuG) this.ramp(this.nodes.tuG.gain, 0, 0.1);
-    if (this.nodes && this.nodes.stG) this.ramp(this.nodes.stG.gain, 0, 0.05);
-  }
-
   applyVolume() {
-    this.ramp(this.master.gain, this.enabled ? this.volume * 0.5 : 0, 0.05);
+    this.ramp(this.master.gain, this.enabled ? this.volume * 0.9 : 0, 0.05);
   }
 
   setVolume(v) {
@@ -499,7 +711,7 @@ class EngineSound {
   }
 
   dispose() {
-    this.teardown();
+    try { if (this.node) this.node.disconnect(); } catch { /* yok say */ }
     try { this.ctx.close(); } catch { /* yok say */ }
   }
 }
@@ -602,10 +814,11 @@ function feedPowertrain(pt, s) {
   const e = pt.engine;
   feedSound(e, {
     rpm: s.rpm,
-    load: pt.isEV ? Math.max(pt.throttle, pt.brake * 0.6) : s.load || 0,
+    load: pt.isEV ? Math.min(1, Math.abs(s.engineTorque || 0) / (e.peakTorque || 300)) : s.load || 0,
     throttle: pt.throttle,
     state: s.engineState,
     boost: e.boostBar ? s.boostBar / e.boostBar : 0,
+    kmh: s.kmh,
   });
 }
 

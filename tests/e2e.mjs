@@ -3,7 +3,7 @@
 // Kullanım: node tests/e2e.mjs [--out klasör] [--only filtre] [--file]
 //   --file : sayfaları http yerine file:// ile de açar (çift tıklama senaryosu)
 //   --light: açık temada açar · --mobile: 390 px · --perf: kare süresi
-//   Her modda ilk sayfada bir tuş basılır (kullanıcı hareketi) ve motor sesinin AudioContext'i denetlenir.
+//   Her modda ilk sayfada bir tık yapılır (kullanıcı hareketi) ve motor sesinin AudioContext'i denetlenir.
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -128,7 +128,7 @@ async function run() {
   const modes = USE_FILE ? [['http', base], ['file', fileBase]] : [['http', base]];
   for (const [mode, url] of modes) {
     await page.goto(url);
-    await page.keyboard.press('Shift'); // kullanıcı hareketi → AudioContext oluşur
+    await page.click('.topbar', { position: { x: 4, y: 4 } }); // kullanıcı hareketi (tık) → AudioContext başlar
     for (const [name, hash, action] of routes) {
       currentName = `${mode}:${name}`;
       await page.evaluate(h => { location.hash = h; }, hash);
@@ -154,7 +154,9 @@ async function run() {
       console.log(`✓ ${currentName} → ${shot}`);
     }
     const audio = await page.evaluate(() => (window.__sound ? window.__sound.ctx.state : 'yok'));
-    console.log(`  ses (AudioContext): ${audio}`);
+    const smode = await page.evaluate(async () => (window.__sound ? await window.__sound.ready : 'yok'));
+    console.log(`  ses (AudioContext): ${audio}, sentez: ${smode}`);
+    if (smode !== 'worklet' && smode !== 'script') errors.push(`[${mode}] ses sentezi başlamadı: ${smode}`);
     if (audio !== 'running') errors.push(`[${mode}] motor sesi AudioContext durumu: ${audio}`);
   }
   await browser.close();
