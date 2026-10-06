@@ -3,6 +3,7 @@
 // yanal hareket bisiklet modeliyle (hıza duyarlı direksiyon sınırı) hesaplanır.
 import { Powertrain } from '../vehicle/powertrain.js';
 import { bicycleStep, steerLimit, carBox, boxesOverlap, rng, CAR_DIMS } from './physics.js';
+import { carDimsFor, npcVehicle } from '../../data/carStyles.js';
 import { COUNTDOWN, applyClutch, requestShift, countdownStep, countdownText } from './controls.js';
 
 export const LANE_W = 3.6;
@@ -22,6 +23,7 @@ export class DrivingGame {
   reset() {
     const { engine, gearbox, vehicle, seed } = this.cfg;
     this.pt = new Powertrain({ engine, gearbox, vehicle, engineOn: false });
+    this.dims = vehicle ? carDimsFor(vehicle) : CAR_DIMS; // gövde ölçüleri araçla eşleşir
     this.rand = rng(seed);
     this.pose = { x: 0, y: 0, psi: 0 };
     this.delta = 0;
@@ -45,7 +47,9 @@ export class DrivingGame {
     for (const t of this.traffic) if (t.lane === lane && Math.abs(t.y - y) < 22) return null;
     const fast = !slow && this.rand() < 0.35;
     const v = (fast ? 105 + this.rand() * 40 : slow ? 35 + this.rand() * 35 : 45 + this.rand() * 45) / 3.6;
-    const car = { id: this.nextId++, lane, x: LANES[lane], y, v, len: 4.4, width: 1.85, color: TRAFFIC_COLORS[Math.floor(this.rand() * TRAFFIC_COLORS.length)], passed: false };
+    const id = this.nextId++;
+    const dims = carDimsFor(npcVehicle(id)); // görünümle aynı ölçü
+    const car = { id, lane, x: LANES[lane], y, v, len: dims.length, width: dims.width, color: TRAFFIC_COLORS[Math.floor(this.rand() * TRAFFIC_COLORS.length)], passed: false };
     this.traffic.push(car);
     return car;
   }
@@ -73,7 +77,7 @@ export class DrivingGame {
   }
 
   playerBox() {
-    return carBox(this.pose, CAR_DIMS);
+    return carBox(this.pose, this.dims);
   }
 
   trafficBox(t) {
@@ -97,7 +101,7 @@ export class DrivingGame {
     const target = (live ? inp.steer : 0) * lim;
     const rate = 1.6 * dt;
     this.delta += Math.max(-rate, Math.min(rate, target - this.delta));
-    this.pose = bicycleStep(this.pose, v, this.delta, CAR_DIMS.wheelbase, dt);
+    this.pose = bicycleStep(this.pose, v, this.delta, this.dims.wheelbase, dt);
     // Kendiliğinden düzelme (yön açısını yavaşça yola hizala; oyun hissi)
     if (live && Math.abs(inp.steer) < 0.05) this.pose.psi *= Math.exp(-dt * 0.8 * Math.min(1, Math.abs(v) / 10));
     this.time += dt;

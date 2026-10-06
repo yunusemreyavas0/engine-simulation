@@ -70,7 +70,7 @@ export function createDrivingGamePage() {
     game = new DrivingGame({ ...cfg, seed: Math.floor(Math.random() * 1e6) });
     if (!world && !failed) {
       try {
-        world = new DriveWorld(ui.stage, { quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
+        world = new DriveWorld(ui.stage, { vehicle: cfg.vehicle, paint: cfg.paint, quality: (() => { try { return window.localStorage.getItem('mss-3d-quality') || 'high'; } catch { return 'high'; } })() });
         world.viewer.canvas.classList.add('game-canvas');
       } catch (err) {
         failed = true;
@@ -78,6 +78,7 @@ export function createDrivingGamePage() {
         console.warn(err);
       }
     }
+    if (world && world.carKey !== `${cfg.vehicle && cfg.vehicle.id}|${cfg.paint}`) world.setCar(cfg.vehicle, cfg.paint);
     if (world) world.snap = true;
     ui.hud.message(autostart ? '' : '<div class="hud-big">Hazır?</div><div>Başla düğmesine veya <kbd>Boşluk</kbd> tuşuna bas.</div>', autostart ? '' : 'show');
     if (ui.pause) ui.pause.set(false);
