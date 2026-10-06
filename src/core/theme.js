@@ -22,10 +22,10 @@ export const TOKENS = {
 // Açık tema eşleştirmesi (anahtar: küçük harf, boşluksuz). rgba için yalnızca r,g,b eşleşir, alfa korunur.
 const LIGHT_HEX = {
   // arka planlar / paneller
-  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2', '#121418': '#e6eaef',
+  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2',
   '#1c2430': '#eef1f5', '#232d3b': '#e4e9ef', '#2a3544': '#d3dae3', '#1c2633': '#f6f8fb', '#0d131b': '#dde3ea',
   // BİRLİKTE yol sahnesi: gece → gündüz gökyüzü ve tepeler
-  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab',
+  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab', '#26302a': '#a3bb8f',
   // yazılar
   '#e6edf3': '#1b2430', '#c9d4df': '#2f3b48', '#8b98a5': '#5a6877', '#9aa7b5': '#586676', '#ffffff': '#1b2430', '#fff': '#1b2430',
   '#d9dee4': '#3a4654',

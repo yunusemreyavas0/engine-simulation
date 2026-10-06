@@ -6,8 +6,8 @@
 1. R1 revizyonlar (A1–A8): tamamlandı.
 2. R2 yeni motorlar (B1): tamamlandı (9 yeni motor, Wankel kesiti, hibrit elektrik desteği).
 3. R3 ses (B3) + tema (B4): tamamlandı.
-4. R4 BİRLİKTE yol görünümü (B5): sırada.
-5. R5 cila, README, ekran görüntüleri, PR: bekliyor.
+4. R4 BİRLİKTE yol görünümü (B5): tamamlandı.
+5. R5 cila, README, ekran görüntüleri, PR: sırada.
 
 ## 2. tur durum
 - [x] A1 BİRLİKTE yan görünümde kırmızı spor coupe (`src/render/sportsCar.js`, logo/amblem yok; arka görünüm de hazır)
@@ -25,6 +25,9 @@
   `src/ui/soundControl.js`: sağ üstte aç/kapat + düzey (localStorage), ilk kullanıcı hareketinden sonra başlar. `tests/sound.test.mjs`.
 - [x] B4 Tema: `src/core/theme.js` (Koyu/Açık, sistem varsayılanı, localStorage try/catch, `TH` belirteçleri, `themeContext` ile canvas
   renk eşleştirmesi), sağ üstte düğme, açık tema CSS değişkenleri. `tests/theme.test.mjs` (kontrast denetimi dahil).
+- [x] B5 BİRLİKTE: "Yandan" / "Arkadan (yol)" geçişi (düğme + `V` tuşu). Arkadan görünüm `src/render/roadRearScene.js`: 3 şeritli
+  perspektif yol, kayan şerit çizgileri ve mesafe direkleri, arkadan coupe (fren/geri lambası, patinaj dumanı), kuvvet okları
+  (√F ölçekli) + kuvvet dengesi çubuğu, hız/0–100. Gösterge paneli ve tork zinciri iki görünümde de aynı.
 - [x] A8 Kontak: motor kapalı başlar, "Motoru çalıştır/Durdur" + `K` tuşu, marş ~200 d/dk (dizel 1,4 s, benzinli 0,8 s), EV'de "Hazır"
 
 ## A6 inceleme (devir sınırlayıcı)

@@ -63,6 +63,7 @@ export const ROUTES = [
   ['sanziman-otomatik', '#/sanziman/otomatik', ACT.auto],
   ['sanziman-otomatik9', '#/sanziman/otomatik/9', ACT.auto],
   ['birlikte', '#/birlikte', ACT.combined],
+  ['birlikte-arka', '#/birlikte', `${ACT.combined} window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' })); ${wait}`],
   ['sozluk', '#/sozluk'],
   ['formuller', '#/formuller'],
 ];

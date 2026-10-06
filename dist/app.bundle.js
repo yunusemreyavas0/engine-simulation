@@ -88,10 +88,10 @@ const TOKENS = {
 // Açık tema eşleştirmesi (anahtar: küçük harf, boşluksuz). rgba için yalnızca r,g,b eşleşir, alfa korunur.
 const LIGHT_HEX = {
   // arka planlar / paneller
-  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2', '#121418': '#e6eaef',
+  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2',
   '#1c2430': '#eef1f5', '#232d3b': '#e4e9ef', '#2a3544': '#d3dae3', '#1c2633': '#f6f8fb', '#0d131b': '#dde3ea',
   // BİRLİKTE yol sahnesi: gece → gündüz gökyüzü ve tepeler
-  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab',
+  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab', '#26302a': '#a3bb8f',
   // yazılar
   '#e6edf3': '#1b2430', '#c9d4df': '#2f3b48', '#8b98a5': '#5a6877', '#9aa7b5': '#586676', '#ffffff': '#1b2430', '#fff': '#1b2430',
   '#d9dee4': '#3a4654',
@@ -9062,7 +9062,7 @@ const RED_LIGHT = '#ff5a52';
 function drawSportWheel(ctx, x, y, r, angle, edge = null) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
   if (edge) {
     ctx.strokeStyle = edge;
@@ -9072,7 +9072,7 @@ function drawSportWheel(ctx, x, y, r, angle, edge = null) {
   // Jant
   const rr = r * 0.68;
   const g = ctx.createRadialGradient(-rr * 0.3, -rr * 0.3, rr * 0.1, 0, 0, rr);
-  g.addColorStop(0, '#d9dee4');
+  g.addColorStop(0, '#dadfe5');
   g.addColorStop(1, '#6d7681');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.fill();
@@ -9171,7 +9171,7 @@ function drawCoupeSide(ctx, opts) {
   ctx.lineWidth = 1;
   ctx.beginPath(); m(0.78, 0.92); l(0.72, 0.3); m(-0.42, 1.0); l(-0.5, 0.33); ctx.stroke();
   // Ön difüzör / splitter
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   ctx.beginPath(); m(1.75, 0.16); l(2.28, 0.16); l(2.3, 0.22); l(1.8, 0.24); ctx.closePath(); ctx.fill();
   // Arka difüzör
   ctx.beginPath(); m(-2.25, 0.18); l(-1.85, 0.18); l(-1.85, 0.3); l(-2.25, 0.36); ctx.closePath(); ctx.fill();
@@ -9211,7 +9211,7 @@ function drawCoupeSide(ctx, opts) {
   ctx.beginPath(); ctx.ellipse(...P(-2.24, 0.78), 0.035 * ppm, 0.06 * ppm, 0, 0, TAU); ctx.fill();
   ctx.shadowBlur = 0;
   if (reverse) {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fffef8';
     ctx.beginPath(); ctx.ellipse(...P(-2.25, 0.62), 0.03 * ppm, 0.04 * ppm, 0, 0, TAU); ctx.fill();
   }
   // Egzoz ucu
@@ -9233,7 +9233,7 @@ function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(cx, groundY + 2, (w + 0.15) * ppm, 0.1 * ppm, 0, 0, TAU); ctx.fill();
   // Lastikler
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   for (const s of [-1, 1]) {
     const [x, y] = P(s * (COUPE.trackRear / 2), 0.33);
     ctx.beginPath(); ctx.roundRect(x - 0.15 * ppm, y - 0.33 * ppm, 0.3 * ppm, 0.66 * ppm, 0.06 * ppm); ctx.fill();
@@ -9289,7 +9289,7 @@ function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
     }
   }
   if (reverse) {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#fffef8';
     const [x, y] = P(0, 0.55);
     ctx.fillRect(x - 0.12 * ppm, y - 0.02 * ppm, 0.24 * ppm, 0.04 * ppm);
   }
@@ -9358,7 +9358,7 @@ function drawRoadScene(view, s) {
   ctx.fillRect(-W * 1.5, 0, W * 3, 4);
   // Şerit çizgileri ve mesafe direkleri
   const off = (s.distance * ppm) % (ppm * 6);
-  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#d9dee4';
+  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
   for (let x = -W * 1.5 - off; x < W * 1.5; x += ppm * 6) ctx.fillRect(x, 14, ppm * 3, 3);
   const postStep = 25;
   const first = Math.floor((s.distance - 40) / postStep) * postStep;
@@ -9442,6 +9442,196 @@ function drawRoadScene(view, s) {
     ctx.textAlign = 'left';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillText(`PATİNAJ! kayma %${fmt(s.slip * 100, 0)}`, 12, 22);
+  }
+  ctx.restore();
+}
+
+};
+__defs["src/render/roadRearScene.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawRoadRearScene", { enumerable: true, get: () => drawRoadRearScene });
+// Yol görünümü (arkadan): 3 şeritli yol perspektifte, araç arkadan görünür.
+// Perspektif izdüşüm: kamera yüksekliği h_k, odak f → yerdeki (X, z) noktası ekranda
+//   x = x₀ + f·X / z ,  y = y_ufuk + f·h_k / z
+// Şerit çizgileri ve mesafe direkleri aracın aldığı yola göre kayar. Kuvvetler oklarla gösterilir:
+// ileri (ekranda yukarı) çekiş, geri (aşağı) dirençler.
+const { fmt } = __require("src/core/format.js");
+const { clamp, TAU } = __require("src/core/math.js");
+const { COUPE, drawCoupeRear } = __require("src/render/sportsCar.js");
+
+const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
+const LANE_W = 3.5; // m
+const CAM_H = 1.9; // m (araç arkasından ve biraz yukarıdan)
+const CAR_Z = 7.5; // kameradan aracın arka tamponuna uzaklık [m]
+
+// s: drawRoadScene ile aynı veri
+function drawRoadRearScene(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  // Eğim: yokuş yukarıda ufuk aşağı iner (yol önümüzde yükselir)
+  const horizon = H * 0.36 + clamp(Math.tan(s.gradeRad || 0) * H * 1.2, -H * 0.12, H * 0.16);
+  const f = Math.min(W * 1.3, H * 2.4);
+  const narrow = W < 560;
+  const x0 = W / 2;
+  const proj = (X, z) => [x0 + (f * X) / z, horizon + (f * CAM_H) / z];
+  ctx.save();
+  // Gökyüzü ve tepeler (tema eşleştirmesiyle açık temada gündüz)
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, '#0d1520');
+  sky.addColorStop(1, '#1a2533');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, horizon + 1);
+  ctx.fillStyle = '#18222e';
+  const par = (s.distance * 0.4) % 260;
+  ctx.beginPath();
+  ctx.moveTo(0, horizon);
+  for (let x = -par - 260; x < W + 260; x += 130) ctx.quadraticCurveTo(x + 65, horizon - 26 - (Math.abs(x) % 3) * 6, x + 130, horizon);
+  ctx.lineTo(W, horizon);
+  ctx.fill();
+  // Yol kenarı (çim/toprak)
+  ctx.fillStyle = s.surface === 'kar' ? '#dfe7ef' : '#26302a';
+  ctx.fillRect(0, horizon, W, H - horizon);
+  // Yol (3 şerit, ortadaki şeritte gidiyoruz)
+  const half = (LANE_W * 3) / 2 + 0.5;
+  const zNear = 1.2;
+  const zFar = 400;
+  const [lnx, lny] = proj(-half, zNear);
+  const [rnx] = proj(half, zNear);
+  const [lfx, lfy] = proj(-half, zFar);
+  const [rfx] = proj(half, zFar);
+  ctx.fillStyle = SURF_COL[s.surface] || SURF_COL.kuru;
+  ctx.beginPath(); ctx.moveTo(lnx, lny); ctx.lineTo(rnx, lny); ctx.lineTo(rfx, lfy); ctx.lineTo(lfx, lfy); ctx.closePath(); ctx.fill();
+  // Kenar çizgileri (sürekli) ve şerit çizgileri (kesikli, kayan)
+  const lineCol = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
+  ctx.fillStyle = lineCol;
+  const strip = (X, z1, z2, w) => {
+    const [a1, b1] = proj(X - w / 2, z1);
+    const [a2] = proj(X + w / 2, z1);
+    const [c1, d1] = proj(X - w / 2, z2);
+    const [c2] = proj(X + w / 2, z2);
+    ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b1); ctx.lineTo(c2, d1); ctx.lineTo(c1, d1); ctx.closePath(); ctx.fill();
+  };
+  strip(-half + 0.25, zNear, zFar, 0.15);
+  strip(half - 0.25, zNear, zFar, 0.15);
+  const dash = 12; // m (3 m çizgi + 9 m boşluk)
+  const off = ((s.distance % dash) + dash) % dash;
+  for (const X of [-LANE_W / 2, LANE_W / 2]) {
+    for (let z = zNear - off + dash; z < 160; z += dash) {
+      const z1 = Math.max(zNear, z);
+      const z2 = z + 3;
+      if (z2 > zNear) strip(X, z1, z2, 0.13);
+    }
+  }
+  // Mesafe direkleri (25 m'de bir, sağ kenarda)
+  const postStep = 25;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const camDist = s.distance - CAR_Z; // kameranın yoldaki konumu
+  for (let d = Math.ceil((camDist + 2) / postStep) * postStep; d < camDist + 220; d += postStep) {
+    const z = d - camDist;
+    const [px, py] = proj(half + 1.2, z);
+    const hp = (f * 1.2) / z;
+    ctx.fillStyle = '#56657a';
+    ctx.fillRect(px - Math.max(1, hp * 0.05), py - hp, Math.max(2, hp * 0.1), hp);
+    if (z < 70) {
+      ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
+      ctx.fillText(`${fmt(d, 0)} m`, px, py - hp - 4);
+    }
+  }
+  // Araç (ortadaki şerit). Hızlanırken burnu kalkar → arka hafifçe çöker
+  const ppm = f / CAR_Z;
+  const [cx, gy] = proj(0, CAR_Z);
+  const squat = clamp(s.accel * 0.004, -0.05, 0.05) * ppm;
+  // Patinaj dumanı (arka tekerlekler)
+  const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
+  if (rearDrive && s.slip > 0.15) {
+    for (let i = 0; i < 6; i++) {
+      for (const side of [-1, 1]) {
+        const ph = (s.distance * 3 + i * 0.7) % 4;
+        ctx.fillStyle = `rgba(200,205,210,${0.35 * (1 - ph / 4)})`;
+        ctx.beginPath();
+        ctx.arc(cx + side * (COUPE.trackRear / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.save();
+  ctx.translate(0, squat);
+  drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
+  ctx.restore();
+
+  // Kuvvet okları: yukarı = ileri (çekiş), aşağı = geri (dirençler)
+  // Ok uzunluğu √F ile ölçeklenir: küçük dirençler de görünür (10 kN ≈ tuvalin %30'u)
+  const k = Math.min(H * 0.3, 150) / 100;
+  const vArrow = (x, y, F, color, label, align) => {
+    const len = clamp(Math.sign(F) * Math.sqrt(Math.abs(F)) * k, -H * 0.34, H * 0.34);
+    if (Math.abs(len) < 3) return;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - len); ctx.stroke();
+    const d = Math.sign(len);
+    ctx.beginPath(); ctx.moveTo(x, y - len - d * 9); ctx.lineTo(x - 7, y - len + d * 2); ctx.lineTo(x + 7, y - len + d * 2); ctx.closePath(); ctx.fill();
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + (align === 'left' ? 10 : -10), y - len / 2);
+  };
+  const F = s.forces;
+  const dir = s.kmh < -0.5 ? -1 : 1;
+  const top = gy - 1.25 * ppm + squat;
+  const wX = (COUPE.width / 2) * ppm;
+  vArrow(cx, top - 4, F.traction, '#3fcf6e', `Çekiş ${fmt(F.traction / 1000, 2)} kN`, 'left');
+  vArrow(cx - wX - 22, gy - 0.6 * ppm, -dir * F.aero, '#6fb6ff', `Hava ${fmt(F.aero, 0)} N`, 'right');
+  vArrow(cx + wX + 22, gy - 0.6 * ppm, -dir * Math.abs(F.rolling), '#9aa5b1', `${narrow ? 'Yuv.' : 'Yuvarlanma'} ${fmt(Math.abs(F.rolling), 0)} N`, 'left');
+  if (Math.abs(F.grade) > 20) vArrow(cx - wX - 90, gy - 0.6 * ppm, -F.grade, '#b48cff', `Eğim ${fmt(F.grade, 0)} N`, 'right');
+  ctx.restore();
+
+  // Sol üst: kuvvet dengesi çubuğu (net kuvvet → ivme)
+  // Net kuvvet (ileri yön pozitif): çekiş − hava − yuvarlanma − eğim
+  const resist = Math.abs(F.aero) + Math.abs(F.rolling) + Math.max(0, F.grade * dir);
+  const net = F.traction - dir * (Math.abs(F.aero) + Math.abs(F.rolling)) - F.grade;
+  ctx.save();
+  ctx.fillStyle = 'rgba(13,17,23,0.75)';
+  const fw = narrow ? 150 : 196;
+  ctx.fillRect(8, 8, fw, 62);
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#c9d4df';
+  ctx.fillText('Kuvvet dengesi', 16, 20);
+  const maxF = Math.max(2000, Math.abs(F.traction), resist);
+  const bw = fw - 16;
+  ctx.fillStyle = '#3fcf6e';
+  ctx.fillRect(16, 30, (bw * Math.max(0, F.traction * dir)) / maxF, 9);
+  ctx.fillStyle = '#ff6b6b';
+  ctx.fillRect(16, 42, (bw * resist) / maxF, 9);
+  ctx.fillStyle = '#8b98a5';
+  ctx.font = '11px system-ui, sans-serif';
+  const verdict = Math.abs(net) < 50 ? 'sabit hız' : net * dir > 0 ? 'hızlanır' : 'yavaşlar';
+  ctx.fillText(`net ${fmt(net / 1000, 2)} kN → ${verdict}`, 16, 61);
+  ctx.restore();
+
+  // Sağ üst: hız ve 0–100
+  ctx.save();
+  ctx.fillStyle = 'rgba(13,17,23,0.75)';
+  const sw = narrow ? 128 : 200;
+  ctx.fillRect(W - sw - 10, 8, sw, 74);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#e6edf3';
+  ctx.font = `700 ${narrow ? 20 : 28}px system-ui, sans-serif`;
+  ctx.fillText(`${fmt(Math.abs(s.kmh), 0)} km/h`, W - 18, narrow ? 32 : 40);
+  ctx.font = `${narrow ? 10 : 12}px system-ui, sans-serif`;
+  ctx.fillStyle = '#8b98a5';
+  const t = s.timer;
+  const tTxt = t.state === 'run' ? `0–100: ${fmt(t.now, 1)} s…` : t.result ? `0–100: ${fmt(t.result, 2)} s` : narrow ? '0–100: tam gaz ver' : '0–100: dururken tam gaz ver';
+  ctx.fillText(tTxt, W - 18, 58);
+  ctx.fillText(narrow ? `${fmt(s.distance, 0)} m · eğim %${fmt(Math.tan(s.gradeRad) * 100, 0)}` : `Yol: ${fmt(s.distance, 0)} m · eğim %${fmt(Math.tan(s.gradeRad) * 100, 0)}`, W - 18, 74);
+  if (s.tcs || s.slip > 0.15) {
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = s.tcs ? '#f5b041' : '#ff8a3c';
+    ctx.fillText(s.tcs ? 'ASR (çekiş kontrolü) devrede' : `PATİNAJ! kayma %${fmt(s.slip * 100, 0)}`, W / 2, narrow ? 92 : 20);
   }
   ctx.restore();
 }
@@ -9548,6 +9738,7 @@ const { hShifter } = __require("src/ui/shifter.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
 const { drawRoadScene } = __require("src/render/roadScene.js");
+const { drawRoadRearScene } = __require("src/render/roadRearScene.js");
 const { Powertrain, clutchEngagement } = __require("src/vehicle/powertrain.js");
 const { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } = __require("src/vehicle/traction.js");
 const { axleLoads } = __require("src/vehicle/vehicle.js");
@@ -9563,7 +9754,7 @@ function createCombinedPage() {
   const S = {
     engineId: '14tsi', gbId: 'manuel', vehId: 'kompakt', surface: 'kuru', grade: 0, tcs: true,
     throttle: 0, brake: 0, clutchRest: 0, clutchHold: false, clutchRamp: 0, gasKey: false, brakeKey: false, gasRamp: 0, brakeRamp: 0,
-    speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
+    view: 'side', speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
   };
   let pt = null;
   let snap = null;
@@ -9659,13 +9850,22 @@ function createCombinedPage() {
           h('div', { class: 'btn-row' }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => rebuild()),
             segmented({ value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }] }).el))),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>V</kbd> yandan/arkadan görünüm, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
         '<kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu).') }),
       ui.msg));
 
     // ---------- Sahne ----------
-    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler' });
+    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler (arkadan görünümde uzunluk √F) · <kbd>V</kbd> görünüm' });
+    ui.viewSeg = segmented({
+      value: S.view, label: 'Görünüm',
+      options: [{ value: 'side', label: 'Yandan' }, { value: 'rear', label: 'Arkadan (yol)' }],
+      onChange: v => setView(v),
+    });
+    scCard.appendChild(h('div', { class: 'btn-row', style: { marginBottom: '8px' } }, ui.viewSeg.el));
     const sceneView = createCanvas(scCard, { aspect: 4.4, minHeight: 220, maxHeight: 300 });
+    // Arkadan yol görünümü: perspektif için daha yüksek tuval
+    const rearView = createCanvas(scCard, { aspect: 2.3, minHeight: 280, maxHeight: 460 });
+    rearView.wrap.style.display = 'none';
     root.appendChild(h('div', { style: { marginTop: '14px' } }, scCard));
 
     // ---------- Gösterge + tork zinciri ----------
@@ -9713,14 +9913,15 @@ function createCombinedPage() {
     charts.tr = new Chart(trView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Çekiş kuvveti [kN]', yTickFormat: v => fmt(v, 0) });
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
     charts.hi = new Chart(histView, { xLabel: 'Zaman [s]', yLabel: 'Hız [km/h]', y2Label: 'Devir [d/dk]', xMin: -30, xMax: 0, y2Min: 0, y2Max: 8000, xTickFormat: v => fmt(v, 0) });
-    views = [sceneView, gaugeView, trView, tqView, histView];
-    Object.assign(ui, { sceneView, gaugeView });
+    views = [sceneView, rearView, gaugeView, trView, tqView, histView];
+    Object.assign(ui, { sceneView, rearView, gaugeView });
     rebuild();
 
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'k') { pt.toggleEngine(); return; }
+      if (k === 'v') { setView(S.view === 'side' ? 'rear' : 'side'); return; }
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }
       if (k === 'c') { hold(true); return; }
@@ -9775,12 +9976,20 @@ function createCombinedPage() {
     }
   }
 
+  function setView(v) {
+    S.view = v;
+    ui.sceneView.wrap.style.display = v === 'side' ? '' : 'none';
+    ui.rearView.wrap.style.display = v === 'rear' ? '' : 'none';
+    (v === 'side' ? ui.sceneView : ui.rearView).resize();
+    if (ui.viewSeg) ui.viewSeg.set(v);
+  }
+
   function draw() {
     if (ui.ign) ui.ign.update();
     const s = snap;
     const veh = pt.veh;
     const timer = { ...s.timer, now: s.timer.state === 'run' ? s.time - s.timer.t0 : 0 };
-    drawRoadScene(ui.sceneView, {
+    (S.view === 'rear' ? drawRoadRearScene : drawRoadScene)(S.view === 'rear' ? ui.rearView : ui.sceneView, {
       distance: s.distance, kmh: s.kmh, accel: s.accel, gradeRad: pt.grade, wheelAngleDrive: S.wheelA, wheelAngleFree: S.freeA,
       slip: s.slip, drive: veh.drive, surface: S.surface, timer, tcs: s.tcsActive, brakeOn: pt.brake > 0.02, reverse: s.gear === 'R',
       forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke,

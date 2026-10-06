@@ -16,7 +16,7 @@ const RED_LIGHT = '#ff5a52';
 export function drawSportWheel(ctx, x, y, r, angle, edge = null) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
   if (edge) {
     ctx.strokeStyle = edge;
@@ -26,7 +26,7 @@ export function drawSportWheel(ctx, x, y, r, angle, edge = null) {
   // Jant
   const rr = r * 0.68;
   const g = ctx.createRadialGradient(-rr * 0.3, -rr * 0.3, rr * 0.1, 0, 0, rr);
-  g.addColorStop(0, '#d9dee4');
+  g.addColorStop(0, '#dadfe5');
   g.addColorStop(1, '#6d7681');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.fill();
@@ -125,7 +125,7 @@ export function drawCoupeSide(ctx, opts) {
   ctx.lineWidth = 1;
   ctx.beginPath(); m(0.78, 0.92); l(0.72, 0.3); m(-0.42, 1.0); l(-0.5, 0.33); ctx.stroke();
   // Ön difüzör / splitter
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   ctx.beginPath(); m(1.75, 0.16); l(2.28, 0.16); l(2.3, 0.22); l(1.8, 0.24); ctx.closePath(); ctx.fill();
   // Arka difüzör
   ctx.beginPath(); m(-2.25, 0.18); l(-1.85, 0.18); l(-1.85, 0.3); l(-2.25, 0.36); ctx.closePath(); ctx.fill();
@@ -165,7 +165,7 @@ export function drawCoupeSide(ctx, opts) {
   ctx.beginPath(); ctx.ellipse(...P(-2.24, 0.78), 0.035 * ppm, 0.06 * ppm, 0, 0, TAU); ctx.fill();
   ctx.shadowBlur = 0;
   if (reverse) {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fffef8';
     ctx.beginPath(); ctx.ellipse(...P(-2.25, 0.62), 0.03 * ppm, 0.04 * ppm, 0, 0, TAU); ctx.fill();
   }
   // Egzoz ucu
@@ -187,7 +187,7 @@ export function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(cx, groundY + 2, (w + 0.15) * ppm, 0.1 * ppm, 0, 0, TAU); ctx.fill();
   // Lastikler
-  ctx.fillStyle = '#121418';
+  ctx.fillStyle = '#131519';
   for (const s of [-1, 1]) {
     const [x, y] = P(s * (COUPE.trackRear / 2), 0.33);
     ctx.beginPath(); ctx.roundRect(x - 0.15 * ppm, y - 0.33 * ppm, 0.3 * ppm, 0.66 * ppm, 0.06 * ppm); ctx.fill();
@@ -243,7 +243,7 @@ export function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
     }
   }
   if (reverse) {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#fffef8';
     const [x, y] = P(0, 0.55);
     ctx.fillRect(x - 0.12 * ppm, y - 0.02 * ppm, 0.24 * ppm, 0.04 * ppm);
   }

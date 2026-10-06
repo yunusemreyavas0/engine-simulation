@@ -43,7 +43,7 @@ export function drawRoadScene(view, s) {
   ctx.fillRect(-W * 1.5, 0, W * 3, 4);
   // Şerit çizgileri ve mesafe direkleri
   const off = (s.distance * ppm) % (ppm * 6);
-  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#d9dee4';
+  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
   for (let x = -W * 1.5 - off; x < W * 1.5; x += ppm * 6) ctx.fillRect(x, 14, ppm * 3, 3);
   const postStep = 25;
   const first = Math.floor((s.distance - 40) / postStep) * postStep;

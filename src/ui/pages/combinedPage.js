@@ -14,6 +14,7 @@ import { hShifter } from '../shifter.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawRoadScene } from '../../render/roadScene.js';
+import { drawRoadRearScene } from '../../render/roadRearScene.js';
 import { Powertrain, clutchEngagement } from '../../vehicle/powertrain.js';
 import { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } from '../../vehicle/traction.js';
 import { axleLoads } from '../../vehicle/vehicle.js';
@@ -29,7 +30,7 @@ export function createCombinedPage() {
   const S = {
     engineId: '14tsi', gbId: 'manuel', vehId: 'kompakt', surface: 'kuru', grade: 0, tcs: true,
     throttle: 0, brake: 0, clutchRest: 0, clutchHold: false, clutchRamp: 0, gasKey: false, brakeKey: false, gasRamp: 0, brakeRamp: 0,
-    speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
+    view: 'side', speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
   };
   let pt = null;
   let snap = null;
@@ -125,13 +126,22 @@ export function createCombinedPage() {
           h('div', { class: 'btn-row' }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => rebuild()),
             segmented({ value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }] }).el))),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>V</kbd> yandan/arkadan görünüm, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
         '<kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu).') }),
       ui.msg));
 
     // ---------- Sahne ----------
-    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler' });
+    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler (arkadan görünümde uzunluk √F) · <kbd>V</kbd> görünüm' });
+    ui.viewSeg = segmented({
+      value: S.view, label: 'Görünüm',
+      options: [{ value: 'side', label: 'Yandan' }, { value: 'rear', label: 'Arkadan (yol)' }],
+      onChange: v => setView(v),
+    });
+    scCard.appendChild(h('div', { class: 'btn-row', style: { marginBottom: '8px' } }, ui.viewSeg.el));
     const sceneView = createCanvas(scCard, { aspect: 4.4, minHeight: 220, maxHeight: 300 });
+    // Arkadan yol görünümü: perspektif için daha yüksek tuval
+    const rearView = createCanvas(scCard, { aspect: 2.3, minHeight: 280, maxHeight: 460 });
+    rearView.wrap.style.display = 'none';
     root.appendChild(h('div', { style: { marginTop: '14px' } }, scCard));
 
     // ---------- Gösterge + tork zinciri ----------
@@ -179,14 +189,15 @@ export function createCombinedPage() {
     charts.tr = new Chart(trView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Çekiş kuvveti [kN]', yTickFormat: v => fmt(v, 0) });
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
     charts.hi = new Chart(histView, { xLabel: 'Zaman [s]', yLabel: 'Hız [km/h]', y2Label: 'Devir [d/dk]', xMin: -30, xMax: 0, y2Min: 0, y2Max: 8000, xTickFormat: v => fmt(v, 0) });
-    views = [sceneView, gaugeView, trView, tqView, histView];
-    Object.assign(ui, { sceneView, gaugeView });
+    views = [sceneView, rearView, gaugeView, trView, tqView, histView];
+    Object.assign(ui, { sceneView, rearView, gaugeView });
     rebuild();
 
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'k') { pt.toggleEngine(); return; }
+      if (k === 'v') { setView(S.view === 'side' ? 'rear' : 'side'); return; }
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }
       if (k === 'c') { hold(true); return; }
@@ -241,12 +252,20 @@ export function createCombinedPage() {
     }
   }
 
+  function setView(v) {
+    S.view = v;
+    ui.sceneView.wrap.style.display = v === 'side' ? '' : 'none';
+    ui.rearView.wrap.style.display = v === 'rear' ? '' : 'none';
+    (v === 'side' ? ui.sceneView : ui.rearView).resize();
+    if (ui.viewSeg) ui.viewSeg.set(v);
+  }
+
   function draw() {
     if (ui.ign) ui.ign.update();
     const s = snap;
     const veh = pt.veh;
     const timer = { ...s.timer, now: s.timer.state === 'run' ? s.time - s.timer.t0 : 0 };
-    drawRoadScene(ui.sceneView, {
+    (S.view === 'rear' ? drawRoadRearScene : drawRoadScene)(S.view === 'rear' ? ui.rearView : ui.sceneView, {
       distance: s.distance, kmh: s.kmh, accel: s.accel, gradeRad: pt.grade, wheelAngleDrive: S.wheelA, wheelAngleFree: S.freeA,
       slip: s.slip, drive: veh.drive, surface: S.surface, timer, tcs: s.tcsActive, brakeOn: pt.brake > 0.02, reverse: s.gear === 'R',
       forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke,
