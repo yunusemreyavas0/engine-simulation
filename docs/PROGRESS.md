@@ -1,6 +1,6 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (4. tur: duraklatma menüsü, gerçekçi motor/EV sesi, araca göre 3D araç modelleri, oyun sahnesi kalitesi.)
+> **YARIM: 5. tur devam ediyor** — eksik: gündüz/gece, F1, direksiyon hassasiyeti, ses, sonsuz yol, araç kalitesi, BİRLİKTE 3D, çarpışma, emniyet şeridi, park düğmeleri.
 
 ## 4. tur özeti (10 satır)
 1. **Duraklat/devam:** iki oyunda ⏸ düğmesi + <kbd>Esc</kbd>; menü: Devam, Yeniden başlat, Kurulum. Sekme gizlenince otomatik duraklar, ses susar.
