@@ -1412,6 +1412,33 @@ const ENGINES = [
       'desteği verir, frenlerken enerjiyi bataryaya geri kazanır. Atkinson çevrimi düşük güç ama yüksek verim sağlar.',
   },
   {
+    id: 'f1',
+    name: 'F1 1.6 V6 turbo hibrit',
+    fullName: 'F1 güç ünitesi — 1.6 V6 turbo + MGU-K elektrik motoru (2014+ kuralları, temsili)',
+    type: 'si',
+    layout: 'V',
+    cylinders: 6,
+    bankAngle: 90,
+    rows: [{ angle: -45, cyl: [1, 2, 3], label: 'Sol sıra (A)' }, { angle: 45, cyl: [4, 5, 6], label: 'Sağ sıra (B)' }],
+    firingOrder: [1, 4, 2, 5, 3, 6],
+    bore: 80.0, stroke: 53.0, conrod: 112,
+    compressionRatio: 15.0,
+    aspiration: 'turbo', turboCount: 1, boostBar: 3.0,
+    injection: 'Yüksek basınçlı (500 bar) benzin direkt enjeksiyon + ön yanma odası, yakıt debisi sınırı 100 kg/sa',
+    valvesPerCyl: 4,
+    idleRpm: 3000, redline: 13500, maxRpm: 15000,
+    // Yakıt debisi sınırı (≈10 500 d/dk altında debi devirle orantılı) → geniş, düz bir tork bölgesi
+    torqueCurve: [[1000, 120], [2000, 190], [3000, 250], [4000, 300], [6000, 370], [8000, 420], [10500, 470], [11500, 455],
+      [12500, 420], [13500, 370], [15000, 290]],
+    ratedPower: { kw: 560, rpm: '10500–12000' }, ratedTorque: { nm: 470, rpm: '10500' },
+    inertia: 0.045,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    // MGU-K: krank miline bağlı 120 kW'lık elektrik motoru (frende enerji geri kazanır)
+    hybrid: { peakPowerKw: 120, peakTorque: 200, maxRpm: 15000, regenPowerKw: 120, regenTorque: 200, batteryKwh: 1.2, batteryV: 800 },
+    description: 'Formula 1 güç ünitesi: kısa stroklu 1,6 litrelik V6 turbo motor 15 000 d/dk\'ya çıkar; yakıt debisi kuralla sınırlıdır. ' +
+      'Krank miline bağlı MGU-K elektrik motoru 120 kW destek verir ve frenlerken enerjiyi bataryaya geri kazanır (toplam ≈ 680 kW).',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',
@@ -9013,6 +9040,7 @@ Object.defineProperty(__exports, "VEHICLES", { enumerable: true, get: () => VEHI
 Object.defineProperty(__exports, "SURFACES", { enumerable: true, get: () => SURFACES });
 // Araç verileri — gerçeğe yakın TEMSİLİ değerler.
 // tire: [genişlik mm, yanak oranı %, jant inç]. weightFront: ön aksa düşen ağırlık oranı.
+// clA (isteğe bağlı): bastırma katsayısı × alan [m²]; mu (isteğe bağlı): lastik tutuş çarpanı (yarış lastiği).
 
 const VEHICLES = [
   { id: 'kompakt', name: 'Kompakt hatchback', mass: 1350, cd: 0.30, area: 2.2, crr: 0.011, tire: [225, 45, 17], wheelbase: 2.63, cgHeight: 0.55, weightFront: 0.61, drive: 'FWD', wheelInertia: 1.0 },
@@ -9021,6 +9049,8 @@ const VEHICLES = [
   { id: 'spor', name: 'Süper spor (dört çeker)', mass: 1650, cd: 0.33, area: 1.95, crr: 0.012, tire: [285, 30, 20], wheelbase: 2.70, cgHeight: 0.45, weightFront: 0.43, drive: 'AWD', wheelInertia: 1.3 },
   { id: 'hiper', name: 'Hiper otomobil (dört çeker)', mass: 1990, cd: 0.36, area: 2.07, crr: 0.012, tire: [365, 31, 20], wheelbase: 2.71, cgHeight: 0.45, weightFront: 0.43, drive: 'AWD', wheelInertia: 1.8 },
   { id: 'elektrikli', name: 'Elektrikli kompakt (arkadan itiş)', mass: 1850, cd: 0.27, area: 2.36, crr: 0.010, tire: [215, 55, 18], wheelbase: 2.77, cgHeight: 0.52, weightFront: 0.47, drive: 'RWD', wheelInertia: 1.1 },
+  // Formula 1 (2020'ler, temsili): 798 kg (sürücü dahil), yüksek sürükleme + bastırma (C_L·A ≈ 4,3 m²), 18" lastik
+  { id: 'f1', name: 'Formula 1 (gümüş-turkuaz, açık tekerlekli)', mass: 798, cd: 0.95, area: 1.5, clA: 4.3, aeroFront: 0.42, crr: 0.016, tire: [405, 30, 18], wheelbase: 3.6, cgHeight: 0.28, weightFront: 0.45, drive: 'RWD', wheelInertia: 0.9, mu: 1.7 },
   { id: 'coupe', name: 'Hafif spor coupe (arkadan itiş)', mass: 1400, cd: 0.31, area: 1.95, crr: 0.011, tire: [255, 35, 19], wheelbase: 2.45, cgHeight: 0.47, weightFront: 0.45, drive: 'RWD', wheelInertia: 1.1 },
 ];
 
@@ -10315,10 +10345,13 @@ function slipRatio(wheelSpeed, v) {
 }
 
 // Tahrik aksı (ve tahriksiz aks) normal yükleri [N]
-function axleLoads(veh, accel, gradeRad = 0) {
-  const W = veh.mass * G * Math.cos(gradeRad);
+// Aerodinamik bastırma (isteğe bağlı, ör. F1): F_z = ½·ρ·C_L·A·v², ön/arka dağılımı aeroFront
+function axleLoads(veh, accel, gradeRad = 0, v = 0) {
+  const down = veh.clA ? 0.5 * 1.2 * veh.clA * v * v : 0;
+  const W0 = veh.mass * G * Math.cos(gradeRad);
+  const W = W0 + down;
   const transfer = (veh.mass * accel * veh.cgHeight) / veh.wheelbase;
-  const front = clamp(W * veh.weightFront - transfer, 0.05 * W, W);
+  const front = clamp(W0 * veh.weightFront + down * (veh.aeroFront ?? 0.45) - transfer, 0.05 * W, W);
   const rear = W - front;
   if (veh.drive === 'AWD') return { drive: W, other: 0, front, rear };
   if (veh.drive === 'RWD') return { drive: rear, other: front, front, rear };
@@ -10651,9 +10684,9 @@ class Powertrain {
   substep(aMax) {
     const veh = this.veh;
     const r = this.rw;
-    const mu = this.mu;
+    const mu = this.mu * (veh.mu || 1); // yüzey × lastik (yarış lastiği > 1)
     const m = veh.mass;
-    const loads = axleLoads(veh, this.aFilt, this.grade);
+    const loads = axleLoads(veh, this.aFilt, this.grade, this.v);
     // Lastik
     const s = slipRatio(this.ww * r, this.v);
     const Fx = mu * loads.drive * tireForceFactor(s);
@@ -10982,7 +11015,7 @@ class Powertrain {
       totalRatio: iTot,
       wheelTorque: (this.lastFx || 0) * this.rw,
       tractionForce: this.lastFx || 0,
-      tractionLimit: this.mu * loads.drive,
+      tractionLimit: this.mu * (veh.mu || 1) * loads.drive,
       slip: this.lastSlip || 0,
       accel: this.aFilt,
       resistance: this.lastFres || 0,
@@ -12824,6 +12857,8 @@ const CAR_STYLES = {
   spor: { type: 'supercar', length: 4.57, width: 2.03, height: 1.17, color: 0xf2b705, rim: 'y', caliper: 0x1a1a1a, lights: 'arrow' },
   hiper: { type: 'hyper', length: 4.54, width: 2.04, height: 1.21, color: 0x1c2b4a, rim: 'turbine', caliper: 0xd8a20d, lights: 'bar' },
   elektrikli: { type: 'ev', length: 4.26, width: 1.81, height: 1.57, color: 0xe9edf2, rim: 'aero', caliper: 0x2f6fd6, lights: 'bar' },
+  // F1: açık tekerlekli; gövde ayrı modelle çizilir (burun, kokpit, halo, kanatlar, yan kutular). Uzunluk park yuvasına sığsın diye 5,45 m (gerçekte ≈ 5,6 m)
+  f1: { type: 'f1', length: 5.45, width: 2.0, height: 0.95, color: 0xb8bfc6, accent: 0x00d2be, rim: 'f1', caliper: 0x1a1a1a, lights: 'f1', clearance: 0.04, frontShare: 0.6 },
   coupe: { type: 'coupe', length: 4.55, width: 1.96, height: 1.22, color: 0xc8141c, rim: 'five', caliper: 0xd8a20d, lights: 'round' },
 };
 
@@ -12847,14 +12882,14 @@ function carStyleFor(vehicle, paint = 'auto') {
   const wheelbase = v.wheelbase || 2.65;
   // ön/arka çıkıntılar: ön biraz daha uzun (önden çekişte motor önde)
   const overhang = st.length - wheelbase;
-  const frontShare = st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5;
+  const frontShare = st.frontShare || (st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5);
   return {
     ...st,
     color: paint !== 'auto' && PAINT_HEX[paint] !== undefined ? PAINT_HEX[paint] : st.color,
     wheelbase, wheelR, tireW: (v.tire ? v.tire[0] : 225) / 1000,
     rearOverhang: overhang * (1 - frontShare),
     frontOverhang: overhang * frontShare,
-    track: st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
+    track: st.type === 'f1' ? st.width - (v.tire ? v.tire[0] / 1000 : 0.4) : st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
     clearance: st.clearance || (st.type === 'supercar' || st.type === 'hyper' ? 0.11 : 0.15),
   };
 }
@@ -12923,7 +12958,63 @@ function sideGeometry(st) {
   return { P, L, H, xr, axR, axF, top, bot, glass };
 }
 
+// F1 yan görünüşü: açık tekerlekli; burun, kokpit + halo + kask, yan kutu, motor kapağı, ön/arka kanat (logo/yazı yok)
+function drawF1Side(ctx, st, ppm, brake) {
+  const X = x => x * ppm;
+  const Y = y => -y * ppm;
+  const L = st.length;
+  const xr = -L / 2;
+  const axR = xr + st.rearOverhang;
+  const axF = axR + st.wheelbase;
+  const silver = hex(st.color);
+  const teal = hex(st.accent || 0x00d2be);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 2, (L / 2) * ppm, 0.08 * ppm, 0, 0, TAU); ctx.fill();
+  // taban
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axR - 0.25), Y(0.08), (st.wheelbase + 0.1) * ppm, 0.04 * ppm);
+  // gövde (burun → kokpit → yan kutu → motor kapağı)
+  const b = new Path2D();
+  const pts = [[axF + 1.0, 0.2], [axF + 0.3, 0.32], [axF - 0.35, 0.55], [axF - 1.35, 0.66], [axF - 1.6, 0.66], [axF - 1.75, 0.95], [axF - 2.1, 0.92], [axR + 0.1, 0.55], [axR - 0.3, 0.38], [axR - 0.3, 0.12], [axF - 1.2, 0.08], [axF + 0.4, 0.16]];
+  pts.forEach(([x, y], i) => (i ? b.lineTo(X(x), Y(y)) : b.moveTo(X(x), Y(y))));
+  b.closePath();
+  const gr = ctx.createLinearGradient(0, Y(0.95), 0, Y(0.1));
+  gr.addColorStop(0, shade(st.color, 1.3)); gr.addColorStop(0.5, silver); gr.addColorStop(1, shade(st.color, 0.5));
+  ctx.fillStyle = gr; ctx.fill(b);
+  ctx.strokeStyle = shade(st.color, 0.4); ctx.lineWidth = 1; ctx.stroke(b);
+  // motor kapağı karbon + turkuaz şerit
+  ctx.fillStyle = '#17191c';
+  ctx.beginPath(); ctx.moveTo(X(axF - 2.1), Y(0.92)); ctx.lineTo(X(axR + 0.1), Y(0.55)); ctx.lineTo(X(axR + 0.1), Y(0.42)); ctx.lineTo(X(axF - 2.0), Y(0.66)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = teal; ctx.lineWidth = Math.max(1.5, 0.025 * ppm);
+  ctx.beginPath(); ctx.moveTo(X(axF + 0.6), Y(0.27)); ctx.lineTo(X(axF - 0.9), Y(0.55)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(axF - 1.4), Y(0.5)); ctx.lineTo(X(axR + 0.4), Y(0.4)); ctx.stroke();
+  // kask + halo
+  ctx.fillStyle = '#f2f4f6';
+  ctx.beginPath(); ctx.arc(X(axF - 1.78), Y(0.8), 0.13 * ppm, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#0a1a2a'; ctx.fillRect(X(axF - 1.72), Y(0.84), 0.09 * ppm, 0.05 * ppm);
+  ctx.strokeStyle = '#16181b'; ctx.lineWidth = Math.max(2, 0.04 * ppm);
+  ctx.beginPath(); ctx.moveTo(X(axF - 2.05), Y(0.66)); ctx.quadraticCurveTo(X(axF - 1.9), Y(0.95), X(axF - 1.35), Y(0.92)); ctx.lineTo(X(axF - 1.15), Y(0.66)); ctx.stroke();
+  // ön kanat + uç plakası, arka kanat
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axF + 0.75), Y(0.2), 0.42 * ppm, 0.2 * ppm);
+  ctx.fillStyle = teal; ctx.fillRect(X(axF + 0.7), Y(0.17), 0.45 * ppm, 0.03 * ppm);
+  ctx.fillStyle = '#16181b';
+  ctx.fillRect(X(axR - 0.62), Y(1.02), 0.5 * ppm, 0.62 * ppm);
+  ctx.fillStyle = teal; ctx.fillRect(X(axR - 0.62), Y(1.02), 0.5 * ppm, 0.03 * ppm);
+  ctx.fillStyle = brake ? '#ff2b2b' : '#7a0909';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 12; }
+  ctx.fillRect(X(axR - 0.68), Y(0.36), 0.05 * ppm, 0.06 * ppm);
+  ctx.shadowBlur = 0;
+  // süspansiyon salıncakları
+  ctx.strokeStyle = '#1b1d21'; ctx.lineWidth = Math.max(1, 0.015 * ppm);
+  for (const ax of [axF, axR]) { ctx.beginPath(); ctx.moveTo(X(ax), Y(st.wheelR)); ctx.lineTo(X(ax + (ax === axF ? -0.4 : 0.4)), Y(0.42)); ctx.moveTo(X(ax), Y(st.wheelR)); ctx.lineTo(X(ax + (ax === axF ? -0.4 : 0.4)), Y(0.18)); ctx.stroke(); }
+  ctx.restore();
+  return { xR: axR * ppm, xF: axF * ppm, wheelR: st.wheelR * ppm };
+}
+
 function drawCarSide2D(ctx, st, { ppm, brake = false, reverse = false }) {
+  if (st.type === 'f1') return drawF1Side(ctx, st, ppm, brake);
   const G = sideGeometry(st);
   const X = x => x * ppm;
   const Y = y => -y * ppm;
@@ -13003,6 +13094,7 @@ function drawCarSide2D(ctx, st, { ppm, brake = false, reverse = false }) {
 
 // Arka görünüm: cx = aracın ortası (ekran x), gy = yer seviyesi (ekran y)
 function drawCarRear2D(ctx, st, cx, gy, ppm, { brake = false, reverse = false } = {}) {
+  if (st.type === 'f1') return drawF1Rear(ctx, st, cx, gy, ppm, brake);
   const P = BODY_PROFILES[st.type] || BODY_PROFILES.hatch;
   const W = st.width / 2;
   const H = st.height;
@@ -13073,6 +13165,36 @@ function drawCarRear2D(ctx, st, cx, gy, ppm, { brake = false, reverse = false } 
       ctx.beginPath(); ctx.arc(px, py, 0.045 * ppm, 0, TAU); ctx.fill();
     }
   }
+  ctx.restore();
+}
+
+// F1 arkadan: açıkta geniş arka lastikler, motor kapağı, arka kanat + uç plakaları, yağmur lambası
+function drawF1Rear(ctx, st, cx, gy, ppm, brake) {
+  const P = (x, y) => [cx + x * ppm, gy - y * ppm];
+  const teal = hex(st.accent || 0x00d2be);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(cx, gy + 2, (st.width / 2 + 0.1) * ppm, 0.08 * ppm, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#131519';
+  for (const s of [-1, 1]) { const [x, y] = P(s * (st.track / 2) - st.tireW / 2, st.wheelR * 2); ctx.beginPath(); ctx.roundRect(x, y, st.tireW * ppm, st.wheelR * 2 * ppm, 0.06 * ppm); ctx.fill(); }
+  // taban + difüzör
+  ctx.fillStyle = '#16181b';
+  { const [x, y] = P(-0.8, 0.1); ctx.fillRect(x, y, 1.6 * ppm, 0.05 * ppm); }
+  { const [x, y] = P(-0.5, 0.3); ctx.fillRect(x, y, 1.0 * ppm, 0.2 * ppm); }
+  // motor kapağı (gümüş + karbon)
+  ctx.fillStyle = hex(st.color);
+  ctx.beginPath(); ctx.moveTo(...P(-0.55, 0.3)); ctx.quadraticCurveTo(...P(-0.5, 0.62), ...P(-0.12, 0.7)); ctx.lineTo(...P(0.12, 0.7)); ctx.quadraticCurveTo(...P(0.5, 0.62), ...P(0.55, 0.3)); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#17191c';
+  ctx.beginPath(); ctx.moveTo(...P(-0.14, 0.3)); ctx.lineTo(...P(-0.1, 0.95)); ctx.lineTo(...P(0.1, 0.95)); ctx.lineTo(...P(0.14, 0.3)); ctx.closePath(); ctx.fill();
+  // arka kanat + uç plakaları
+  ctx.fillStyle = '#16181b';
+  { const [x, y] = P(-0.5, 1.0); ctx.fillRect(x, y, 1.0 * ppm, 0.07 * ppm); }
+  for (const s of [-1, 1]) { const [x, y] = P(s * 0.5 - 0.012, 1.02); ctx.fillRect(x, y, 0.024 * ppm, 0.62 * ppm); }
+  ctx.fillStyle = teal;
+  { const [x, y] = P(-0.5, 1.03); ctx.fillRect(x, y, 1.0 * ppm, 0.025 * ppm); }
+  ctx.fillStyle = brake ? '#ff2b2b' : '#7a0909';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 16; }
+  { const [x, y] = P(-0.06, 0.38); ctx.fillRect(x, y, 0.12 * ppm, 0.05 * ppm); }
   ctx.restore();
 }
 
@@ -13523,7 +13645,7 @@ const { axleLoads } = __require("src/vehicle/vehicle.js");
 const { fullLoadTorque, brakeTorque } = __require("src/engine/torqueModel.js");
 const { motorTorqueLimit, regenTorqueLimit } = __require("src/engine/electric.js");
 
-const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli',
+const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli', f1: 'f1',
   '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan',
 };
 const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#e599f7'];
@@ -14243,7 +14365,7 @@ const { TH } = __require("src/core/theme.js");
 
 const SUGGEST = {
   '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli',
-  '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan',
+  '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan', f1: 'f1',
 };
 
 let saved = null; // oturum içinde son seçim
@@ -14845,26 +14967,104 @@ class DrivingGame {
 }
 
 };
-__defs["src/three/carModel.js"] = function (__exports, __require) {
-Object.defineProperty(__exports, "buildCarModel", { enumerable: true, get: () => buildCarModel });
-Object.defineProperty(__exports, "makeEnvironment", { enumerable: true, get: () => makeEnvironment });
-// Prosedürel yüksek kaliteli araç modeli (metre). Gövde, boyuna istasyonlardaki kesitlerden örülür (loft):
-//  • alt gövde: süperelips kesitler (yuvarlak omuzlar), alt kenar tekerlek hizasında kemer biçiminde yükselir (çamurluk kemerleri)
-//  • cam evi: içe eğimli (tumblehome) kesitler, tavan paneli boyalı
-//  • çok kollu jantlar, fren diskleri ve kaliperler, lastik yanakları, farlar/stoplar (yanabilir), ayna, ızgara, difüzör, egzoz
-//  • vernikli metalik boya (ortam yansımasıyla) — logo/amblem yok
-// Yerel eksen: ileri +X, yukarı +Y, sağ −Z… ; arka aks merkezi orijinde. Oyunda grup Y'de döndürülür (ileri = −Z).
+__defs["src/three/carParts.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "physical", { enumerable: true, get: () => physical });
+Object.defineProperty(__exports, "std", { enumerable: true, get: () => std });
+Object.defineProperty(__exports, "canvasTex", { enumerable: true, get: () => canvasTex });
+Object.defineProperty(__exports, "loftGeometry", { enumerable: true, get: () => loftGeometry });
+Object.defineProperty(__exports, "stripGeometry", { enumerable: true, get: () => stripGeometry });
+Object.defineProperty(__exports, "buildWheel", { enumerable: true, get: () => buildWheel });
+Object.defineProperty(__exports, "TAU", { enumerable: true, get: () => TAU });
+Object.defineProperty(__exports, "honeycombTex", { enumerable: true, get: () => honeycombTex });
+Object.defineProperty(__exports, "discTex", { enumerable: true, get: () => discTex });
+Object.defineProperty(__exports, "plateTex", { enumerable: true, get: () => plateTex });
+Object.defineProperty(__exports, "aoTex", { enumerable: true, get: () => aoTex });
+Object.defineProperty(__exports, "carbonTex", { enumerable: true, get: () => carbonTex });
+// Araç modelleri için ortak parçalar: malzemeler, prosedürel dokular, loft yüzeyi, ayrıntılı tekerlek (lastik + jant + fren).
+// Birim metre. Logo, amblem, marka yazısı yoktur. Dokular yalnızca tarayıcıda (canvas) üretilir; Node testlerinde düz renk kullanılır.
 const { THREE } = __require("src/three/viewer.js");
-const { BODY_PROFILES: TYPES, profileAt: interp } = __require("data/carStyles.js");
 
 const TAU = Math.PI * 2;
 
-// Kesit listesinden örülmüş yüzey (kapalı/açık halka) — sections: [[ [x,y,z]... ], ...] eşit nokta sayılı
+function physical(color, opts = {}) {
+  return new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, ...opts });
+}
+
+function std(color, metal = 0.3, rough = 0.5, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
+}
+
+// Canvas dokusu (önbellekli); Node'da null
+const TEX = {};
+function canvasTex(key, w, h, draw, repeat = null) {
+  if (typeof document === 'undefined') return null;
+  if (TEX[key]) return TEX[key];
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  TEX[key] = t;
+  return t;
+}
+
+// Petek ızgara dokusu
+const honeycombTex = () => canvasTex('honeycomb', 128, 128, (ctx, w, h) => {
+  ctx.fillStyle = '#08090b'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#3a3e45'; ctx.lineWidth = 3;
+  const r = 10;
+  for (let y = 0, row = 0; y < h + r; y += r * 1.5, row++) {
+    for (let x = (row % 2) * r * 0.866; x < w + r; x += r * 1.732) {
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+      ctx.closePath(); ctx.stroke();
+    }
+  }
+}, [6, 2]);
+
+// Delikli fren diski dokusu
+const discTex = () => canvasTex('disc', 128, 128, (ctx, w) => {
+  const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+  g.addColorStop(0, '#5b6067'); g.addColorStop(0.45, '#8a9097'); g.addColorStop(1, '#6d737a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, w);
+  ctx.fillStyle = '#2a2d31';
+  ctx.beginPath(); ctx.arc(64, 64, 26, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#1b1d20';
+  for (let i = 0; i < 36; i++) { const a = (i / 36) * TAU; const rr = 34 + (i % 3) * 9; ctx.beginPath(); ctx.arc(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr, 2.2, 0, TAU); ctx.fill(); }
+});
+
+// Boş plaka (AB tipi: solda mavi şerit; yazı yok)
+const plateTex = () => canvasTex('plate', 256, 56, (ctx, w, h) => {
+  ctx.fillStyle = '#f4f5f2'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#1f3fa6'; ctx.fillRect(0, 0, 26, h);
+  ctx.strokeStyle = '#222'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+});
+
+// Yumuşak zemin gölgesi (ortam kapanması hissi)
+const aoTex = () => canvasTex('ao', 128, 128, (ctx, w, h) => {
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
+  g.addColorStop(0, 'rgba(0,0,0,0.85)'); g.addColorStop(0.6, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+});
+
+// Karbon fiber dokusu (F1)
+const carbonTex = () => canvasTex('carbon', 64, 64, (ctx, w, h) => {
+  ctx.fillStyle = '#121315'; ctx.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 8) {
+    ctx.fillStyle = ((x + y) / 8) % 2 ? '#1d1f23' : '#0c0d0f';
+    ctx.fillRect(x, y, 8, 4); ctx.fillStyle = ((x + y) / 8) % 2 ? '#0c0d0f' : '#1d1f23'; ctx.fillRect(x, y + 4, 8, 4);
+  }
+}, [8, 8]);
+
+// Kesit listesinden örülmüş yüzey — sections: eşit nokta sayılı [x, y, z] halkaları
 function loftGeometry(sections, closedRing = true, caps = true) {
   const ns = sections.length;
   const np = sections[0].length;
   const pos = [];
-  for (const sec of sections) for (const p of sec) pos.push(p[0], p[1], p[2]);
+  const uv = [];
+  for (let i = 0; i < ns; i++) for (let j = 0; j < np; j++) { const p = sections[i][j]; pos.push(p[0], p[1], p[2]); uv.push(i / (ns - 1), j / (np - 1)); }
   const idx = [];
   const ringN = closedRing ? np : np - 1;
   for (let i = 0; i < ns - 1; i++) {
@@ -14883,6 +15083,7 @@ function loftGeometry(sections, closedRing = true, caps = true) {
       for (const p of sec) { cx += p[0]; cy += p[1]; cz += p[2]; }
       const ci = pos.length / 3;
       pos.push(cx / np, cy / np, cz / np);
+      uv.push(0.5, 0.5);
       for (let j = 0; j < ringN; j++) {
         const a = si * np + j;
         const b = si * np + ((j + 1) % np);
@@ -14892,77 +15093,453 @@ function loftGeometry(sections, closedRing = true, caps = true) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
 
-function physical(color, opts = {}) {
-  return new THREE.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06, ...opts });
+// İnce şerit (panel aralığı, çıta): pts boyunca, her noktada "off" vektörü yönünde ±w/2 genişlik
+function stripGeometry(pts, offs, w) {
+  const secs = pts.map((p, i) => {
+    const o = offs[i];
+    return [[p[0] - o[0] * w / 2, p[1] - o[1] * w / 2, p[2] - o[2] * w / 2], [p[0] + o[0] * w / 2, p[1] + o[1] * w / 2, p[2] + o[2] * w / 2]];
+  });
+  return loftGeometry(secs, false, false);
 }
 
-function std(color, metal = 0.3, rough = 0.5, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
+// Konik (radyal) jant kolu: iç yarıçap r0 → dış r1, genişlik w0 → w1, kalınlık t; yüz ekseni +Z
+function spokeGeometry(r0, r1, w0, w1, t, sweep = 0) {
+  const s = new THREE.Shape();
+  s.moveTo(r0, -w0 / 2);
+  s.quadraticCurveTo((r0 + r1) / 2, -w1 / 2 + sweep, r1, -w1 / 2 + sweep * 1.6);
+  s.lineTo(r1, w1 / 2 + sweep * 1.6);
+  s.quadraticCurveTo((r0 + r1) / 2, w1 / 2 + sweep, r0, w0 / 2);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: true, bevelThickness: t * 0.25, bevelSize: Math.min(w1, w0) * 0.12, bevelSegments: 1, curveSegments: 6 });
+  return g;
 }
 
-// Jant: style 'five' | 'ten' | 'y' | 'turbine' | 'aero'
-function buildWheel(R, W, style, caliperColor, q) {
+// Ayrıntılı tekerlek. Eksen +Z (dış yüz +Z tarafında), merkez orijinde. style: five | ten | y | turbine | aero | f1
+// Dönen grup (lastik + jant + disk) ve dönmeyen kaliper ayrı döndürülür.
+function buildWheel(R, W, style, caliperColor, q = 'high') {
+  const hq = q === 'high';
   const g = new THREE.Group();
-  const seg = q === 'high' ? 40 : 22;
-  const rimR = R * 0.7;
-  // Lastik: yuvarlatılmış yanak profili (döndürülmüş)
+  const seg = hq ? 48 : 24;
+  const lowProfile = style === 'f1' ? 0.62 : 0.72;
+  const rimR = R * lowProfile;
+  // Lastik: yuvarlatılmış omuz + hafif şişkin yanak
   const prof = [];
-  const n = 10;
-  for (let i = 0; i <= n; i++) {
-    const a = -Math.PI / 2 + (i / n) * Math.PI;
-    prof.push(new THREE.Vector2(R - (R - rimR) * 0.5 + Math.cos(a) * (R - rimR) * 0.5, Math.sin(a) * W * 0.5));
-  }
+  const sh = Math.min(0.045, (R - rimR) * 0.45);
+  const hw = W / 2;
+  const add = (r, z) => prof.push(new THREE.Vector2(r, z));
+  add(rimR + 0.004, -hw * 0.9);
+  for (let i = 1; i <= 4; i++) { const t = i / 4; add(rimR + (R - sh - rimR) * t, -hw * (0.9 + 0.1 * Math.sin(t * Math.PI / 2)) - 0.006 * Math.sin(t * Math.PI)); }
+  for (let i = 1; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); add(R - sh + Math.sin(a) * sh, -hw + sh - Math.cos(a) * sh); }
+  add(R, hw - sh);
+  for (let i = 1; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); add(R - sh + Math.cos(a) * sh, hw - sh + Math.sin(a) * sh); }
+  for (let i = 3; i >= 0; i--) { const t = i / 4; add(rimR + (R - sh - rimR) * t, hw * (0.9 + 0.1 * Math.sin(t * Math.PI / 2)) + 0.006 * Math.sin(t * Math.PI)); }
   const tireG = new THREE.LatheGeometry(prof, seg);
   tireG.rotateX(Math.PI / 2);
-  g.add(new THREE.Mesh(tireG, std(0x141518, 0, 0.92)));
-  const rimMat = std(style === 'aero' ? 0x9aa1aa : 0xc9ced5, 0.9, 0.22);
-  const darkRim = std(0x2a2d31, 0.7, 0.35);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, W * 0.92, seg, 1, true).rotateX(Math.PI / 2), darkRim);
-  g.add(barrel);
-  // Fren diski + kaliper (iç tarafta)
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.78, rimR * 0.78, 0.028, seg).rotateX(Math.PI / 2), std(0x6f757d, 0.8, 0.35));
-  disc.position.z = -W * 0.12;
+  const rubber = std(0x18191c, 0, 0.88);
+  g.add(new THREE.Mesh(tireG, rubber));
+  const f1 = style === 'f1';
+  const rimCol = style === 'aero' ? 0x8e959e : style === 'turbine' ? 0x2b2f35 : f1 ? 0x1b1d21 : style === 'y' ? 0x26292e : 0xc4c9d0;
+  const rimMat = std(rimCol, 0.92, style === 'turbine' || style === 'y' || f1 ? 0.35 : 0.2);
+  const darkRim = std(0x24272b, 0.7, 0.4, { side: THREE.DoubleSide });
+  // Jant gövdesi (namlu) + parlak dudak
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, W * 0.9, seg, 1, true).rotateX(Math.PI / 2), darkRim));
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(rimR - 0.004, 0.011, 8, seg), std(f1 ? 0x2a2d31 : 0xdfe3e8, 0.95, 0.12));
+  lip.position.z = hw * 0.86;
+  g.add(lip);
+  // Çanak (kolların arkasında koyu derinlik)
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.97, rimR * 0.3, W * 0.35, seg, 1, true).rotateX(-Math.PI / 2), darkRim);
+  dish.position.z = hw * 0.5;
+  g.add(dish);
+  // Fren diski (delikli)
+  const dt = discTex();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.8, rimR * 0.8, 0.03, seg).rotateX(Math.PI / 2), dt ? std(0xffffff, 0.7, 0.4, { map: dt }) : std(0x7a8088, 0.8, 0.35));
+  disc.position.z = hw * 0.15;
   g.add(disc);
-  const cal = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.42, rimR * 0.34, 0.07), std(caliperColor, 0.4, 0.35));
-  cal.position.set(rimR * 0.5, rimR * 0.36, -W * 0.08);
-  cal.rotation.z = 0.6;
-  cal.userData.noSpin = true;
-  // Kollar (ön yüzde)
-  const face = W * 0.42;
+  // Kollar
+  const face = hw * 0.5; // kol göbeği içeride, dış uçlar dudağa doğru (çanak)
+  const t = 0.03;
   const spokes = new THREE.Group();
-  const addSpoke = (ang, w, len, thick = 0.035) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, len, thick), rimMat);
-    b.position.set(Math.cos(ang) * len / 2, Math.sin(ang) * len / 2, face);
-    b.rotation.z = ang - Math.PI / 2;
-    spokes.add(b);
+  const L = rimR * 0.985;
+  const addSpoke = (ang, r0, r1, w0, w1, sweep = 0, dishTilt = 0.12) => {
+    const s = new THREE.Mesh(spokeGeometry(r0, r1, w0, w1, t, sweep), rimMat);
+    const piv = new THREE.Group();
+    piv.rotation.z = ang;
+    s.rotation.y = -dishTilt; // çanak: dış uç dışarıda
+    s.position.z = -t / 2;
+    piv.add(s);
+    spokes.add(piv);
   };
-  const L = rimR * 0.98;
-  if (style === 'five') for (let i = 0; i < 5; i++) addSpoke((i / 5) * TAU, rimR * 0.2, L);
-  else if (style === 'ten') for (let i = 0; i < 10; i++) addSpoke((i / 10) * TAU, rimR * 0.1, L);
-  else if (style === 'y') for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; addSpoke(a, rimR * 0.13, L * 0.55); addSpoke(a + 0.22, rimR * 0.09, L); addSpoke(a - 0.22, rimR * 0.09, L); }
-  else if (style === 'turbine') for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; const b = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.12, L * 0.9, 0.03), rimMat); b.position.set(Math.cos(a) * L * 0.5, Math.sin(a) * L * 0.5, face); b.rotation.z = a - Math.PI / 2 + 0.45; spokes.add(b); }
-  else {
-    // aero: kapalı disk + ince oluklar
-    const d = new THREE.Mesh(new THREE.CylinderGeometry(L, L, 0.03, seg).rotateX(Math.PI / 2), rimMat);
-    d.position.z = face;
+  const hubR = rimR * 0.2;
+  if (style === 'five') for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; addSpoke(a - 0.13, hubR, L, rimR * 0.16, rimR * 0.1); addSpoke(a + 0.13, hubR, L, rimR * 0.16, rimR * 0.1); }
+  else if (style === 'ten') for (let i = 0; i < 10; i++) addSpoke((i / 10) * TAU, hubR, L, rimR * 0.15, rimR * 0.09);
+  else if (style === 'y') for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; addSpoke(a, hubR, L * 0.55, rimR * 0.2, rimR * 0.16); addSpoke(a + 0.17, L * 0.5, L, rimR * 0.1, rimR * 0.08); addSpoke(a - 0.17, L * 0.5, L, rimR * 0.1, rimR * 0.08); }
+  else if (style === 'turbine') for (let i = 0; i < 12; i++) addSpoke((i / 12) * TAU, hubR, L, rimR * 0.13, rimR * 0.12, rimR * 0.12, 0.1);
+  else if (style === 'f1') {
+    // F1: karbon jant kapağı + ince kollar
+    for (let i = 0; i < 10; i++) addSpoke((i / 10) * TAU, hubR, L, rimR * 0.08, rimR * 0.05, 0, 0.05);
+    const cover = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.96, L * 0.96, 0.008, seg).rotateX(Math.PI / 2), std(0x15171a, 0.4, 0.35, { transparent: true, opacity: 0.88 }));
+    cover.position.z = face + 0.03;
+    spokes.add(cover);
+  } else {
+    // aero: kapalı disk + 5 heykelsi oluk
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(L, L * 0.96, 0.03, seg).rotateX(Math.PI / 2), rimMat);
+    d.position.z = 0.0;
     spokes.add(d);
-    for (let i = 0; i < 6; i++) addSpoke((i / 6) * TAU, rimR * 0.05, L * 0.9, 0.04);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; const sl = new THREE.Mesh(new THREE.BoxGeometry(L * 0.42, rimR * 0.12, 0.01), std(0x1b1d21, 0.5, 0.5)); sl.position.set(Math.cos(a) * L * 0.6, Math.sin(a) * L * 0.6, 0.018); sl.rotation.z = a + 0.5; spokes.add(sl); }
   }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.18, rimR * 0.2, 0.06, 16).rotateX(Math.PI / 2), rimMat);
-  hub.position.z = face;
+  // Göbek + bijon somunları
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(hubR, hubR * 1.12, 0.05, 20).rotateX(Math.PI / 2), rimMat);
+  hub.position.z = 0.012;
   spokes.add(hub);
+  const nutMat = std(0xd5d9de, 0.95, 0.15);
+  const nuts = f1 ? 1 : 5;
+  for (let i = 0; i < nuts; i++) {
+    const a = (i / nuts) * TAU;
+    const n = new THREE.Mesh(new THREE.CylinderGeometry(f1 ? hubR * 0.55 : 0.011, f1 ? hubR * 0.55 : 0.011, 0.02, 6).rotateX(Math.PI / 2), f1 ? std(0xd8a20d, 0.6, 0.3) : nutMat);
+    n.position.set(f1 ? 0 : Math.cos(a) * hubR * 0.62, f1 ? 0 : Math.sin(a) * hubR * 0.62, 0.042);
+    spokes.add(n);
+  }
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(hubR * 0.4, hubR * 0.4, 0.012, 20).rotateX(Math.PI / 2), std(0x1c1e22, 0.6, 0.3));
+  cap.position.z = 0.045;
+  if (!f1) spokes.add(cap);
+  spokes.position.z = face;
   g.add(spokes);
+  // Kaliper: disk kenarını saran yay biçimli gövde (dönmez)
+  const cs = new THREE.Shape();
+  const ri = rimR * 0.62;
+  const ro = rimR * 0.9;
+  cs.absarc(0, 0, ro, -0.55, 0.55, false);
+  cs.absarc(0, 0, ri, 0.55, -0.55, true);
+  const calG = new THREE.ExtrudeGeometry(cs, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 1, curveSegments: 10 });
+  calG.translate(0, 0, -0.035);
+  const cal = new THREE.Mesh(calG, std(caliperColor, 0.35, 0.3));
+  cal.rotation.z = 0.9;
+  cal.position.z = hw * 0.15 + 0.01;
   return { group: g, caliper: cal };
 }
 
+};
+__defs["src/three/f1Model.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildF1Model", { enumerable: true, get: () => buildF1Model });
+// Formula 1 aracı (2020'ler, temsili) — prosedürel: karbon monokok + burun, yan kutular, motor kapağı + köpekbalığı yüzgeci,
+// halo, sürücü kaskı, çok elemanlı ön kanat, arka kanat (DRS kanadı) + kiriş kanat, taban + difüzör, salıncak süspansiyon,
+// 18" jant kapaklı tekerlekler. Renk düzeni: gümüş gövde, siyah karbon, turkuaz şeritler. Logo, yazı, numara yoktur.
+// Yerel eksen: ileri +X, yukarı +Y, sol +Z; arka aks merkezi orijinde (carModel ile aynı arayüz).
+const { THREE } = __require("src/three/viewer.js");
+const { TAU, physical, std, loftGeometry, buildWheel, carbonTex, aoTex } = __require("src/three/carParts.js");
+
+// Yuvarlatılmış dikdörtgen kesit (süperelips): merkez (x, yc, zc), yarı genişlik a, yarı yükseklik b
+function ring(x, yc, zc, a, b, n, e = 3.2) {
+  const out = [];
+  for (let j = 0; j < n; j++) {
+    const t = (j / n) * TAU;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    out.push([x, yc + b * Math.sign(s) * Math.abs(s) ** (2 / e), zc + a * Math.sign(c) * Math.abs(c) ** (2 / e)]);
+  }
+  return out;
+}
+
+// Kanat profili (x: kiriş, y: kalınlık), z boyunca span kadar uzatılır; hücum kenarı +X
+function airfoil(chord, thick, span, camber = 0.04) {
+  const s = new THREE.Shape();
+  s.moveTo(chord, 0);
+  s.bezierCurveTo(chord * 0.8, thick * 1.2 + camber, chord * 0.3, thick + camber, 0, camber * 0.4);
+  s.bezierCurveTo(chord * 0.3, camber * 0.6, chord * 0.8, -thick * 0.4, chord, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: span, bevelEnabled: false, curveSegments: 10 });
+  g.translate(-chord, 0, -span / 2);
+  return g;
+}
+
+function tube(points, r, mat, seg = 24) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, seg, r, 8, false), mat);
+}
+
+function rod(a, b, r, mat) {
+  const A = new THREE.Vector3(...a);
+  const B = new THREE.Vector3(...b);
+  const len = A.distanceTo(B);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+  m.position.copy(A).add(B).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+  return m;
+}
+
+function buildF1Model(st, { quality = 'high', envMap = null } = {}) {
+  const hq = quality === 'high';
+  const R = st.wheelR;
+  const WB = st.wheelbase;
+  const xr = -st.rearOverhang;
+  const xf = WB + st.frontOverhang;
+  const trackH = st.track / 2;
+  const n = hq ? 40 : 18;
+  const paint = physical(st.color, { metalness: 0.75, roughness: 0.22, envMap }); // gümüş
+  const ct = carbonTex();
+  const carbon = std(ct ? 0xffffff : 0x15161a, 0.5, 0.35, ct ? { map: ct } : {});
+  const black = std(0x0c0d0f, 0.4, 0.5);
+  const teal = physical(st.accent || 0x00d2be, { metalness: 0.3, roughness: 0.25 });
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  // ---------- Monokok + burun ----------
+  // x boyunca: arka (motor önü) 1.2 → ön perde 3.35 → burun ucu xf − 0.12
+  const chassis = [];
+  const NS = hq ? 36 : 16;
+  const xN = xf - 0.12;
+  for (let i = 0; i <= NS; i++) {
+    const x = 1.2 + ((xN - 1.2) * i) / NS;
+    const k = Math.max(0, (x - 3.35) / (xN - 3.35)); // burunda 0 → 1
+    const a = k > 0 ? 0.25 - 0.17 * k ** 0.8 : 0.36 - 0.11 * Math.max(0, (x - 2.4) / 0.95); // yarı genişlik
+    const top = k > 0 ? 0.58 - 0.34 * k ** 1.2 : 0.66 - 0.08 * Math.max(0, (x - 2.5) / 0.85);
+    const bot = k > 0 ? 0.16 + 0.04 * k : 0.07;
+    chassis.push(ring(x, (top + bot) / 2, 0, a, (top - bot) / 2, n));
+  }
+  body.add(new THREE.Mesh(loftGeometry(chassis), paint));
+  // burun ucu turkuaz şerit + burun altı siyah
+  const noseStripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.012, 0.06), teal);
+  noseStripe.position.set(xN - 0.75, 0.47, 0);
+  noseStripe.rotation.z = -0.22;
+  body.add(noseStripe);
+  // kokpit açıklığı (koyu) + kask
+  const cockpit = new THREE.Mesh(new THREE.CircleGeometry(1, 28), black);
+  cockpit.scale.set(0.42, 0.2, 1);
+  cockpit.rotation.x = -Math.PI / 2;
+  cockpit.position.set(1.95, 0.667, 0);
+  body.add(cockpit);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), physical(0xf2f4f6, { metalness: 0.2, roughness: 0.2 }));
+  helmet.position.set(1.82, 0.78, 0);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.132, 20, 10, -0.9, 1.8, 1.1, 0.5), std(0x0a1a2a, 0.9, 0.05));
+  visor.position.copy(helmet.position);
+  const hstripe = new THREE.Mesh(new THREE.TorusGeometry(0.131, 0.012, 6, 24), teal);
+  hstripe.position.copy(helmet.position);
+  hstripe.rotation.y = Math.PI / 2;
+  body.add(helmet, visor, hstripe);
+  // ---------- Yan kutular (soğutma girişleri + "kola şişesi" daralma) ----------
+  for (const s of [-1, 1]) {
+    const pod = [];
+    const NP = hq ? 26 : 12;
+    for (let i = 0; i <= NP; i++) {
+      const x = 0.15 + (2.15 * i) / NP;
+      const t = i / NP; // 0 arka → 1 ön (giriş)
+      const a = 0.08 + 0.2 * Math.sin(Math.min(1, t * 1.25) * Math.PI / 2);
+      const top = 0.3 + 0.28 * Math.sin(Math.min(1, t * 1.15) * Math.PI / 2);
+      const bot = 0.08 + 0.12 * t ** 3; // ön alt oyuk (undercut)
+      const zc = s * (0.3 + a * 0.85);
+      pod.push(ring(x, (top + bot) / 2, zc, a, (top - bot) / 2, n, 2.8));
+    }
+    body.add(new THREE.Mesh(loftGeometry(pod), paint));
+    const inlet = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.26), black);
+    inlet.rotation.y = Math.PI / 2;
+    inlet.position.set(2.302, 0.43, s * 0.54);
+    body.add(inlet);
+    // turkuaz yan şerit
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.03, 0.01), teal);
+    stripe.position.set(1.35, 0.52, s * 0.72);
+    stripe.rotation.z = 0.08;
+    body.add(stripe);
+  }
+  // ---------- Motor kapağı + hava kutusu + köpekbalığı yüzgeci ----------
+  const cover = [];
+  for (let i = 0; i <= NS; i++) {
+    const t = i / NS; // 0 arka (vites kutusu) → 1 roll hoop
+    const x = -0.35 + 1.95 * t;
+    const a = 0.1 + 0.17 * t;
+    const top = 0.5 + 0.45 * Math.sin(t * Math.PI / 2) ** 1.6;
+    cover.push(ring(x, (top + 0.12) / 2, 0, a, (top - 0.12) / 2, n));
+  }
+  body.add(new THREE.Mesh(loftGeometry(cover), carbon));
+  const intake = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateY(Math.PI / 2), black);
+  intake.scale.set(1, 0.11, 0.09);
+  intake.position.set(1.605, 0.88, 0);
+  body.add(intake);
+  const finShape = new THREE.Shape();
+  finShape.moveTo(0, 0); finShape.lineTo(1.2, 0); finShape.lineTo(0.05, 0.28); finShape.closePath();
+  const fin = new THREE.Mesh(new THREE.ExtrudeGeometry(finShape, { depth: 0.008, bevelEnabled: false }), carbon);
+  fin.position.set(-0.3, 0.6, -0.004);
+  body.add(fin);
+  const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.02, 0.012), teal);
+  finStripe.position.set(0.35, 0.68, 0);
+  body.add(finStripe);
+  // ---------- Halo ----------
+  const haloMat = std(0x16181b, 0.6, 0.35);
+  body.add(tube([[1.55, 0.66, 0.34], [1.62, 0.86, 0.34], [2.0, 0.93, 0.25], [2.25, 0.92, 0], [2.0, 0.93, -0.25], [1.62, 0.86, -0.34], [1.55, 0.66, -0.34]], 0.022, haloMat, hq ? 48 : 20));
+  body.add(rod([2.25, 0.92, 0], [2.45, 0.66, 0], 0.024, haloMat));
+  // Aynalar
+  for (const s of [-1, 1]) {
+    body.add(rod([2.1, 0.62, s * 0.36], [2.15, 0.76, s * 0.5], 0.008, black));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.13), paint);
+    m.position.set(2.15, 0.78, s * 0.52);
+    body.add(m);
+  }
+  // ---------- Taban + difüzör ----------
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.02, 1.62), carbon);
+  floor.position.set(1.25, 0.055, 0);
+  body.add(floor);
+  for (const s of [-1, 1]) {
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 0.02), carbon);
+    edge.position.set(1.0, 0.08, s * 0.81);
+    body.add(edge);
+  }
+  const diff = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 1.0), carbon);
+  diff.position.set(xr + 0.33, 0.17, 0);
+  diff.rotation.z = -0.32;
+  body.add(diff);
+  for (let i = -2; i <= 2; i++) {
+    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.01), carbon);
+    strake.position.set(xr + 0.33, 0.14, i * 0.22);
+    body.add(strake);
+  }
+  // vites kutusu kaplaması + çarpışma yapısı + yağmur lambası
+  const gb = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.24, 0.28), carbon);
+  gb.position.set(-0.2, 0.3, 0);
+  body.add(gb);
+  const tailMat = std(0x4a0505, 0.2, 0.3, { emissive: new THREE.Color(0xff1a14), emissiveIntensity: 0.6 });
+  const rain = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.12), tailMat);
+  rain.position.set(xr + 0.06, 0.32, 0);
+  body.add(rain);
+  // ---------- Ön kanat (ana düzlem + 3 kanatçık, uç plakaları) ----------
+  const fwY = 0.1;
+  const fwX = xf - 0.06;
+  const main = new THREE.Mesh(airfoil(0.36, 0.02, 1.9, 0.015), carbon);
+  main.position.set(fwX, fwY, 0);
+  body.add(main);
+  for (let k = 0; k < 3; k++) {
+    for (const s of [-1, 1]) {
+      const fl = new THREE.Mesh(airfoil(0.16 - k * 0.02, 0.012, 0.62, 0.01), k === 2 ? teal : paint);
+      fl.position.set(fwX - 0.2 - k * 0.07, fwY + 0.05 + k * 0.045, s * (0.62 - k * 0.03));
+      fl.rotation.z = 0.25 + k * 0.12;
+      fl.rotation.x = s * 0.06;
+      body.add(fl);
+    }
+  }
+  for (const s of [-1, 1]) {
+    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.012), carbon);
+    ep.position.set(fwX - 0.18, fwY + 0.08, s * 0.95);
+    body.add(ep);
+    body.add(rod([fwX - 0.25, fwY + 0.03, s * 0.05], [xN - 0.25, 0.22, s * 0.05], 0.012, carbon)); // burun direkleri
+  }
+  // ---------- Arka kanat + DRS kanadı + kiriş kanat ----------
+  const rwX = xr + 0.12;
+  const rwY = 0.88;
+  const rmain = new THREE.Mesh(airfoil(0.3, 0.03, 0.98, 0.03), carbon);
+  rmain.position.set(rwX + 0.1, rwY, 0);
+  rmain.rotation.z = 0.12;
+  body.add(rmain);
+  const drs = new THREE.Mesh(airfoil(0.18, 0.015, 0.98, 0.015), paint);
+  drs.position.set(rwX - 0.06, rwY + 0.1, 0);
+  drs.rotation.z = 0.5;
+  body.add(drs);
+  const beam = new THREE.Mesh(airfoil(0.2, 0.015, 0.8, 0.012), carbon);
+  beam.position.set(rwX + 0.05, 0.42, 0);
+  body.add(beam);
+  for (const s of [-1, 1]) {
+    const epS = new THREE.Shape();
+    epS.moveTo(0, 0); epS.lineTo(0.5, 0.15); epS.lineTo(0.5, 0.62); epS.quadraticCurveTo(0.2, 0.7, 0, 0.6); epS.closePath();
+    const ep = new THREE.Mesh(new THREE.ExtrudeGeometry(epS, { depth: 0.012, bevelEnabled: false }), carbon);
+    ep.position.set(rwX - 0.24, 0.4, s * 0.49 - 0.006);
+    body.add(ep);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.025, 0.014), teal);
+    lip.position.set(rwX, 1.0, s * 0.49);
+    body.add(lip);
+  }
+  body.add(rod([rwX + 0.05, 0.4, 0], [rwX + 0.12, rwY, 0], 0.02, carbon)); // kuğu boynu taşıyıcı
+  // ---------- Süspansiyon (salıncaklar + itme çubukları) ----------
+  const sus = std(0x1b1d21, 0.6, 0.4);
+  for (const [ax, front] of [[0, false], [WB, true]]) {
+    for (const s of [-1, 1]) {
+      const wz = s * (trackH - 0.12);
+      const inX = front ? WB : 0.15;
+      const inZ = s * (front ? 0.2 : 0.18);
+      for (const [y0, y1] of [[0.42, R + 0.12], [0.16, R - 0.14]]) {
+        body.add(rod([inX + 0.18, y0, inZ], [ax, y1, wz], 0.014, sus));
+        body.add(rod([inX - 0.22, y0, inZ], [ax, y1, wz], 0.014, sus));
+      }
+      body.add(rod([inX, front ? 0.55 : 0.2, inZ], [ax, R - 0.1, wz], 0.012, sus));
+      body.add(rod([inX - 0.05, 0.3, inZ], [ax - 0.1, R, wz], 0.01, sus)); // rot kolu
+    }
+  }
+  // ---------- Tekerlekler (ön lastik dar) ----------
+  const wheels = [];
+  const compound = std(0xd51f26, 0.2, 0.5); // yumuşak hamur şeridi (kırmızı)
+  for (const [x, front] of [[0, false], [WB, true]]) {
+    for (const s of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, R, s * trackH);
+      const w = front ? st.tireW * 0.76 : st.tireW;
+      const wh = buildWheel(R, w, 'f1', st.caliper, quality);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(R * 0.82, 0.006, 6, hq ? 48 : 24), compound);
+      band.position.z = w / 2 + 0.002;
+      wh.group.add(band);
+      if (s < 0) wh.group.rotation.y = Math.PI;
+      const spin = new THREE.Group();
+      spin.add(wh.group);
+      pivot.add(spin);
+      const calHolder = new THREE.Group();
+      calHolder.add(wh.caliper);
+      if (s < 0) calHolder.rotation.y = Math.PI;
+      pivot.add(calHolder);
+      root.add(pivot);
+      wheels.push({ pivot, spin, front });
+    }
+  }
+  const ao = aoTex();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry((xf - xr) * 1.05, st.width * 1.2), ao ? new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false, opacity: 0.85 }) : new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set((xr + xf) / 2, 0.012, 0);
+  root.add(shadow);
+  root.traverse(o => { if (o.isMesh && o !== shadow && !(o.material && o.material.transparent)) { o.castShadow = true; o.receiveShadow = hq; } });
+  const holder = new THREE.Group();
+  holder.add(root);
+  root.rotation.y = Math.PI / 2;
+  return {
+    group: holder,
+    paint,
+    setPaint(hex) { paint.color.setHex(hex); },
+    setLights() { /* F1'de far yok */ },
+    update({ wheelAngle = 0, steer = 0, brake = false, pitch = 0 } = {}) {
+      for (const w of wheels) {
+        w.spin.rotation.z = -wheelAngle;
+        w.pivot.rotation.y = w.front ? steer : 0;
+      }
+      tailMat.emissiveIntensity = brake ? 3 : 0.6;
+      body.rotation.z = pitch * 0.4; // sert süspansiyon
+    },
+    dispose() { holder.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.map) o.material.dispose(); }); },
+  };
+}
+
+};
+__defs["src/three/carModel.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildCarModel", { enumerable: true, get: () => buildCarModel });
+Object.defineProperty(__exports, "makeEnvironment", { enumerable: true, get: () => makeEnvironment });
+// Prosedürel yüksek kaliteli araç modeli (metre). Gövde, boyuna istasyonlardaki kesitlerden örülür (loft):
+//  • alt gövde: süperelips kesitler; omuz çizgisi (ışık yakalayan kırım), içe eğik üst (tumblehome), içe çekik eşik,
+//    tekerlek hizasında şişkin çamurluklar ve gerçek kemer boşlukları (siyah kemer içi kaplamalı)
+//  • cam evi: içe eğimli kesitler, boyalı tavan, A/B/C direkleri, cam dibi çıtası; camın arkasında iç mekân (koltuk, gösterge, direksiyon)
+//  • panel aralıkları (kapı, kaput, bagaj), ayrıntılı far/stop grupları (gündüz farı, projektör, LED şerit), petek ızgara, boş plaka
+//  • ayrıntılı tekerlekler (carParts.js), yumuşak zemin gölgesi; vernikli metalik boya (ortam yansımasıyla) — logo/amblem yok
+// Yerel eksen: ileri +X, yukarı +Y, sol +Z; arka aks merkezi orijinde. Oyunda grup Y'de döndürülür (ileri = −Z).
+const { THREE } = __require("src/three/viewer.js");
+const { BODY_PROFILES: TYPES, profileAt: interp } = __require("data/carStyles.js");
+const { TAU, physical, std, loftGeometry, stripGeometry, buildWheel, honeycombTex, plateTex, aoTex } = __require("src/three/carParts.js");
+const { buildF1Model } = __require("src/three/f1Model.js");
+
+const N1 = 4.2; // yatay süperelips üssü (düz yanlar, belirgin kenar)
+const N2 = 3.6; // düşey üs
+
 // st: carStyleFor() çıktısı; q: 'high' | 'low'
 function buildCarModel(st, { quality = 'high', envMap = null, lightsOn = false } = {}) {
+  if (st.type === 'f1') return buildF1Model(st, { quality, envMap, lightsOn });
   const q = quality;
+  const hq = q === 'high';
   const T = TYPES[st.type] || TYPES.hatch;
   const H = st.height;
   const Wd = st.width;
@@ -14971,237 +15548,498 @@ function buildCarModel(st, { quality = 'high', envMap = null, lightsOn = false }
   const Lc = xf - xr;
   const R = st.wheelR;
   const clr = st.clearance;
-  const NS = q === 'high' ? 64 : 34; // istasyon sayısı
-  const NP = q === 'high' ? 36 : 20; // kesit nokta sayısı
+  const sporty = st.type === 'supercar' || st.type === 'hyper' || st.type === 'coupe';
+  const NS = hq ? 90 : 40; // istasyon sayısı
+  const NP = hq ? 56 : 24; // kesit nokta sayısı
   const paint = physical(st.color, { envMap, envMapIntensity: 1.0 });
+  const paintDS = paint.clone();
+  paintDS.side = THREE.DoubleSide;
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
   const axles = [0, st.wheelbase];
-  const archR = R + 0.05;
-  const halfW = u => (Wd / 2) * (1 - 0.18 * Math.abs(2 * u - 1) ** 5) * (1 - 0.05 * (u > 0.5 ? (u - 0.5) * 2 : 0));
-  const bottom = x => {
-    let zb = clr;
-    // uçlarda alt kenar hafif yükselir (yaklaşma açısı)
-    const u = (x - xr) / Lc;
-    zb += 0.1 * Math.max(0, 0.06 - u) / 0.06 + 0.08 * Math.max(0, u - 0.94) / 0.06;
-    for (const ax of axles) {
-      const d = Math.abs(x - ax);
-      if (d < archR) zb = Math.max(zb, R + Math.sqrt(archR * archR - d * d) * 0.98);
-    }
+  const archR = R + 0.045;
+  const flareAmt = sporty ? 0.045 : st.type === 'suv' ? 0.035 : 0.025;
+  const halfW = u => (Wd / 2) * (1 - 0.2 * Math.abs(2 * u - 1) ** 5) * (1 - 0.05 * (u > 0.5 ? (u - 0.5) * 2 : 0)) / (1 + flareAmt * 0.6);
+  const yIn = st.track / 2 - st.tireW * 0.62 - 0.04; // tekerlek yuvasının iç duvarı
+  const smooth = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  // gövde alt kenarı (tekerlek kemeri dahil) ve uçlarda yaklaşma açısı
+  const endLift = x => { const u = (x - xr) / Lc; return clr + 0.1 * Math.max(0, 0.06 - u) / 0.06 + 0.08 * Math.max(0, u - 0.94) / 0.06; };
+  const archZ = x => {
+    let zb = 0;
+    for (const ax of axles) { const d = Math.abs(x - ax); if (d < archR) zb = Math.max(zb, R + Math.sqrt(archR * archR - d * d) * 0.98); }
     return zb;
+  };
+  const bottom = x => Math.max(endLift(x), archZ(x));
+  // Çamurluk tepesi tekerleğin üstünde kalmalı: alçak kaputlu gövdelerde yanlar kabarır (kaput ortası alçak kalır)
+  const fenderBump = x => {
+    let b = 0;
+    for (const ax of axles) b = Math.max(b, Math.exp(-(((x - ax) / (archR * 1.45)) ** 2)) * Math.max(0, R + archR + 0.08 - interp(T.top, (ax - xr) / Lc) * H));
+    return b;
+  };
+  const station = u => {
+    const x = xr + u * Lc;
+    const ztc = interp(T.top, u) * H;
+    return { x, u, ztc, zt: ztc, w: halfW(u), fb: fenderBump(x), clrX: endLift(x), arch: archZ(x) };
+  };
+  // Kesitte yanal konuma göre üst ve alt sınır: üstte taç eğrisi + çamurluk kabarıklığı, altta tekerlek yuvası (yalnız yanlarda)
+  const bounds = (S, y) => {
+    const a = Math.min(1, Math.abs(y) / S.w);
+    const zt = S.ztc - 0.045 * a * a * Math.min(1, (S.ztc - clr) / 0.5) + S.fb * smooth(0.42, 0.82, a);
+    const zbN = Math.min(S.clrX, zt - 0.08);
+    const well = S.arch > S.clrX ? smooth(yIn / S.w, (yIn + 0.06) / S.w, a) : 0;
+    const zbW = Math.min(S.clrX + Math.max(0, S.arch - S.clrX) * well, zt - 0.06);
+    return { zt, zb: zbN, zbW, zc: (zt + zbN) / 2, hz: (zt - zbN) / 2, well };
+  };
+  // Yan yüzey biçim çarpanı: üstte içe eğim, omuz kırımı, eşikte içe çekme, çamurluk şişkinliği
+  const shapeY = (x, z, zc, hz) => {
+    const rel = (z - zc) / hz;
+    let f = 1;
+    if (rel > 0.55) f *= 1 - 0.07 * ((rel - 0.55) / 0.45);
+    f *= 1 + 0.014 * Math.exp(-(((rel - 0.38) / 0.07) ** 2));
+    if (rel < -0.55) f *= 1 - 0.06 * ((-0.55 - rel) / 0.45);
+    for (const ax of axles) {
+      const bump = Math.exp(-(((x - ax) / (archR * 1.25)) ** 2));
+      const hw = Math.max(0, Math.min(1, (z - R * 0.7) / (R * 0.8))) * Math.max(0, Math.min(1, (R * 2.5 - z) / (R * 0.7)));
+      f *= 1 + flareAmt * bump * hw * (ax > 0 ? 0.8 : 1);
+    }
+    return f;
+  };
+  // Kesit noktası: halka parametresi t → [x, z, y]; dark = tekerlek yuvası içi
+  const ringPoint = (S, t) => {
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    let y = S.w * Math.sign(c) * Math.abs(c) ** (2 / N1);
+    const B = bounds(S, y);
+    let z;
+    if (s >= 0) {
+      // üst yarı: omuz biçimi yuvadan bağımsız; yalnız yan duvarın alt ucu kemerin üstüne çekilir
+      const zN = B.zc + B.hz * s ** (2 / N2);
+      const zW = B.zbW + (B.zt - B.zbW) * s ** 3;
+      z = Math.max(zN, zW);
+    } else {
+      const zcL = Math.max(B.zc, B.zbW);
+      z = zcL - (zcL - B.zbW) * (-s) ** (2 / N2);
+    }
+    y *= shapeY(S.x, z, B.zc, B.hz);
+    return { p: [S.x, z, y], dark: s < -0.05 && B.well > 0.5 };
+  };
+  // z yüksekliğinde yan yüzeyin yarı genişliği
+  const sideY = (u, z) => {
+    const S = station(u);
+    const B = bounds(S, S.w);
+    const r = Math.max(-0.999, Math.min(0.999, (z - B.zc) / B.hz));
+    const s = Math.sign(r) * Math.abs(r) ** (N2 / 2);
+    const c = Math.sqrt(Math.max(0, 1 - s * s));
+    return S.w * c ** (2 / N1) * shapeY(S.x, z, B.zc, B.hz);
+  };
+  // Omuz yüksekliği: yan yüzeyin üst kenarı (kemer hattı, far ve stop yüksekliği buna göre)
+  const shoulder = u => { const S = station(u); const B = bounds(S, S.w); return B.zc + 0.6 * B.hz; };
+  // y yanal konumunda üst yüzey yüksekliği (kaput/bagaj)
+  const topZ = (u, y) => {
+    const S = station(u);
+    const c = Math.min(0.999, (Math.abs(y) / (S.w * 0.95)) ** (N1 / 2));
+    const B = bounds(S, y);
+    return B.zc + B.hz * Math.sqrt(1 - c * c) ** (2 / N2);
   };
   // ---------- Alt gövde ----------
   const secs = [];
+  const cols = [];
   for (let i = 0; i <= NS; i++) {
-    const u = i / NS;
-    const x = xr + u * Lc;
-    const zt = interp(T.top, u) * H;
-    const zb = Math.min(bottom(x), zt - 0.12);
-    const w = halfW(u);
-    const zc = (zb + zt) / 2;
-    const hz = (zt - zb) / 2;
+    const S = station(i / NS);
     const sec = [];
     for (let j = 0; j < NP; j++) {
-      const t = (j / NP) * TAU;
-      const c = Math.cos(t);
-      const s = Math.sin(t);
-      // süperelips: yanlar dolgun, köşeler yumuşak; üst yüzey ortada kabarık (kaput/tavan "taç" eğrisi)
-      let y = w * Math.sign(c) * Math.abs(c) ** (2 / 3.0);
-      let z = zc + hz * Math.sign(s) * Math.abs(s) ** (2 / 2.6);
-      if (s > 0) z -= 0.05 * (y / w) ** 2 * Math.min(1, hz / 0.25);
-      // omuz üstü hafif içe (tumblehome)
-      if (z > zc + hz * 0.55) y *= 1 - 0.07 * ((z - zc - hz * 0.55) / (hz * 0.45));
-      sec.push([x, z, y]);
+      const r = ringPoint(S, (j / NP) * TAU);
+      sec.push(r.p);
+      const k = r.dark ? 0.06 : 1; // tekerlek yuvası koyu
+      cols.push(k, k, k);
     }
     secs.push(sec);
   }
-  const lower = new THREE.Mesh(loftGeometry(secs), paint);
-  body.add(lower);
+  const lowerG = loftGeometry(secs);
+  // köşe renkleri: başlık (kapak) noktaları için de beyaz ekle
+  const vc = new Float32Array(lowerG.attributes.position.count * 3).fill(1);
+  vc.set(cols);
+  lowerG.setAttribute('color', new THREE.BufferAttribute(vc, 3));
+  const paintVC = paint.clone();
+  paintVC.vertexColors = true;
+  body.add(new THREE.Mesh(lowerG, paintVC));
   // ---------- Cam evi + tavan ----------
   const [urb, urt, uft, ufb] = T.gh;
-  const glass = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, color: 0x0b1118, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.9, envMap, envMapIntensity: 1.4, clearcoat: 1 });
+  const glass = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, color: 0x0e151d, metalness: 0.2, roughness: 0.03, transparent: true, opacity: 0.9, envMap, envMapIntensity: 1.6, clearcoat: 1, depthWrite: false });
   const gsecs = [];
   const rsecs = [];
-  const GN = q === 'high' ? 40 : 22;
-  const GP = q === 'high' ? 14 : 8;
+  const GN = hq ? 48 : 22;
+  const GP = hq ? 18 : 8;
   for (let i = 0; i <= GN; i++) {
     const u = urb + (i / GN) * (ufb - urb);
     const x = xr + u * Lc;
-    const zb = interp(T.top, u) * H - 0.01;
+    const zb = Math.min(shoulder(u) + 0.005, interp(T.top, u) * H - 0.012); // cam dibi kemer hattında
     let k;
     if (u < urt) k = Math.sin(((u - urb) / (urt - urb)) * Math.PI / 2);
     else if (u > uft) k = Math.cos(((u - uft) / (ufb - uft)) * Math.PI / 2);
     else k = 1;
     k = Math.max(0.02, k);
     const zr = zb + (H - zb) * k;
-    const w0 = halfW(u) * 0.93;
+    const w0 = sideY(u, zb - 0.01) * 0.985;
     const w1 = halfW(u) * T.tw;
     const sec = [];
     const roof = [];
     for (let j = 0; j <= GP; j++) {
       const s = j / GP; // 0 sağ alt → 0,5 tepe → 1 sol alt
       const side = s < 0.5 ? 1 : -1;
-      const ss = s < 0.5 ? s * 2 : (1 - s) * 2; // 0 alt, 1 tepe
+      const ss = s < 0.5 ? s * 2 : (1 - s) * 2;
       const z = zb + (zr - zb) * Math.sin((ss * Math.PI) / 2) ** 0.7;
       const y = side * (w0 + (w1 - w0) * ss ** 1.6) * (ss > 0.97 ? (1 - (ss - 0.97) * 10) : 1);
       sec.push([x, z, y]);
       roof.push([x, z + 0.008, y * 1.003]);
     }
     gsecs.push(sec);
-    if (u > urt - 0.02 && u < uft + 0.02) rsecs.push(roof.slice(Math.round(GP * 0.3), Math.round(GP * 0.7) + 1));
+    if (u > urt - 0.02 && u < uft + 0.02) rsecs.push(roof.slice(Math.round(GP * 0.28), Math.round(GP * 0.72) + 1));
   }
-  body.add(new THREE.Mesh(loftGeometry(gsecs, false, true), glass));
-  const paintDS = paint.clone();
-  paintDS.side = THREE.DoubleSide;
-  if (rsecs.length > 2) body.add(new THREE.Mesh(loftGeometry(rsecs, false, false), paintDS));
-  // A ve C direkleri (boyalı ince şeritler)
+  const glassMesh = new THREE.Mesh(loftGeometry(gsecs, false, true), glass);
+  glassMesh.renderOrder = 2;
+  body.add(glassMesh);
+  if (rsecs.length > 2) body.add(new THREE.Mesh(loftGeometry(rsecs, false, false), st.type === 'ev' ? std(0x0d1117, 0.5, 0.1) : paintDS));
+  // A, C ve B direkleri (boyalı / siyah şeritler)
   const pillar = (u0, u1) => {
     const ps = [];
-    for (let i = 0; i <= 8; i++) {
-      const u = u0 + ((u1 - u0) * i) / 8;
-      const idxs = Math.round(((u - urb) / (ufb - urb)) * GN);
-      const sec = gsecs[Math.max(0, Math.min(GN, idxs))];
-      ps.push(sec);
+    for (let i = 0; i <= 10; i++) {
+      const u = u0 + ((u1 - u0) * i) / 10;
+      ps.push(gsecs[Math.max(0, Math.min(GN, Math.round(((u - urb) / (ufb - urb)) * GN)))]);
     }
     return ps;
   };
-  // B direği (yan camları ayırır) — orta istasyon çevresi
   const ub = urt + (uft - urt) * (st.type === 'hatch' || st.type === 'suv' || st.type === 'ev' || st.type === 'sedan' ? 0.48 : 0.62);
-  const pillarList = [[uft - 0.005, ufb], [urb, urt + 0.005], [ub - 0.012, ub + 0.012]];
-  for (const [u0, u1] of pillarList) {
+  const pillarBlack = std(0x0e0f12, 0.5, 0.35, { side: THREE.DoubleSide });
+  const wideC = st.type === 'hatch' || st.type === 'suv' || st.type === 'ev';
+  for (const [u0, u1, mat, frac] of [[uft - 0.005, ufb, paintDS, 0.12], [urb, urt + 0.005, paintDS, wideC ? 0.3 : 0.16], [ub - 0.014, ub + 0.014, pillarBlack, 0.12]]) {
     const strip = pillar(u0, u1).map(sec => {
-      const r = sec.slice(0, Math.max(2, Math.round(GP * 0.12)));
-      const l = sec.slice(sec.length - Math.max(2, Math.round(GP * 0.12)));
-      return [r, l];
+      const n = Math.max(2, Math.round(GP * frac));
+      return [sec.slice(0, n), sec.slice(sec.length - n)];
     });
-    for (const side of [0, 1]) {
-      const g = loftGeometry(strip.map(p => p[side].map(([x, y, z]) => [x, y + 0.004, z * 1.01])), false, false);
-      body.add(new THREE.Mesh(g, paintDS));
+    for (const side of [0, 1]) body.add(new THREE.Mesh(loftGeometry(strip.map(p => p[side].map(([x, y, z]) => [x, y + 0.004, z * 1.01])), false, false), mat));
+  }
+  // Tavan kenarı çıtası (yan camların üst çerçevesi)
+  if (rsecs.length > 2) for (const side of [0, 1]) {
+    const pts = rsecs.map(sec => { const p = side ? sec[sec.length - 1] : sec[0]; return [[p[0], p[1] - 0.025, p[2] * 1.004], [p[0], p[1] + 0.004, p[2] * 1.006]]; });
+    body.add(new THREE.Mesh(loftGeometry(pts, false, false), pillarBlack));
+  }
+  // Cam dibi çıtası (krom/siyah)
+  const beltMat = std(sporty ? 0x15171a : 0xb9bec5, 0.9, 0.2, { side: THREE.DoubleSide });
+  for (const side of [0, 1]) {
+    const pts = gsecs.map(sec => { const p = side ? sec[sec.length - 1] : sec[0]; return [[p[0], p[1] + 0.006, p[2] * 1.012], [p[0], p[1] + 0.03, p[2] * 1.008]]; });
+    body.add(new THREE.Mesh(loftGeometry(pts, false, false), beltMat));
+  }
+  // ---------- İç mekân (camın arkasından görünür) ----------
+  if (hq) {
+    const inner = std(0x1a1b1f, 0.1, 0.85);
+    const zBelt = interp(T.top, (urt + uft) / 2) * H;
+    const roofIn = H - 0.07; // tavan iç yüzü
+    const zFloor = Math.max(clr + 0.12, zBelt - 0.55);
+    const xDash = xr + (ufb - 0.02) * Lc;
+    const cabW = halfW((urt + uft) / 2) * T.tw; // kabin iç yarı genişliği (tavan hizası)
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, halfW(ufb) * T.tw * 1.7), inner);
+    dash.position.set(xDash - 0.2, zBelt - 0.02, 0);
+    body.add(dash);
+    const xSeat = xr + (uft - (uft - urt) * 0.32) * Lc;
+    const seatZ = zFloor + 0.1;
+    const backH = Math.min(0.62, roofIn - 0.2 - seatZ);
+    const sy = Math.min(0.36, cabW * 0.55);
+    const sw = Math.min(0.46, cabW * 0.75);
+    for (const s of [-1, 1]) {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, sw), inner);
+      seat.position.set(xSeat, seatZ, s * sy);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, backH, sw * 0.95), inner);
+      back.position.set(xSeat - 0.26, seatZ + backH / 2, s * sy);
+      back.rotation.z = 0.2;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.24), inner);
+      head.position.set(xSeat - 0.32, Math.min(roofIn - 0.08, seatZ + backH + 0.08), s * sy);
+      body.add(seat, back, head);
+    }
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 8, 24), std(0x0c0c0e, 0.2, 0.6));
+    wheel.position.set(xDash - 0.42, zBelt + 0.05, sy);
+    wheel.rotation.y = Math.PI / 2;
+    wheel.rotation.x = 0.4;
+    body.add(wheel);
+    if (st.type !== 'supercar' && st.type !== 'hyper' && st.type !== 'coupe') {
+      const rh = Math.min(0.5, roofIn - 0.2 - seatZ);
+      const rear = new THREE.Mesh(new THREE.BoxGeometry(0.5, rh, cabW * 1.6), inner);
+      rear.position.set(xSeat - 0.9, seatZ + rh / 2, 0);
+      body.add(rear);
     }
   }
-  // Cam dibi çıtası (kemer hattı boyunca siyah şerit)
-  const beltTrim = std(0x15171a, 0.6, 0.3);
-  for (const side of [0, 1]) {
-    const pts = gsecs.map(sec => { const p = side ? sec[sec.length - 1] : sec[0]; return [[p[0], p[1] + 0.012, p[2] * 1.012], [p[0], p[1] + 0.045, p[2] * 1.008]]; });
-    body.add(new THREE.Mesh(loftGeometry(pts, false, false), new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.6, roughness: 0.3, side: THREE.DoubleSide })));
+  // ---------- Panel aralıkları ----------
+  const gap = std(0x050607, 0.1, 0.9, { side: THREE.DoubleSide });
+  const uOf = x => (x - xr) / Lc;
+  const vLine = (x, z0, z1) => {
+    const u = uOf(x);
+    const n = hq ? 12 : 6;
+    for (const s of [-1, 1]) {
+      const pts = [];
+      const offs = [];
+      for (let i = 0; i <= n; i++) { const z = z0 + ((z1 - z0) * i) / n; pts.push([x, z, s * (sideY(u, z) + 0.0025)]); offs.push([1, 0, 0]); }
+      body.add(new THREE.Mesh(stripGeometry(pts, offs, 0.005), gap));
+    }
+  };
+  const zBeltAt = x => shoulder(uOf(x)) - 0.01;
+  const fArch = st.wheelbase - archR - 0.06;
+  const rArch = archR + 0.06;
+  const xB = xr + ub * Lc;
+  const doorLines = st.type === 'supercar' || st.type === 'hyper' || st.type === 'coupe'
+    ? [fArch, Math.min(xB + 0.28, rArch + 0.35)]
+    : [fArch, xB, Math.max(rArch + 0.05, xB - (fArch - xB) * 0.9)];
+  for (const x of doorLines) vLine(x, Math.max(clr + 0.1, bottom(x) + 0.04), zBeltAt(x));
+  // kapı alt kenarı
+  for (const s of [-1, 1]) {
+    const pts = [];
+    const offs = [];
+    const x0 = doorLines[doorLines.length - 1];
+    const x1 = doorLines[0];
+    for (let i = 0; i <= 10; i++) { const x = x0 + ((x1 - x0) * i) / 10; const z = clr + 0.13; pts.push([x, z, s * (sideY(uOf(x), z) + 0.0025)]); offs.push([0, 1, 0]); }
+    body.add(new THREE.Mesh(stripGeometry(pts, offs, 0.005), gap));
   }
-  void beltTrim;
-  // ---------- Ayrıntılar ----------
+  // kaput çizgileri (çamurluk üstü boyunca) + bagaj kapağı (sedan)
+  const hLine = (u0, u1, yFrac) => {
+    for (const s of [-1, 1]) {
+      const pts = [];
+      const offs = [];
+      for (let i = 0; i <= 12; i++) { const u = u0 + ((u1 - u0) * i) / 12; const S = station(u); const y = s * S.w * yFrac; pts.push([S.x, topZ(u, y) + 0.003, y]); offs.push([0, 0, 1]); }
+      body.add(new THREE.Mesh(stripGeometry(pts, offs, 0.005), gap));
+    }
+  };
+  hLine(ufb + 0.01, 0.975, 0.8);
+  if (st.type === 'sedan' || st.type === 'coupe') hLine(0.025, urb - 0.01, 0.78);
+  // ---------- Ön yüz: ızgara, hava girişi, ayırıcı ----------
   const black = std(0x101215, 0.4, 0.55);
   const trim = std(0x1b1e22, 0.6, 0.3);
-  const front = xf - 0.02;
-  const zTopF = interp(T.top, 0.985) * H;
+  const chrome = std(0xd6dae0, 0.95, 0.12);
+  const front = xf + 0.002;
   const zBotF = bottom(xf - 0.02);
-  // Izgara / ön hava girişi
-  const sporty = st.type === 'supercar' || st.type === 'hyper' || st.type === 'coupe';
-  const gw = st.type === 'ev' ? Wd * 0.45 : sporty ? Wd * 0.62 : Wd * 0.5;
-  const gh = Math.max(0.08, (zTopF - zBotF) * (st.type === 'ev' ? 0.25 : 0.45));
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.06, gh, gw), black);
-  grille.position.set(front - 0.01, zBotF + gh / 2 + 0.06, 0);
-  body.add(grille);
-  if (sporty) {
-    const split = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, Wd * 0.86), trim);
-    split.position.set(front - 0.08, zBotF + 0.015, 0);
-    body.add(split);
+  const zTopF = interp(T.top, 1) * H;
+  const ht = honeycombTex();
+  const meshMat = ht ? std(0xffffff, 0.5, 0.5, { map: ht }) : black;
+  if (st.type === 'ev') {
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.06, Wd * 0.5), meshMat);
+    slot.position.set(front, zBotF + 0.1, 0);
+    body.add(slot);
+  } else {
+    const gw = sporty ? Wd * 0.58 : Wd * 0.48;
+    const gh = Math.max(0.08, (zTopF - zBotF) * (sporty ? 0.38 : 0.42));
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.012, gh, gw), meshMat);
+    grille.position.set(front, zBotF + gh / 2 + 0.07, 0);
+    body.add(grille);
+    if (!sporty) {
+      const surround = new THREE.Mesh(new THREE.BoxGeometry(0.016, gh + 0.02, gw + 0.02), chrome);
+      surround.position.copy(grille.position);
+      surround.position.x -= 0.004;
+      body.add(surround);
+    }
   }
-  // Farlar
-  const headMat = std(0xdfe8f2, 0.2, 0.15, { emissive: new THREE.Color(0xf1f6ff), emissiveIntensity: lightsOn ? 2.2 : 0.35 });
-  const lightW = st.lights === 'bar' ? Wd * 0.8 : st.lights === 'block' ? 0.32 : 0.36;
-  const headY = interp(T.top, 0.965) * H - 0.05;
-  const headX = xr + 0.968 * Lc;
+  const split = new THREE.Mesh(new THREE.BoxGeometry(sporty ? 0.24 : 0.12, 0.025, Wd * 0.82), trim);
+  split.position.set(xf - 0.08, zBotF + 0.012, 0);
+  body.add(split);
+  // Boş plakalar (yazısız)
+  const pt = plateTex();
+  const plateMat = pt ? std(0xffffff, 0.1, 0.5, { map: pt }) : std(0xf2f3f0, 0.1, 0.5);
+  const plateF = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.115), plateMat);
+  plateF.position.set(front + 0.004, zBotF + (st.type === 'ev' ? 0.2 : 0.06), 0);
+  plateF.rotation.y = Math.PI / 2;
+  if (st.type !== 'supercar' && st.type !== 'hyper') body.add(plateF);
+  const plateR = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.115), plateMat);
+  plateR.position.set(xr - 0.004, clr + 0.34, 0);
+  plateR.rotation.y = -Math.PI / 2;
+  body.add(plateR);
+  // ---------- Farlar ----------
+  const headMat = std(0xe8eef6, 0.2, 0.15, { emissive: new THREE.Color(0xf1f6ff), emissiveIntensity: lightsOn ? 2.2 : 0.35 });
+  const drlMat = std(0xffffff, 0, 0.3, { emissive: new THREE.Color(0xeaf3ff), emissiveIntensity: 1.6 });
+  const housing = std(0x3a3f47, 0.95, 0.18); // krom yansıtıcı
+  const lens = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.02, transparent: true, opacity: 0.22, clearcoat: 1, envMap, depthWrite: false });
+  const amber = std(0x6b3a00, 0.2, 0.4, { emissive: new THREE.Color(0xff8a00), emissiveIntensity: 0.25 });
+  // Far grupları ön yüzün üst köşelerinde (ön kapak düzlemine oturur, köşeye doğru hafif geri süpürülür)
+  const uH = 1;
+  const SH = station(uH);
+  const yaw = 0.32;
+  const head = st.head || (st.lights === 'round' ? 'arrow' : st.lights); // far biçimi (stop biçiminden ayrı olabilir)
+  const lw = head === 'block' ? 0.4 : head === 'round' ? 0.2 : head === 'arrow' ? 0.5 : 0.48;
+  const lh = head === 'block' ? 0.12 : head === 'round' ? 0.15 : head === 'arrow' ? 0.075 : 0.085;
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group();
+    const zH = Math.min(shoulder(uH) + 0.03, SH.ztc - lh / 2 - 0.025);
+    const yH = s * Math.max(0.2 + lw / 2, sideY(uH, zH) - lw / 2 - 0.035);
+    g.position.set(xf - 0.035, zH, yH);
+    g.rotation.y = -s * yaw * 0.5;
+    g.rotation.z = -0.12;
+    if (head === 'round') {
+      const hs = new THREE.Mesh(new THREE.CylinderGeometry(lh / 2, lh / 2, 0.08, 24).rotateZ(Math.PI / 2), housing);
+      const pr = new THREE.Mesh(new THREE.CylinderGeometry(lh * 0.3, lh * 0.3, 0.02, 20).rotateZ(Math.PI / 2), headMat);
+      pr.position.x = 0.035;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(lh * 0.42, 0.006, 6, 24).rotateY(Math.PI / 2), drlMat);
+      ring.position.x = 0.04;
+      g.add(hs, pr, ring);
+    } else {
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.09, lh, lw), housing);
+      g.add(hs);
+      for (const k of [-0.22, 0.12]) {
+        const pr = new THREE.Mesh(new THREE.CylinderGeometry(lh * 0.32, lh * 0.32, 0.02, 16).rotateZ(Math.PI / 2), headMat);
+        pr.position.set(0.04, -lh * 0.08, k * lw);
+        g.add(pr);
+      }
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.012, Math.max(0.008, lh * 0.16), lw * 0.96), drlMat);
+      drl.position.set(0.047, lh * 0.36, 0);
+      g.add(drl);
+      if (head !== 'arrow') {
+        const drl2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, lh * 0.8, 0.012), drlMat);
+        drl2.position.set(0.047, 0, s * lw * 0.48);
+        g.add(drl2);
+      }
+      const ind = new THREE.Mesh(new THREE.BoxGeometry(0.01, lh * 0.2, lw * 0.25), amber);
+      ind.position.set(0.046, -lh * 0.36, -s * lw * 0.33);
+      g.add(ind);
+    }
+    const ln = new THREE.Mesh(head === 'round' ? new THREE.SphereGeometry(lh * 0.55, 18, 10, 0, TAU, 0, Math.PI / 2).rotateZ(-Math.PI / 2) : new THREE.BoxGeometry(0.1, lh * 1.06, lw * 1.03), lens);
+    ln.position.x = head === 'round' ? 0.03 : 0.006;
+    g.add(ln);
+    body.add(g);
+  }
   if (st.lights === 'bar') {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, lightW), headMat);
-    bar.position.set(headX + 0.02, headY, 0);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, Wd * 0.62), drlMat);
+    bar.position.set(xf + 0.012, Math.min(shoulder(uH) + 0.06, SH.ztc - 0.02), 0);
     body.add(bar);
   }
-  for (const s of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.1, st.lights === 'block' ? 0.09 : 0.045, st.lights === 'bar' ? 0.2 : lightW), headMat);
-    hl.position.set(headX - 0.03, headY - 0.01, s * (halfW(0.965) - (st.lights === 'bar' ? 0.16 : lightW / 2 + 0.08)));
-    hl.rotation.z = -0.35;
-    if (st.lights === 'arrow') hl.rotation.y = s * 0.35;
-    body.add(hl);
-  }
-  // Stop lambaları
-  const tailMat = std(0x7a0909, 0.2, 0.35, { emissive: new THREE.Color(0xff1a14), emissiveIntensity: 0.5 });
-  const tailY = interp(T.top, 0.03) * H - 0.07;
-  const tailX = xr + 0.012 * Lc;
+  // ---------- Stop lambaları ----------
+  const tailMat = std(0x5a0606, 0.2, 0.35, { emissive: new THREE.Color(0xff1a14), emissiveIntensity: 0.6 });
+  const tailHousing = new THREE.MeshPhysicalMaterial({ color: 0x3a0505, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.85, clearcoat: 1 });
+  const uT = 0;
+  const ST = station(uT);
+  const tailZ = Math.min(shoulder(uT), ST.ztc - 0.06);
+  const tailX = xr + 0.012;
   if (st.lights === 'round') {
     for (const s of [-1, 1]) for (const k of [0, 1]) {
-      const tl = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 20).rotateZ(Math.PI / 2), tailMat);
-      tl.position.set(tailX - 0.01, tailY, s * (halfW(0.02) - 0.2 - k * 0.2));
-      body.add(tl);
+      const hs = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.05, 24).rotateZ(Math.PI / 2), tailHousing);
+      hs.position.set(tailX, tailZ, s * (halfW(uT) - 0.2 - k * 0.19));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 6, 24).rotateY(Math.PI / 2), tailMat);
+      ring.position.set(tailX - 0.026, tailZ, hs.position.z);
+      body.add(hs, ring);
     }
   } else {
     const bar = st.lights === 'bar' || st.type === 'ev' || st.type === 'hyper';
+    const th = st.lights === 'block' ? 0.13 : 0.07;
+    const tw = st.lights === 'arrow' ? 0.36 : 0.32;
+    for (const s of [-1, 1]) {
+      const zc = sideY(uT, tailZ);
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.05, th, tw), tailHousing);
+      hs.position.set(tailX, tailZ, s * (zc - tw / 2 - 0.02));
+      hs.rotation.y = s * 0.12;
+      body.add(hs);
+      for (const dz of [th * 0.3, -th * 0.3]) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, tw * 0.9), tailMat);
+        led.position.set(tailX - 0.02, tailZ + dz, hs.position.z);
+        led.rotation.y = hs.rotation.y;
+        body.add(led);
+      }
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.02, th * 0.75, 0.012), tailMat);
+      side.position.set(tailX - 0.02, tailZ, s * (zc - 0.03));
+      body.add(side);
+    }
     if (bar) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, halfW(0.02) * 1.85), tailMat);
-      b.position.set(tailX - 0.01, tailY, 0);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.014, halfW(uT) * 1.2), tailMat);
+      b.position.set(tailX - 0.018, tailZ + 0.02, 0);
       body.add(b);
     }
-    for (const s of [-1, 1]) {
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.05, st.lights === 'block' ? 0.14 : 0.07, 0.38), tailMat);
-      tl.position.set(tailX, tailY, s * (halfW(0.02) - 0.24));
-      if (st.lights === 'arrow') tl.rotation.x = s * 0.3;
-      body.add(tl);
-    }
   }
+  // 3. stop lambası (tavan arkası)
+  const csl = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.015, 0.3), tailMat);
+  csl.position.set(xr + urt * Lc - 0.02, H - 0.02, 0);
+  if (st.type !== 'supercar' && st.type !== 'hyper' && st.type !== 'coupe') body.add(csl);
   const revMat = std(0x555555, 0, 0.4, { emissive: new THREE.Color(0xffffff), emissiveIntensity: 0 });
-  const rev = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.22), revMat);
-  rev.position.set(xr + 0.01, clr + 0.25, 0);
-  body.add(rev);
+  for (const s of [-1, 1]) {
+    const rev = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.1), revMat);
+    rev.position.set(xr - 0.002, clr + 0.22, s * 0.42);
+    body.add(rev);
+  }
   // Arka difüzör + egzozlar (elektrikli hariç)
-  const diff = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, Wd * 0.7), black);
-  diff.position.set(xr + 0.12, bottom(xr + 0.12) + 0.05, 0);
+  const diff = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, Wd * 0.72), black);
+  diff.position.set(xr + 0.13, bottom(xr + 0.13) + 0.05, 0);
   body.add(diff);
+  if (sporty) for (let i = -3; i <= 3; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.012), trim);
+    fin.position.set(xr + 0.12, bottom(xr + 0.12) + 0.06, i * Wd * 0.09);
+    body.add(fin);
+  }
   if (st.type !== 'ev') {
-    const chrome = std(0xc9ced6, 0.95, 0.15);
-    const exZ = sporty ? [-0.38, -0.22, 0.22, 0.38] : st.type === 'suv' ? [-0.5, 0.5] : [-0.45];
+    const exZ = sporty ? [-0.4, -0.25, 0.25, 0.4] : st.type === 'suv' ? [-0.52, 0.52] : st.type === 'sedan' ? [-0.48, 0.48] : [-0.45];
     for (const z of exZ) {
-      const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.14, 16).rotateZ(Math.PI / 2), chrome);
-      ex.position.set(xr + 0.03, bottom(xr) + 0.08, z);
-      body.add(ex);
+      const r = sporty ? 0.045 : 0.04;
+      const ex = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, 0.14, 20, 1, true).rotateZ(Math.PI / 2), chrome);
+      ex.position.set(xr + 0.03, bottom(xr) + 0.075, z);
+      const inner = new THREE.Mesh(new THREE.CircleGeometry(r * 0.85, 16).rotateY(-Math.PI / 2), std(0x050505, 0, 1));
+      inner.position.set(xr - 0.02, ex.position.y, z);
+      body.add(ex, inner);
     }
   }
-  // Aynalar
+  // Aynalar (gövde renkli kabuk + siyah ayak + cam)
   for (const s of [-1, 1]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.15), paint);
-    m.position.set(xr + (ufb - 0.035) * Lc, interp(T.top, ufb) * H + 0.07, s * (halfW(ufb) + 0.06));
-    body.add(m);
-    const glassM = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.07, 0.12), std(0x9fb4c8, 0.9, 0.05));
-    glassM.position.set(m.position.x - 0.09, m.position.y, m.position.z);
-    body.add(glassM);
+    const u = ufb - 0.035;
+    const x = xr + u * Lc;
+    const z0 = shoulder(u) + 0.02;
+    const y0 = sideY(u, z0 - 0.04);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), paint);
+    shell.scale.set(0.085, 0.055, 0.1);
+    shell.position.set(x, z0 + 0.08, s * (y0 + 0.12));
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.1), black);
+    arm.position.set(x + 0.01, z0 + 0.04, s * (y0 + 0.05));
+    const mg = new THREE.Mesh(new THREE.CircleGeometry(1, 16).rotateY(-Math.PI / 2), std(0xaec2d6, 0.95, 0.05));
+    mg.scale.set(1, 0.045, 0.085);
+    mg.position.set(x - 0.075, z0 + 0.08, s * (y0 + 0.12));
+    body.add(shell, arm, mg);
   }
-  // Yan eşik ve kapı çizgisi
+  // Kapı kolları (gömme) ve eşik
   for (const s of [-1, 1]) {
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(st.wheelbase - 2 * archR - 0.05, 0.06, 0.04), trim);
-    sill.position.set(st.wheelbase / 2, clr + 0.05, s * (halfW(0.5) - 0.01));
+    const handles = doorLines.length > 2 ? [doorLines[0] - 0.22, doorLines[1] - 0.22] : [doorLines[1] - 0.25];
+    for (const x of handles) {
+      const z = zBeltAt(x) - 0.07;
+      const hdl = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.022, 0.012), st.type === 'sedan' || st.type === 'suv' ? chrome : trim);
+      hdl.position.set(x, z, s * (sideY(uOf(x), z) + 0.004));
+      body.add(hdl);
+    }
+    const sx0 = rArch;
+    const sx1 = fArch;
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(sx1 - sx0, 0.05, 0.03), trim);
+    sill.position.set((sx0 + sx1) / 2, clr + 0.05, s * (sideY(0.5, clr + 0.06) - 0.004));
     body.add(sill);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.02), trim);
-    handle.position.set(xr + (urt + uft) * 0.5 * Lc, interp(T.top, 0.5) * H - 0.08, s * (halfW(0.5) + 0.004));
-    body.add(handle);
   }
   if (st.type === 'supercar' || st.type === 'hyper') {
-    // arka kanat
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, Wd * 0.8), trim);
-    wing.position.set(xr + 0.12, interp(T.top, 0.06) * H + 0.14, 0);
+    // arka kanat (kanat profili) + ayaklar
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0); wingShape.quadraticCurveTo(0.12, 0.05, 0.3, 0.015); wingShape.lineTo(0.3, 0.0); wingShape.quadraticCurveTo(0.12, 0.02, 0, -0.01);
+    const wg = new THREE.ExtrudeGeometry(wingShape, { depth: Wd * 0.82, bevelEnabled: false, curveSegments: 8 });
+    wg.translate(-0.15, 0, -Wd * 0.41);
+    const wing = new THREE.Mesh(wg, std(0x141619, 0.5, 0.35));
+    wing.rotation.z = Math.PI; // hücum kenarı öne
+    wing.position.set(xr + 0.16, interp(T.top, 0.06) * H + 0.16, 0);
     body.add(wing);
     for (const s of [-1, 1]) {
-      const st2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.02), trim);
-      st2.position.set(xr + 0.14, interp(T.top, 0.06) * H + 0.07, s * Wd * 0.25);
-      body.add(st2);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.02), trim);
+      leg.position.set(xr + 0.16, interp(T.top, 0.06) * H + 0.08, s * Wd * 0.25);
+      const ep = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.01), trim);
+      ep.position.set(xr + 0.16, interp(T.top, 0.06) * H + 0.17, s * Wd * 0.41);
+      body.add(leg, ep);
     }
     // yan hava girişleri
     for (const s of [-1, 1]) {
-      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.04), black);
-      sc.position.set(xr + 0.42 * Lc, interp(T.top, 0.42) * H - 0.25, s * (halfW(0.42) - 0.005));
+      const u = 0.38;
+      const z = shoulder(u) - 0.2;
+      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.03), meshMat);
+      sc.position.set(xr + u * Lc, z, s * (sideY(u, z) - 0.008));
+      sc.rotation.y = s * 0.12;
       body.add(sc);
     }
   }
   if (st.type === 'suv') {
     for (const s of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry((uft - urt) * Lc, 0.03, 0.03), trim);
-      rail.position.set(xr + (urt + uft) / 2 * Lc, H + 0.02, s * halfW(0.5) * T.tw * 0.9);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry((uft - urt) * Lc * 1.1, 0.03, 0.03), chrome);
+      rail.position.set(xr + ((urt + uft) / 2) * Lc, H + 0.025, s * halfW(0.5) * T.tw * 0.9);
       body.add(rail);
     }
   }
@@ -15225,30 +16063,31 @@ function buildCarModel(st, { quality = 'high', envMap = null, lightsOn = false }
       wheels.push({ pivot, spin, front: front2 });
     }
   }
-  // Gölge için sahte zemin gölgesi (düşük kalitede gerçek gölge yok)
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(Lc * 1.05, Wd * 1.08), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+  // Yumuşak zemin gölgesi
+  const ao = aoTex();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(Lc * 1.12, Wd * 1.35), ao ? new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false, opacity: 0.9 }) : new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.set((xr + xf) / 2, 0.012, 0);
   root.add(shadow);
-  root.traverse(o => { if (o.isMesh && o !== shadow) { o.castShadow = true; o.receiveShadow = q === 'high'; } });
+  root.traverse(o => { if (o.isMesh && o !== shadow && !(o.material && o.material.transparent)) { o.castShadow = true; o.receiveShadow = hq; } });
   const holder = new THREE.Group();
   holder.add(root);
   root.rotation.y = Math.PI / 2; // +X ileri → −Z
   return {
     group: holder,
     paint,
-    setPaint(hex) { paint.color.setHex(hex); paintDS.color.setHex(hex); },
-    setLights(on) { headMat.emissiveIntensity = on ? 2.2 : 0.35; },
+    setPaint(hex) { paint.color.setHex(hex); paintDS.color.setHex(hex); paintVC.color.setHex(hex); },
+    setLights(on) { headMat.emissiveIntensity = on ? 2.4 : 0.35; },
     update({ wheelAngle = 0, steer = 0, brake = false, reverse = false, pitch = 0 } = {}) {
       for (const w of wheels) {
         w.spin.rotation.z = -wheelAngle;
         w.pivot.rotation.y = w.front ? steer : 0;
       }
-      tailMat.emissiveIntensity = brake ? 2.4 : 0.5;
+      tailMat.emissiveIntensity = brake ? 3 : 0.6;
       revMat.emissiveIntensity = reverse ? 1.5 : 0;
       body.rotation.z = pitch;
     },
-    dispose() { holder.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); },
+    dispose() { holder.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.map) o.material.dispose(); }); },
   };
 }
 
@@ -15269,9 +16108,17 @@ function makeEnvironment(renderer, { top = 0x7fb6ea, horizon = 0xdfeaf5, ground 
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  // güneş + yansımada "stüdyo" ışık şeritleri (boyada uzun parlak çizgiler)
   const s = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 8), new THREE.MeshBasicMaterial({ color: sun }));
   s.position.set(20, 30, 15);
   sc.add(s);
+  for (const [x, z] of [[-30, 0], [30, -10]]) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(60, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    strip.position.set(x * 0.3, 38, z);
+    strip.rotation.x = Math.PI / 2;
+    strip.material.color.multiplyScalar(0.9);
+    sc.add(strip);
+  }
   const rt = pm.fromScene(sc, 0.03);
   pm.dispose();
   geo.dispose();
