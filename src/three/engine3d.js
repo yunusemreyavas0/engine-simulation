@@ -23,7 +23,7 @@ function rowDir(angleDeg, y, z = 0, x = 0) {
   return [x, y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
 }
 
-export function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
+export function buildEngine3D(e, { quality = 'high', withAux = true, extra = null } = {}) {
   const M = new ModelBuilder({ quality });
   const n = k => M.n(k);
   const d = engineDims(e);
@@ -341,7 +341,9 @@ export function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
     }
   } else if (withAux && e.aspiration === 'supercharger') {
     const sc = M.part('kompresor', 'Mekanik kompresör (Roots)', 'Krank milinden kayışla döner; iki loblu rotor havayı emme manifolduna basar.', [0, 150, 0]);
-    const hy = deck + gasketT + headH * 0.9;
+    // V vadisinin üstünde: banklar ±açıyla eğik olduğundan yükseklik cos(açı) ile azalır
+    const va = Math.max(...e.rows.map(rw => Math.abs(rw.angle))) * D2R;
+    const hy = (deck + gasketT + headH * 0.35) * Math.cos(va) + B * 0.35;
     sc.add(new THREE.BoxGeometry(lenX * 0.8, B * 0.7, B * 1.0), 'alu', { pos: [0, hy, 0] });
     for (const s of [-1, 1]) {
       const g = sc.sub();
@@ -448,8 +450,11 @@ export function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
     // turbo / kompresör dönüşü (görsel olarak yavaşlatılmış)
     wheelAngle += turboSpeed * dt;
     for (const g of anim.wheels) g.rotation.x = anim.roots ? (g.userData.dir || 1) * th * D2R * 2.5 : wheelAngle;
+    if (extraUpdate) extraUpdate({ theta, load, running });
   }
 
+  // Ek parçalar (ör. hibritte elektrik motoru) — kendi güncelleme fonksiyonunu döndürür
+  const extraUpdate = extra ? extra(M, { d, xMin, xMax, flyR, panY, webT, cwR }) : null;
   M.finish();
   update({ theta: 0 });
   return { root: M.root, parts: M.parts, update, dims: d };

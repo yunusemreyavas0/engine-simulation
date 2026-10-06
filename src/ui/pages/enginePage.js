@@ -3,7 +3,7 @@
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
 import { feedSound } from '../soundControl.js';
 import { viewTabs, viewModePref, create3DPanel } from '../view3d.js';
-import { buildEngine3D } from '../../three/engine3d.js';
+import { buildMotor3D } from '../../three/motors3d.js';
 import { h, setText } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -198,7 +198,7 @@ export function createEnginePage(engine) {
       h('div', { class: 'grid' }, gaugeCard, fireCard, boostCard));
     ui.p3d = create3DPanel({
       title: `3D model — ${engine.name}`,
-      build: q => buildEngine3D(engine, { quality: q }),
+      build: q => buildMotor3D(engine, { quality: q }),
       getState: () => ({
         theta: S.deg, load: S.load, running: S.eng === 'run',
         turboSpeed: S.eng === 'run' ? 8 + 40 * (engine.boostBar ? clamp(op.boostBar / engine.boostBar, 0, 1) : 0) * Math.min(1, S.speed * 20) : 0,

@@ -1,6 +1,6 @@
 # İlerleme
 
-> **YARIM: 3. tur devam ediyor** — eksik aşamalar: 3D-2 diğer motorlar (Wankel/EV/hibrit 3D), 3D-3 şanzımanlar,
+> **YARIM: 3. tur devam ediyor** — eksik aşamalar: 3D-3 şanzımanlar,
 > G1 sürüş oyunu, G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
 
 ## 3. tur özeti
@@ -10,7 +10,11 @@
    kalite, FPS, durağan mesh birleştirme), `src/ui/view3d.js` (2D Kesit | 3D Model sekmesi, parça listesi + açıklama kartı),
    `src/three/engine3d.js` (tüm parçalar, simülasyonla eş zamanlı, 4 zaman renkleri). Sıra/V/W/boxer aynı kurucuyla çalışıyor.
 4. Evolvent dişli profili `src/core/gearProfile.js`, 3D yerleşim kinematiği `src/engine/layout3d.js` (testli).
-5. Doğrulama: 98 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+5. **3D-2 tamam:** tüm motorların 3D'si — sıra/V/W/boxer (turbo, kompresör, dizel enjektör + kızdırma), Wankel
+   (`src/three/wankel3d.js`: epitrokoid gövde, rotor + iç dişli, sabit dişli, eksantrik mil, renkli odacıklar), elektrik motoru
+   (`src/three/electric3d.js`: oluklu stator, faz akımıyla parlayan sargılar, mıknatıslı rotor, inverter, 17:61×20:64 redüktör,
+   diferansiyel), hibrit (motor + pankek elektrik motoru + inverter + batarya). Elektrik motoru sayfasına da 3D sekmesi eklendi.
+6. Doğrulama: 100 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
 
 ## 3. tur bilinen sorunlar
 - BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda

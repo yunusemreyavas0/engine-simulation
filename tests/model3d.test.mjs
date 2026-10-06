@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINES } from '../data/engines.js';
 import { buildEngine3D } from '../src/three/engine3d.js';
+import { buildMotor3D } from '../src/three/motors3d.js';
+import { reducerRatio } from '../src/three/electric3d.js';
+import { EV_REDUCTION } from '../data/gearboxes.js';
 import { beltPath, pathSampler } from '../src/three/shapes.js';
 
 function checkFinite(root) {
@@ -60,4 +63,26 @@ test('zincir yolu: tüm dişlilerin dışından geçer, uzunluğu dışbükey za
   }
   const s = pathSampler(pts);
   assert.ok(s.total > 2 * 300 && s.total < 2 * 300 + 2 * Math.PI * 50 + 200, `${s.total}`);
+});
+
+test('Wankel, elektrik motoru ve hibrit 3D modelleri kurulur, güncellenir', () => {
+  const w = buildMotor3D(ENGINES.find(e => e.id === 'wankel'), { quality: 'low' });
+  for (const th of [0, 200, 650]) w.update({ theta: th });
+  checkFinite(w.root);
+  const wn = new Set(w.parts.map(p => p.name));
+  for (const r of ['Rotor', 'Eksantrik mil', 'Rotor gövdesi (epitrokoid)', 'Sabit dişli', 'Bujiler (rotor başına 2)']) assert.ok(wn.has(r), r);
+  assert.equal(w.parts.filter(p => p.name === 'Rotor').length, 2);
+  const ev = buildMotor3D(ENGINES.find(e => e.id === 'ev'), { quality: 'low' });
+  ev.update({ theta: 1.2, currents: [1, -0.5, -0.5], ready: true });
+  checkFinite(ev.root);
+  const en = new Set(ev.parts.map(p => p.name));
+  for (const r of ['Stator saç paketi', 'Rotor ve mıknatıslar', 'İnverter (evirici)', 'Redüktör dişlileri (helis)', 'Sargılar — faz A']) assert.ok(en.has(r), r);
+  const hy = buildMotor3D(ENGINES.find(e => e.id === 'hibrit'), { quality: 'low' });
+  hy.update({ theta: 90, load: 1 });
+  checkFinite(hy.root);
+  assert.ok(hy.parts.some(p => p.name === 'Piston') && hy.parts.some(p => p.name === 'Rotor ve mıknatıslar'));
+});
+
+test('EV redüktörü dişli oranı veri oranıyla uyumlu (≈11,5)', () => {
+  assert.ok(Math.abs(reducerRatio() - EV_REDUCTION.ratio) / EV_REDUCTION.ratio < 0.01, `${reducerRatio()}`);
 });

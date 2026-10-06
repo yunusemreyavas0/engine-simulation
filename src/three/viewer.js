@@ -434,8 +434,9 @@ export class Viewer {
         m.depthWrite = m.userData.baseDepthWrite;
       }
       if (m.emissive) {
-        m.emissive.setHex(isSel ? 0x2266ff : 0x000000);
-        m.emissiveIntensity = isSel ? 0.55 : 0;
+        m.emissive.setHex(isSel ? 0x2266ff : (m.userData.emissiveBase || 0x000000));
+        if (isSel) m.emissiveIntensity = 0.55;
+        else if (!m.userData.phaseGlow) m.emissiveIntensity = 0;
       }
       m.needsUpdate = true;
     });

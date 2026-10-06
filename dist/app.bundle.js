@@ -2560,8 +2560,9 @@ class Viewer {
         m.depthWrite = m.userData.baseDepthWrite;
       }
       if (m.emissive) {
-        m.emissive.setHex(isSel ? 0x2266ff : 0x000000);
-        m.emissiveIntensity = isSel ? 0.55 : 0;
+        m.emissive.setHex(isSel ? 0x2266ff : (m.userData.emissiveBase || 0x000000));
+        if (isSel) m.emissiveIntensity = 0.55;
+        else if (!m.userData.phaseGlow) m.emissiveIntensity = 0;
       }
       m.needsUpdate = true;
     });
@@ -3486,7 +3487,7 @@ function rowDir(angleDeg, y, z = 0, x = 0) {
   return [x, y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
 }
 
-function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
+function buildEngine3D(e, { quality = 'high', withAux = true, extra = null } = {}) {
   const M = new ModelBuilder({ quality });
   const n = k => M.n(k);
   const d = engineDims(e);
@@ -3804,7 +3805,9 @@ function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
     }
   } else if (withAux && e.aspiration === 'supercharger') {
     const sc = M.part('kompresor', 'Mekanik kompresör (Roots)', 'Krank milinden kayışla döner; iki loblu rotor havayı emme manifolduna basar.', [0, 150, 0]);
-    const hy = deck + gasketT + headH * 0.9;
+    // V vadisinin üstünde: banklar ±açıyla eğik olduğundan yükseklik cos(açı) ile azalır
+    const va = Math.max(...e.rows.map(rw => Math.abs(rw.angle))) * D2R;
+    const hy = (deck + gasketT + headH * 0.35) * Math.cos(va) + B * 0.35;
     sc.add(new THREE.BoxGeometry(lenX * 0.8, B * 0.7, B * 1.0), 'alu', { pos: [0, hy, 0] });
     for (const s of [-1, 1]) {
       const g = sc.sub();
@@ -3911,11 +3914,556 @@ function buildEngine3D(e, { quality = 'high', withAux = true } = {}) {
     // turbo / kompresör dönüşü (görsel olarak yavaşlatılmış)
     wheelAngle += turboSpeed * dt;
     for (const g of anim.wheels) g.rotation.x = anim.roots ? (g.userData.dir || 1) * th * D2R * 2.5 : wheelAngle;
+    if (extraUpdate) extraUpdate({ theta, load, running });
   }
 
+  // Ek parçalar (ör. hibritte elektrik motoru) — kendi güncelleme fonksiyonunu döndürür
+  const extraUpdate = extra ? extra(M, { d, xMin, xMax, flyR, panY, webT, cwR }) : null;
   M.finish();
   update({ theta: 0 });
   return { root: M.root, parts: M.parts, update, dims: d };
+}
+
+};
+__defs["src/engine/wankel.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "housingPoint", { enumerable: true, get: () => housingPoint });
+Object.defineProperty(__exports, "shaftAngleFromAlpha", { enumerable: true, get: () => shaftAngleFromAlpha });
+Object.defineProperty(__exports, "faceAlpha", { enumerable: true, get: () => faceAlpha });
+Object.defineProperty(__exports, "rotorState", { enumerable: true, get: () => rotorState });
+Object.defineProperty(__exports, "flankControl", { enumerable: true, get: () => flankControl });
+Object.defineProperty(__exports, "chamberPolygon", { enumerable: true, get: () => chamberPolygon });
+Object.defineProperty(__exports, "polygonArea", { enumerable: true, get: () => polygonArea });
+Object.defineProperty(__exports, "polygonCentroid", { enumerable: true, get: () => polygonCentroid });
+Object.defineProperty(__exports, "WANKEL_K", { enumerable: true, get: () => WANKEL_K });
+Object.defineProperty(__exports, "FLANK_BULGE", { enumerable: true, get: () => FLANK_BULGE });
+// Wankel (döner) motor geometrisi (DOM'suz).
+// Gövde: epitrokoid  x = e·cos3t + R·cos t,  y = e·sin3t + R·sin t
+// Rotor merkezi eksantrik mil açısı φ ile e·(cosφ, sinφ) üzerinde döner; rotorun kendi dönüşü φ/3'tür.
+// Böylece rotorun 3 köşesi (apeks) her an gövde üzerinde kalır.
+// Çevrim açısı α (0–720) ile mil açısı: bir yüz bir 4 zamanlı çevrimi 1080° mil dönüşünde tamamlar → φ = 1,5·α + sabit.
+// Yerleşim (matematik koordinatı): portlar ψ = 270° tarafında (α = 0, bindirme ÜÖN), bujiler ψ = 90° tarafında (α = 360).
+const { wrap, degToRad } = __require("src/core/math.js");
+
+const WANKEL_K = 6.7; // R/e oranı (gerçek motorlarda ≈ 6,5–7)
+
+function housingPoint(t, R = 1, e = R / WANKEL_K) {
+  return [e * Math.cos(3 * t) + R * Math.cos(t), e * Math.sin(3 * t) + R * Math.sin(t)];
+}
+
+// Yüz 0'ın çevrim açısından mil açısı [derece]
+function shaftAngleFromAlpha(alpha0) {
+  return wrap(1.5 * alpha0 + 630, 1080);
+}
+
+// Yüz j'nin çevrim açısı (mil açısı φ, derece)
+function faceAlpha(phiDeg, j) {
+  const psi = phiDeg / 3 + 120 * j + 60;
+  return wrap(2 * psi - 540, 720);
+}
+
+// Rotor merkezi ve apeksler (radyan cinsinden açı)
+function rotorState(phiDeg, R = 1, e = R / WANKEL_K) {
+  const phi = degToRad(phiDeg);
+  const center = [e * Math.cos(phi), e * Math.sin(phi)];
+  const apexes = [0, 1, 2].map(j => {
+    const t = phi / 3 + (2 * Math.PI * j) / 3;
+    return [center[0] + R * Math.cos(t), center[1] + R * Math.sin(t)];
+  });
+  return { center, apexes, rot: phi / 3 };
+}
+
+// Rotor yüzü (kanat) eğrisi: iki apeks arasında dışa doğru şişkin ikinci derece eğri.
+// bulge: kiriş ortasından şişkinlik (R biriminde)
+const FLANK_BULGE = 0.17; // ölü noktada gövdeyle ≈0,03R boşluk; görsel sıkıştırma oranı ≈ 9
+function flankControl(a, b, center, bulge = FLANK_BULGE) {
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  let nx = mx - center[0];
+  let ny = my - center[1];
+  const n = Math.hypot(nx, ny) || 1;
+  nx /= n; ny /= n;
+  // İkinci derece Bezier'in tepesi kontrol noktasının yarısı kadar şişer
+  return [mx + nx * bulge * 2, my + ny * bulge * 2];
+}
+
+// Odacık j: gövde yayı (apeks j → j+1) + rotor kanadı. Çokgen noktaları döner.
+function chamberPolygon(phiDeg, j, R = 1, e = R / WANKEL_K, n = 40) {
+  const phi = degToRad(phiDeg);
+  const t0 = phi / 3 + (2 * Math.PI * j) / 3;
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push(housingPoint(t0 + (i / n) * (2 * Math.PI / 3), R, e));
+  const { center, apexes } = rotorState(phiDeg, R, e);
+  const a = apexes[j];
+  const b = apexes[(j + 1) % 3];
+  const c = flankControl(a, b, center);
+  for (let i = n; i >= 0; i--) {
+    const u = i / n;
+    pts.push([
+      (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * c[0] + u * u * b[0],
+      (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * c[1] + u * u * b[1],
+    ]);
+  }
+  return pts;
+}
+
+function polygonArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    s += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(s) / 2;
+}
+
+function polygonCentroid(pts) {
+  let x = 0;
+  let y = 0;
+  for (const p of pts) { x += p[0]; y += p[1]; }
+  return [x / pts.length, y / pts.length];
+}
+
+};
+__defs["src/three/wankel3d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildWankel3D", { enumerable: true, get: () => buildWankel3D });
+// Wankel (döner) motorun prosedürel 3D modeli (mm): epitrokoid gövdeler, üçgen rotorlar (iç dişlili),
+// sabit dişliler, eksantrik mil (lob'lu), yan gövdeler, bujiler, portlar, volan, yağ pompası ve odacık gazları.
+// Eksen: eksantrik mil X. Matematik düzlemi (x_m, y_m) → (Y, Z) olarak eşlenir; matematik açısı = YZ açısı.
+const { THREE, ModelBuilder } = __require("src/three/viewer.js");
+const { cylX, gearGeom, ringGearGeom, gearGeomX } = __require("src/three/shapes.js");
+const { housingPoint, shaftAngleFromAlpha, faceAlpha, rotorState, flankControl, chamberPolygon } = __require("src/engine/wankel.js");
+const { STROKES, strokeIndex, cylinderOffsets, cycleAngle } = __require("src/engine/firing.js");
+
+const D2R = Math.PI / 180;
+const STROKE_COL = STROKES.map(s => new THREE.Color(s.color));
+// Şekil düzlemi (x_s, y_s, z_s) → dünya (z_s, x_s, y_s): şekil x → Y, şekil y → Z, kalınlık → X
+const TO_WORLD = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+
+function shapeFrom(pts) {
+  return new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+}
+
+function extrudeX(shape, width, curve = 24) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: curve });
+  g.translate(0, 0, -width / 2);
+  g.applyMatrix4(TO_WORLD);
+  return g;
+}
+
+function buildWankel3D(eng, { quality = 'high' } = {}) {
+  const M = new ModelBuilder({ quality });
+  const n = k => M.n(k);
+  const mod = 1.5;
+  const zRing = 63;
+  const zStat = 42;
+  const e = (mod * (zRing - zStat)) / 2; // 15,75 mm: iç dişli − sabit dişli yarıçap farkı = eksantriklik
+  const R = e * 6.7;
+  const W = 80; // rotor genişliği
+  const sideT = 22;
+  const nR = eng.rows.length;
+  const pitchX = W + sideT;
+  const rotorX = k => (k - (nR - 1) / 2) * pitchX;
+  const offs = cylinderOffsets(eng);
+  const anim = { rotors: [] };
+
+  // Gövde dış sınırı
+  const outerW = R * (1 + 1 / 6.7) + 38;
+  const outerH = R * (1 - 1 / 6.7) + 40;
+  const roundRect = (w, h, rr) => {
+    const s = new THREE.Shape();
+    s.moveTo(-w + rr, -h);
+    s.lineTo(w - rr, -h); s.quadraticCurveTo(w, -h, w, -h + rr);
+    s.lineTo(w, h - rr); s.quadraticCurveTo(w, h, w - rr, h);
+    s.lineTo(-w + rr, h); s.quadraticCurveTo(-w, h, -w, h - rr);
+    s.lineTo(-w, -h + rr); s.quadraticCurveTo(-w, -h, -w + rr, -h);
+    return s;
+  };
+  const troch = [];
+  const NT = n(120);
+  for (let i = 0; i < NT; i++) troch.push(housingPoint((i / NT) * Math.PI * 2, R, e));
+
+  // Rotor dış hatları (rotor yerel çerçevesi: merkez 0, dönüş 0)
+  const rotorShape = () => {
+    const ap = [0, 1, 2].map(j => [R * Math.cos((2 * Math.PI * j) / 3), R * Math.sin((2 * Math.PI * j) / 3)]);
+    const s = new THREE.Shape();
+    s.moveTo(ap[0][0], ap[0][1]);
+    for (let j = 0; j < 3; j++) {
+      const a = ap[j];
+      const b = ap[(j + 1) % 3];
+      const c = flankControl(a, b, [0, 0], 0.17 * R);
+      s.quadraticCurveTo(c[0], c[1], b[0], b[1]);
+    }
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, mod * zRing / 2 + mod * 1.6, 0, Math.PI * 2, true);
+    s.holes.push(hole);
+    return s;
+  };
+
+  for (let k = 0; k < nR; k++) {
+    const x = rotorX(k);
+    const row = eng.rows[k];
+    // Rotor gövdesi (epitrokoid delikli)
+    const hp = M.part(`rgovde${k}`, 'Rotor gövdesi (epitrokoid)', 'Rotorun döndüğü "şişman 8" biçimli iç yüzeyli gövde. Apeks contaları bu yüzeyde kayar.', [0, 0, 0], { ghost: 0.28 });
+    const hs = roundRect(outerW, outerH, 40);
+    hs.holes.push(new THREE.Path(troch.slice().reverse().map(([a, b]) => new THREE.Vector2(a, b))));
+    hp.add(extrudeX(hs, W, 16), 'alu', { pos: [x, 0, 0] });
+    // Rotor + iç dişli + apeks contaları
+    const rp = M.part(`rotor${k}`, 'Rotor', 'Üçgen biçimli döner piston. Her yüzü ayrı bir yanma odası oluşturur; eksantrik mil etrafında döner.', [0, 0, (k === 0 ? -1 : 1) * 160]);
+    const rg = rp.sub();
+    rg.position.x = x;
+    const body = rp.add(extrudeX(rotorShape(), W - 2, 18), 'steel', { parent: rg });
+    body.userData.keep = true;
+    for (let j = 0; j < 3; j++) {
+      const a = (2 * Math.PI * j) / 3;
+      const seal = rp.add(new THREE.BoxGeometry(W - 4, 4, 6), 'brass', { parent: rg, pos: [0, R * Math.cos(a) * 0.985, R * Math.sin(a) * 0.985] });
+      seal.rotation.x = a;
+    }
+    const ring = ringGearGeom(mod, zRing, 16, mod * zRing / 2 + mod * 1.6, { flank: 3 });
+    ring.applyMatrix4(TO_WORLD);
+    rp.add(ring, 'darkSteel', { parent: rg, pos: [W / 2 - 10, 0, 0] });
+    // Sabit dişli (yan gövdeye bağlı)
+    const sg = M.part(`sabit${k}`, 'Sabit dişli', 'Yan gövdeye sabitlenmiş dişli. Rotorun iç dişlisi bunun etrafında yuvarlanır: oran 3 : 2 → rotor 1 tur, mil 3 tur.', [0, 0, 0]);
+    const sgg = gearGeom(mod, zStat, 16, { flank: 3, bore: e + 12 });
+    sgg.applyMatrix4(TO_WORLD);
+    sg.add(sgg, 'steel', { pos: [x + W / 2 - 10, 0, 0] });
+    // Odacık gazları: sabit topolojili prizma, köşeler her karede güncellenir
+    const gas = M.part(`gaz${k}`, 'Odacık gazı (zaman rengi)', 'Rotorun her yüzü ile gövde arasındaki odacık: mavi emme, sarı sıkıştırma, kırmızı yanma, gri egzoz.', [0, 0, 0]);
+    const chambers = [];
+    const NP = 2 * (n(24) + 1);
+    for (let j = 0; j < 3; j++) {
+      const geom = new THREE.BufferGeometry();
+      const pos = new Float32Array(NP * 2 * 3);
+      geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const nor = new Float32Array(NP * 2 * 3);
+      for (let i = 0; i < NP * 2; i++) nor[i * 3] = i < NP ? -1 : 1; // ön/arka yüz normalleri (±X)
+      geom.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      const idx = [];
+      // Odacık hilal biçimli (dışbükey değil): gövde yayı noktası i ile kanat noktası (2n+1−i) arasında şerit üçgenleme
+      const nn = NP / 2 - 1;
+      for (let i = 0; i < nn; i++) {
+        const a = i, b2 = i + 1, c = 2 * nn - i, dd = 2 * nn + 1 - i;
+        idx.push(a, b2, c, a, c, dd);
+        idx.push(NP + a, NP + c, NP + b2, NP + a, NP + dd, NP + c);
+      }
+      for (let i = 0; i < NP; i++) { const i2 = (i + 1) % NP; idx.push(i, NP + i, i2, i2, NP + i, NP + i2); }
+      geom.setIndex(idx);
+      const mat = gas.mat('gas:ds');
+      const m = new THREE.Mesh(geom, mat.clone());
+      m.material.userData = { ...mat.userData };
+      gas.mats[`gas${j}`] = m.material;
+      m.userData.partId = gas.id;
+      m.userData.keep = true;
+      m.frustumCulled = false;
+      gas.group.add(m);
+      chambers.push(m);
+    }
+    // Bujiler (iki adet: önde/arkada)
+    const bp = M.part(`buji${k}`, 'Bujiler (rotor başına 2)', 'Odacık uzun ve dar olduğu için alevin hızlı yayılması amacıyla iki buji (lider ve takipçi) kullanılır.', [0, 0, 120]);
+    for (const deg of [76, 104]) {
+      const [py, pz] = housingPoint(deg * D2R, R, e);
+      const g = bp.sub();
+      g.position.set(x, py, pz);
+      const dir = new THREE.Vector3(0, py, pz).normalize();
+      for (const [len, rad, mat, off] of [[16, 5, 'steel', 8], [8, 7, 'darkSteel', 20], [36, 6, 'ceramic', 42]]) {
+        const c = bp.add(new THREE.CylinderGeometry(rad, rad, len, 10), mat, { parent: g });
+        c.position.copy(dir.clone().multiplyScalar(off));
+        c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      }
+    }
+    // Emme ve egzoz portları (boru)
+    const pp = M.part(`port${k}`, 'Emme ve egzoz portları', 'Supap yerine gövdedeki açıklıklar: rotorun köşesi geçtikçe açılıp kapanırlar.', [0, 0, -120], { ghost: 0.7 });
+    for (const [deg, mat] of [[290, 'blue'], [250, 'castIron']]) {
+      const [py, pz] = housingPoint(deg * D2R, R, e);
+      const dir = new THREE.Vector3(0, py, pz).normalize();
+      const c = pp.add(new THREE.CylinderGeometry(15, 15, 70, n(14)), mat);
+      c.position.set(x, py, pz).add(dir.clone().multiplyScalar(40));
+      c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    }
+    anim.rotors.push({ k, row, rg, chambers, x });
+  }
+  // Yan gövdeler (ön, ara, arka)
+  const side = M.part('yangovde', 'Yan gövdeler', 'Rotor gövdelerinin iki yanını kapatan düz plakalar; sabit dişliler ve yataklar bunlara bağlıdır.', [0, 0, 0], { ghost: 0.22 });
+  for (let k = 0; k <= nR; k++) {
+    const x = rotorX(0) - pitchX / 2 + k * pitchX;
+    side.add(extrudeX(roundRect(outerW, outerH, 40), sideT - 4, 12), 'castIron', { pos: [x, 0, 0] });
+  }
+  // Eksantrik mil
+  const sh = M.part('eksantrikmil', 'Eksantrik mil', 'Rotorların oturduğu kaçık (eksantrik) loblu mil. Rotor 1 tur atarken bu mil 3 tur döner; tork buradan çıkar.', [0, -150, 0]);
+  const shG = sh.sub();
+  const len = nR * pitchX + 160;
+  sh.add(cylX(e + 10, len, n(24)), 'forged', { parent: shG });
+  anim.lobes = [];
+  for (let k = 0; k < nR; k++) {
+    const lobe = sh.add(cylX(mod * zStat / 2 - 4, W - 6, n(28)), 'forged', { parent: shG, pos: [rotorX(k), 0, 0] });
+    lobe.userData.keep = true;
+    anim.lobes.push(lobe);
+  }
+  // Volan ve yağ pompası
+  const fly = M.part('volan', 'Volan', 'Eksantrik milin arkasındaki ağır disk: dönüşü düzgünleştirir, marş motoru dişlilerine kavrar.', [-90, 0, 0]);
+  const flyG = fly.sub();
+  flyG.position.x = -len / 2 - 10;
+  fly.add(cylX(R * 1.05, 20, n(40)), 'darkSteel', { parent: flyG });
+  fly.add(gearGeomX(2.5, Math.round((2 * R * 1.12) / 2.5), 12, { flank: 2 }), 'steel', { parent: flyG });
+  const op = M.part('yagpompasi', 'Yağ pompası', 'Yağı yataklara ve rotorların içine (soğutma için) basar; ayrıca apeks contalarını yağlamak için az miktar yağ püskürtür.', [80, -100, 0]);
+  const pg1 = op.sub();
+  const pg2 = op.sub();
+  pg1.position.set(len / 2 - 20, -outerH - 30, -14);
+  pg2.position.set(len / 2 - 20, -outerH - 30, 14);
+  op.add(gearGeomX(3, 9, 16, { flank: 3 }), 'steel', { parent: pg1 });
+  op.add(gearGeomX(3, 9, 16, { flank: 3 }), 'steel', { parent: pg2 });
+
+  M.finish();
+
+  // Rotor yerel → dünya geometrisi için yardımcı vektör
+  function update({ theta = 0, load = 0.5, running = true, phase = true } = {}) {
+    let phi0 = null;
+    for (const r of anim.rotors) {
+      const a0 = cycleAngle(theta, offs[r.row.cyl[0]]);
+      const phi = shaftAngleFromAlpha(a0);
+      if (phi0 === null) phi0 = phi;
+      const st = rotorState(phi, R, e);
+      r.rg.position.y = st.center[0];
+      r.rg.position.z = st.center[1];
+      r.rg.rotation.x = st.rot;
+      for (let j = 0; j < 3; j++) {
+        const m = r.chambers[j];
+        m.visible = phase;
+        if (!phase) continue;
+        const pts = chamberPolygon(phi, j, R, e, (m.geometry.attributes.position.count / 2 / 2) - 1);
+        const p = m.geometry.attributes.position;
+        const NP = p.count / 2;
+        for (let i = 0; i < NP; i++) {
+          const [py, pz] = pts[Math.min(i, pts.length - 1)];
+          p.setXYZ(i, r.x - W / 2 + 4, py, pz);
+          p.setXYZ(NP + i, r.x + W / 2 - 4, py, pz);
+        }
+        p.needsUpdate = true;
+        m.geometry.computeBoundingSphere();
+        const alpha = faceAlpha(phi, j);
+        const s = strokeIndex(alpha);
+        m.material.color.copy(STROKE_COL[s]);
+        m.material.emissive.copy(STROKE_COL[s]);
+        m.material.emissiveIntensity = 0.35;
+        const since = ((alpha - 360) % 720 + 720) % 720;
+        if (running && load > 0.02 && s === 2 && since < 60) m.material.color.lerp(new THREE.Color(0xffe8a0), (1 - since / 60) * 0.8);
+      }
+      // eksantrik lob: rotor merkezi yönünde
+      const lobe = anim.lobes[r.k];
+      lobe.position.y = st.center[0];
+      lobe.position.z = st.center[1];
+    }
+    flyG.rotation.x = (phi0 || 0) * D2R;
+    pg1.rotation.x = (phi0 || 0) * D2R;
+    pg2.rotation.x = -(phi0 || 0) * D2R;
+  }
+  update({ theta: 0 });
+  return { root: M.root, parts: M.parts, update };
+}
+
+};
+__defs["src/three/electric3d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "addMotorParts", { enumerable: true, get: () => addMotorParts });
+Object.defineProperty(__exports, "buildElectric3D", { enumerable: true, get: () => buildElectric3D });
+Object.defineProperty(__exports, "REDUCER", { enumerable: true, get: () => REDUCER });
+Object.defineProperty(__exports, "reducerRatio", { enumerable: true, get: () => reducerRatio });
+// Elektrik motoru (PMSM) prosedürel 3D modeli (mm): oluklu stator saçları, 3 faz sargılar (akımla parlar → dönen alan),
+// yüzey mıknatıslı rotor (N kırmızı / S mavi), mil, rulmanlar, gövde, inverter (IGBT modülleri, kondansatör, baralar),
+// iki kademeli helis dişli redüktör (17:61 × 20:64 ≈ 11,5) ve diferansiyel.
+// addMotorParts() hibrit modelde de kullanılır.
+const { THREE, ModelBuilder } = __require("src/three/viewer.js");
+const { cylX, gearGeomX, tubeX } = __require("src/three/shapes.js");
+const { centerDistance, transverseModule } = __require("src/core/gearProfile.js");
+
+const TAU = Math.PI * 2;
+const PHASE_COL = [0xe8553a, 0x3fb950, 0x4f8cff];
+const REDUCER = { z1: 17, z2: 61, z3: 20, z4: 64, m1: 2.5, m2: 3, helix: 22 };
+const reducerRatio = () => (REDUCER.z2 / REDUCER.z1) * (REDUCER.z4 / REDUCER.z3);
+
+// M: ModelBuilder; o: { x (stator merkezi), Rso, Rsi, L (paket boyu), slots, poles(çift), name önek, explodeScale }
+function addMotorParts(M, o) {
+  const { x = 0, Rso = 110, Rsi = 66, L = 120, slots = 12, polePairs = 4, prefix = '' } = o;
+  const n = k => M.n(k);
+  const ex = o.explode || 1;
+  const Rsb = Rsi + (Rso - Rsi) * 0.62; // oluk dibi
+  const toothHalf = (Math.PI / slots) * 0.42;
+  // Stator saç paketi: dış daire + dişli iç profil (delik)
+  const st = M.part(`${prefix}stator`, 'Stator saç paketi', 'İnce elektrik çeliği saçlardan oluşan sabit kısım. Dişlerinin etrafına bakır sargılar sarılır.', [0, 0, 0], { ghost: 0.55 });
+  const sh = new THREE.Shape();
+  sh.absarc(0, 0, Rso, 0, TAU, false);
+  const inner = [];
+  for (let k = 0; k < slots; k++) {
+    const c = (k / slots) * TAU;
+    const a0 = c - toothHalf;
+    const a1 = c + toothHalf;
+    const tip = toothHalf * 1.45;
+    inner.push([Rsb * Math.cos(c - Math.PI / slots), Rsb * Math.sin(c - Math.PI / slots)]);
+    inner.push([Rsb * Math.cos(a0), Rsb * Math.sin(a0)]);
+    inner.push([(Rsi + 4) * Math.cos(a0), (Rsi + 4) * Math.sin(a0)]);
+    inner.push([(Rsi + 3) * Math.cos(c - tip), (Rsi + 3) * Math.sin(c - tip)]);
+    inner.push([Rsi * Math.cos(c - tip), Rsi * Math.sin(c - tip)]);
+    inner.push([Rsi * Math.cos(c + tip), Rsi * Math.sin(c + tip)]);
+    inner.push([(Rsi + 3) * Math.cos(c + tip), (Rsi + 3) * Math.sin(c + tip)]);
+    inner.push([(Rsi + 4) * Math.cos(a1), (Rsi + 4) * Math.sin(a1)]);
+    inner.push([Rsb * Math.cos(a1), Rsb * Math.sin(a1)]);
+  }
+  sh.holes.push(new THREE.Path(inner.slice().reverse().map(([a, b]) => new THREE.Vector2(a, b))));
+  const sg = new THREE.ExtrudeGeometry(sh, { depth: L, bevelEnabled: false, curveSegments: n(48) });
+  sg.translate(0, 0, -L / 2);
+  sg.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1));
+  st.add(sg, 'darkSteel', { pos: [x, 0, 0] });
+  // Sargılar: her dişin etrafında dikdörtgen bobin; fazlar A, B, C sırayla
+  const phases = [0, 1, 2].map(p => M.part(`${prefix}sargi${p}`, `Sargılar — faz ${'ABC'[p]}`, 'Bakır bobinler. 120° kaydırılmış üç faz akımı geçince dönen bir manyetik alan oluşur (parlaklık = o fazın akımı).', [0, 0, 0]));
+  const rMid = (Rsi + 6 + Rsb) / 2;
+  const depth = Rsb - Rsi - 8;
+  const wT = (Rsi + Rsb) / 2 * (Math.PI / slots - toothHalf) * 0.9;
+  for (let k = 0; k < slots; k++) {
+    const p = phases[k % 3];
+    const c = (k / slots) * TAU;
+    const g = p.sub();
+    g.position.x = x;
+    g.rotation.x = c - Math.PI / 2; // yerel +Y → nokta(c): diş yönü
+    const half = rMid * toothHalf + wT / 2 + 1;
+    const mat = 'copper';
+    for (const s of [-1, 1]) p.add(new THREE.BoxGeometry(L + 2, depth, wT), mat, { parent: g, pos: [0, rMid, s * half] });
+    for (const s of [-1, 1]) p.add(new THREE.BoxGeometry(wT * 0.9, depth, half * 2 + wT), mat, { parent: g, pos: [s * (L / 2 + wT * 0.5 + 1), rMid, 0] });
+  }
+  phases.forEach((p, i) => { const m = p.mat('copper'); m.emissive = new THREE.Color(PHASE_COL[i]); m.emissiveIntensity = 0; m.userData.phaseGlow = true; m.userData.emissiveBase = PHASE_COL[i]; });
+  // Rotor + mıknatıslar
+  const Rr = Rsi - 1.5;
+  const rp = M.part(`${prefix}rotor`, 'Rotor ve mıknatıslar', 'Dönen kısım. Yüzeyindeki kalıcı mıknatıslar (kırmızı N, mavi S) statorun dönen alanını takip eder.', [0, 0, 0]);
+  const rg = rp.sub();
+  rg.position.x = x;
+  rp.add(cylX(Rr - 6, L, n(40)), 'darkSteel', { parent: rg });
+  const nm = polePairs * 2;
+  for (let i = 0; i < nm; i++) {
+    const a = (i / nm) * TAU;
+    const geom = new THREE.CylinderGeometry(Rr, Rr, L - 2, Math.max(4, n(24) / nm), 1, true, 0, (TAU / nm) * 0.86);
+    geom.rotateZ(Math.PI / 2);
+    const m1 = rp.add(geom, i % 2 === 0 ? 'red:ds' : 'blue:ds', { parent: rg });
+    m1.rotation.x = a;
+  }
+  // Mil ve rulmanlar
+  const shaft = M.part(`${prefix}mil`, 'Motor mili ve rulmanlar', 'Rotorun torkunu redüktöre ileten çelik mil; iki ucunda bilyalı rulman vardır.', [0, 0, 0]);
+  const shG = shaft.sub();
+  shG.position.x = x;
+  shaft.add(cylX(Rr * 0.28, L + 140, n(20)), 'forged', { parent: shG });
+  for (const s of [-1, 1]) shaft.add(tubeX(Rr * 0.28, Rr * 0.48, 18, n(24)), 'steel', { pos: [x + s * (L / 2 + 36), 0, 0] });
+  return { rg, shG, phases, x, L, Rso };
+}
+
+function buildElectric3D(m, { quality = 'high' } = {}) {
+  const M = new ModelBuilder({ quality });
+  const n = k => M.n(k);
+  const L = 120;
+  const Rso = 112;
+  const mot = addMotorParts(M, { x: 0, Rso, Rsi: 68, L, slots: m.statorSlots || 12, polePairs: m.polePairs || 4 });
+  // Gövde + soğutma kanatçıkları
+  const hs = M.part('govde', 'Motor gövdesi (soğutma ceketli)', 'Alüminyum gövde; kanatçıklar ve içindeki su ceketi ısıyı uzaklaştırır.', [0, 0, 0], { ghost: 0.2 });
+  hs.add(tubeX(Rso + 1, Rso + 12, L + 70, n(48)), 'alu');
+  for (let i = -4; i <= 4; i++) hs.add(tubeX(Rso + 11, Rso + 20, 4, n(40)), 'aluDark', { pos: [i * 15, 0, 0] });
+  for (const s of [-1, 1]) hs.add(cylX(Rso + 12, 8, n(40)), 'aluDark', { pos: [s * (L / 2 + 39), 0, 0] });
+  // İnverter
+  const inv = M.part('inverter', 'İnverter (evirici)', 'Bataryanın doğru akımını (DC) motor için 3 fazlı alternatif akıma (AC) çevirir. IGBT/SiC transistörler saniyede binlerce kez anahtarlama yapar.', [0, 150, 0]);
+  const iy = Rso + 70;
+  inv.add(new THREE.BoxGeometry(220, 70, 170), 'aluDark', { pos: [0, iy, 0] });
+  const parts = M.part('inverter_ic', 'İnverter içi: IGBT modülleri ve DC kondansatör', 'Üç yarım köprü modülü (her faza bir), DC bara kondansatörü ve bakır baralar.', [0, 230, 0]);
+  for (let i = 0; i < 3; i++) parts.add(new THREE.BoxGeometry(50, 14, 60), 'black', { pos: [-60 + i * 60, iy + 42, -30] });
+  for (let i = 0; i < 4; i++) parts.add(new THREE.CylinderGeometry(14, 14, 40, n(16)), 'blue', { pos: [-75 + i * 50, iy + 55, 45] });
+  for (let i = 0; i < 3; i++) parts.add(new THREE.BoxGeometry(6, 6, 120), 'copper', { pos: [-60 + i * 60, iy + 52, 10] });
+  const cab = M.part('kablo', 'Faz kabloları (U, V, W)', 'İnverterden motora giden üç kalın faz kablosu.', [0, 90, 0]);
+  for (let i = 0; i < 3; i++) cab.add(new THREE.CylinderGeometry(7, 7, 60, n(12)), 'orange', { pos: [-40 + i * 30, Rso + 22, -50] });
+  // Redüktör: iki kademe helis dişli + diferansiyel
+  const R1 = REDUCER;
+  const mt1 = transverseModule(R1.m1, R1.helix);
+  const mt2 = transverseModule(R1.m2, R1.helix);
+  const a1 = centerDistance(mt1, R1.z1, R1.z2);
+  const a2 = centerDistance(mt2, R1.z3, R1.z4);
+  const gx = L / 2 + 95;
+  const ang1 = -2.2;
+  const ang2 = -0.9;
+  const p1 = [0, 0];
+  const p2 = [a1 * Math.cos(ang1), a1 * Math.sin(ang1)];
+  const p3 = [p2[0] + a2 * Math.cos(ang2), p2[1] + a2 * Math.sin(ang2)];
+  const red = M.part('reduktor', 'Redüktör gövdesi', `İki kademeli dişli kutusu: ${R1.z1}:${R1.z2} × ${R1.z3}:${R1.z4} ≈ ${reducerRatio().toFixed(1)} oranında devri düşürür, torku artırır.`, [140, 0, 0], { ghost: 0.18 });
+  red.add(new THREE.BoxGeometry(70, Math.abs(p3[0]) + 220, Math.abs(p3[1]) + 240), 'alu', { pos: [gx + 5, (p3[0]) / 2, p3[1] / 2] });
+  const gp = M.part('disliler', 'Redüktör dişlileri (helis)', `Gerçek diş sayılı evolvent helis dişliler: ${R1.z1}, ${R1.z2}, ${R1.z3}, ${R1.z4} diş. Helis dişliler sessiz çalışır.`, [200, 0, 0]);
+  const g1 = gp.sub(); g1.position.set(gx - 15, p1[0], p1[1]);
+  const g2 = gp.sub(); g2.position.set(gx - 15, p2[0], p2[1]);
+  const g3 = gp.sub(); g3.position.set(gx + 20, p2[0], p2[1]);
+  const g4 = gp.sub(); g4.position.set(gx + 20, p3[0], p3[1]);
+  const hq = M.q === 'high' ? 4 : 2;
+  gp.add(gearGeomX(mt1, R1.z1, 26, { helixDeg: R1.helix, flank: hq }), 'steel', { parent: g1 });
+  gp.add(gearGeomX(mt1, R1.z2, 26, { helixDeg: -R1.helix, flank: hq }), 'steel', { parent: g2 });
+  gp.add(gearGeomX(mt2, R1.z3, 32, { helixDeg: -R1.helix, flank: hq }), 'steel', { parent: g3 });
+  gp.add(gearGeomX(mt2, R1.z4, 32, { helixDeg: R1.helix, flank: hq }), 'steel', { parent: g4 });
+  gp.add(cylX(14, 90, n(16)), 'forged', { parent: g2, pos: [17, 0, 0] });
+  const df = M.part('diferansiyel', 'Diferansiyel ve aks çıkışları', 'Son dişliye bağlı kutu; içindeki uydu dişliler virajda iki tekerleğin farklı hızda dönmesine izin verir.', [200, 0, 80]);
+  const dg = df.sub();
+  dg.position.set(gx + 20, p3[0], p3[1]);
+  df.add(new THREE.SphereGeometry(48, n(20), n(14)), 'castIron', { parent: dg, pos: [-42, 0, 0] });
+  for (const s of [-1, 1]) df.add(cylX(14, 220, n(14)), 'forged', { pos: [gx + 20 + s * 150, p3[0], p3[1]] });
+  M.finish();
+
+  const ratio1 = R1.z1 / R1.z2;
+  const ratio2 = R1.z3 / R1.z4;
+  function update({ theta = 0, currents = [0, 0, 0], ready = true } = {}) {
+    mot.rg.rotation.x = theta;
+    mot.shG.rotation.x = theta;
+    g1.rotation.x = theta;
+    g2.rotation.x = -theta * ratio1 + Math.PI / R1.z2;
+    g3.rotation.x = -theta * ratio1;
+    g4.rotation.x = theta * ratio1 * ratio2 + Math.PI / R1.z4;
+    dg.rotation.x = theta * ratio1 * ratio2;
+    mot.phases.forEach((p, i) => {
+      const m = p.mats.copper;
+      m.emissiveIntensity = ready ? Math.min(1.2, Math.abs(currents[i] || 0) * 1.2) : 0;
+    });
+  }
+  update({});
+  return { root: M.root, parts: M.parts, update };
+}
+
+};
+__defs["src/three/motors3d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildMotor3D", { enumerable: true, get: () => buildMotor3D });
+Object.defineProperty(__exports, "buildHybrid3D", { enumerable: true, get: () => buildHybrid3D });
+// Motor türüne göre doğru 3D modeli seçer: içten yanmalı (sıra/V/W/boxer), Wankel, elektrik, hibrit.
+const { THREE } = __require("src/three/viewer.js");
+const { buildEngine3D } = __require("src/three/engine3d.js");
+const { buildWankel3D } = __require("src/three/wankel3d.js");
+const { buildElectric3D, addMotorParts } = __require("src/three/electric3d.js");
+
+function buildMotor3D(e, opts = {}) {
+  if (e.type === 'electric') return buildElectric3D(e, opts);
+  if (e.type === 'wankel') return buildWankel3D(e, opts);
+  if (e.hybrid) return buildHybrid3D(e, opts);
+  return buildEngine3D(e, opts);
+}
+
+// Paralel hibrit: benzinli motor + volan arkasında ince "pankek" elektrik motoru + inverter + yüksek gerilim bataryası
+function buildHybrid3D(e, opts = {}) {
+  return buildEngine3D(e, {
+    ...opts,
+    extra(M, { d, xMin, flyR, webT }) {
+      const x = xMin - webT - 26 - 62;
+      const mot = addMotorParts(M, { x, Rso: flyR * 0.95, Rsi: flyR * 0.62, L: 46, slots: 24, polePairs: 8, prefix: 'em_' });
+      const inv = M.part('em_inv', 'Hibrit inverteri', 'Batarya doğru akımını elektrik motoru için 3 faz alternatif akıma çevirir; frenlemede ters yönde çalışıp bataryayı şarj eder.', [0, 140, 0]);
+      inv.add(new THREE.BoxGeometry(110, 60, 140), 'aluDark', { pos: [x, flyR + 60, 0] });
+      const bat = M.part('em_bat', `Yüksek gerilim bataryası (${e.hybrid.batteryKwh} kWh)`, `${e.hybrid.batteryV} V lityum-iyon hücre paketi. Elektrik motoruna enerji verir, rejeneratif frende dolar.`, [0, -60, 160], { ghost: 0.5 });
+      const bz = d.B * 2.4;
+      bat.add(new THREE.BoxGeometry(260, 90, 160), 'blue', { pos: [x + 80, -d.r - 120, bz] });
+      const cells = M.part('em_cells', 'Batarya hücreleri', 'Seri bağlı silindirik hücreler; toplam gerilim hücre gerilimlerinin toplamıdır.', [0, -60, 200]);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) cells.add(new THREE.CylinderGeometry(9, 9, 70, 10), 'steel', { pos: [x - 25 + i * 30, -d.r - 120, bz - 50 + j * 33] });
+      return ({ theta, load, running }) => {
+        const th = (theta * Math.PI) / 180;
+        mot.rg.rotation.x = th;
+        mot.shG.rotation.x = th;
+        const amp = running ? 0.25 + 0.9 * load : 0;
+        const te = th * 8;
+        mot.phases.forEach((p, i) => { p.mats.copper.emissiveIntensity = amp * Math.abs(Math.cos(te - (i * 2 * Math.PI) / 3)); });
+      };
+    },
+  });
 }
 
 };
@@ -5581,105 +6129,6 @@ function drawBoost(view, state) {
 }
 
 };
-__defs["src/engine/wankel.js"] = function (__exports, __require) {
-Object.defineProperty(__exports, "housingPoint", { enumerable: true, get: () => housingPoint });
-Object.defineProperty(__exports, "shaftAngleFromAlpha", { enumerable: true, get: () => shaftAngleFromAlpha });
-Object.defineProperty(__exports, "faceAlpha", { enumerable: true, get: () => faceAlpha });
-Object.defineProperty(__exports, "rotorState", { enumerable: true, get: () => rotorState });
-Object.defineProperty(__exports, "flankControl", { enumerable: true, get: () => flankControl });
-Object.defineProperty(__exports, "chamberPolygon", { enumerable: true, get: () => chamberPolygon });
-Object.defineProperty(__exports, "polygonArea", { enumerable: true, get: () => polygonArea });
-Object.defineProperty(__exports, "polygonCentroid", { enumerable: true, get: () => polygonCentroid });
-Object.defineProperty(__exports, "WANKEL_K", { enumerable: true, get: () => WANKEL_K });
-Object.defineProperty(__exports, "FLANK_BULGE", { enumerable: true, get: () => FLANK_BULGE });
-// Wankel (döner) motor geometrisi (DOM'suz).
-// Gövde: epitrokoid  x = e·cos3t + R·cos t,  y = e·sin3t + R·sin t
-// Rotor merkezi eksantrik mil açısı φ ile e·(cosφ, sinφ) üzerinde döner; rotorun kendi dönüşü φ/3'tür.
-// Böylece rotorun 3 köşesi (apeks) her an gövde üzerinde kalır.
-// Çevrim açısı α (0–720) ile mil açısı: bir yüz bir 4 zamanlı çevrimi 1080° mil dönüşünde tamamlar → φ = 1,5·α + sabit.
-// Yerleşim (matematik koordinatı): portlar ψ = 270° tarafında (α = 0, bindirme ÜÖN), bujiler ψ = 90° tarafında (α = 360).
-const { wrap, degToRad } = __require("src/core/math.js");
-
-const WANKEL_K = 6.7; // R/e oranı (gerçek motorlarda ≈ 6,5–7)
-
-function housingPoint(t, R = 1, e = R / WANKEL_K) {
-  return [e * Math.cos(3 * t) + R * Math.cos(t), e * Math.sin(3 * t) + R * Math.sin(t)];
-}
-
-// Yüz 0'ın çevrim açısından mil açısı [derece]
-function shaftAngleFromAlpha(alpha0) {
-  return wrap(1.5 * alpha0 + 630, 1080);
-}
-
-// Yüz j'nin çevrim açısı (mil açısı φ, derece)
-function faceAlpha(phiDeg, j) {
-  const psi = phiDeg / 3 + 120 * j + 60;
-  return wrap(2 * psi - 540, 720);
-}
-
-// Rotor merkezi ve apeksler (radyan cinsinden açı)
-function rotorState(phiDeg, R = 1, e = R / WANKEL_K) {
-  const phi = degToRad(phiDeg);
-  const center = [e * Math.cos(phi), e * Math.sin(phi)];
-  const apexes = [0, 1, 2].map(j => {
-    const t = phi / 3 + (2 * Math.PI * j) / 3;
-    return [center[0] + R * Math.cos(t), center[1] + R * Math.sin(t)];
-  });
-  return { center, apexes, rot: phi / 3 };
-}
-
-// Rotor yüzü (kanat) eğrisi: iki apeks arasında dışa doğru şişkin ikinci derece eğri.
-// bulge: kiriş ortasından şişkinlik (R biriminde)
-const FLANK_BULGE = 0.17; // ölü noktada gövdeyle ≈0,03R boşluk; görsel sıkıştırma oranı ≈ 9
-function flankControl(a, b, center, bulge = FLANK_BULGE) {
-  const mx = (a[0] + b[0]) / 2;
-  const my = (a[1] + b[1]) / 2;
-  let nx = mx - center[0];
-  let ny = my - center[1];
-  const n = Math.hypot(nx, ny) || 1;
-  nx /= n; ny /= n;
-  // İkinci derece Bezier'in tepesi kontrol noktasının yarısı kadar şişer
-  return [mx + nx * bulge * 2, my + ny * bulge * 2];
-}
-
-// Odacık j: gövde yayı (apeks j → j+1) + rotor kanadı. Çokgen noktaları döner.
-function chamberPolygon(phiDeg, j, R = 1, e = R / WANKEL_K, n = 40) {
-  const phi = degToRad(phiDeg);
-  const t0 = phi / 3 + (2 * Math.PI * j) / 3;
-  const pts = [];
-  for (let i = 0; i <= n; i++) pts.push(housingPoint(t0 + (i / n) * (2 * Math.PI / 3), R, e));
-  const { center, apexes } = rotorState(phiDeg, R, e);
-  const a = apexes[j];
-  const b = apexes[(j + 1) % 3];
-  const c = flankControl(a, b, center);
-  for (let i = n; i >= 0; i--) {
-    const u = i / n;
-    pts.push([
-      (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * c[0] + u * u * b[0],
-      (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * c[1] + u * u * b[1],
-    ]);
-  }
-  return pts;
-}
-
-function polygonArea(pts) {
-  let s = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x1, y1] = pts[i];
-    const [x2, y2] = pts[(i + 1) % pts.length];
-    s += x1 * y2 - x2 * y1;
-  }
-  return Math.abs(s) / 2;
-}
-
-function polygonCentroid(pts) {
-  let x = 0;
-  let y = 0;
-  for (const p of pts) { x += p[0]; y += p[1]; }
-  return [x / pts.length, y / pts.length];
-}
-
-};
 __defs["src/render/wankelSection.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "rotorFaces", { enumerable: true, get: () => rotorFaces });
 Object.defineProperty(__exports, "drawWankelSection", { enumerable: true, get: () => drawWankelSection });
@@ -6346,7 +6795,7 @@ Object.defineProperty(__exports, "createEnginePage", { enumerable: true, get: ()
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
 const { feedSound } = __require("src/ui/soundControl.js");
 const { viewTabs, viewModePref, create3DPanel } = __require("src/ui/view3d.js");
-const { buildEngine3D } = __require("src/three/engine3d.js");
+const { buildMotor3D } = __require("src/three/motors3d.js");
 const { h, setText } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -6541,7 +6990,7 @@ function createEnginePage(engine) {
       h('div', { class: 'grid' }, gaugeCard, fireCard, boostCard));
     ui.p3d = create3DPanel({
       title: `3D model — ${engine.name}`,
-      build: q => buildEngine3D(engine, { quality: q }),
+      build: q => buildMotor3D(engine, { quality: q }),
       getState: () => ({
         theta: S.deg, load: S.load, running: S.eng === 'run',
         turboSpeed: S.eng === 'run' ? 8 + 40 * (engine.boostBar ? clamp(op.boostBar / engine.boostBar, 0, 1) : 0) * Math.min(1, S.speed * 20) : 0,
@@ -7264,6 +7713,8 @@ Object.defineProperty(__exports, "createElectricPage", { enumerable: true, get: 
 // MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
 // sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
 const { feedSound } = __require("src/ui/soundControl.js");
+const { viewTabs, viewModePref, create3DPanel } = __require("src/ui/view3d.js");
+const { buildMotor3D } = __require("src/three/motors3d.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -7329,7 +7780,29 @@ function createElectricPage(motor) {
     gCard.appendChild(ui.stats.el);
     const flowCard = card({ title: 'Enerji akışı', hint: `[[inverter]] · ${fmt(motor.batteryV, 0)} V batarya` });
     const flowView = createCanvas(flowCard, { height: 150 });
-    root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, motorCard, h('div', { class: 'grid' }, gCard, flowCard)));
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, motorCard, h('div', { class: 'grid' }, gCard, flowCard));
+    ui.p3d = create3DPanel({
+      title: `3D model — ${motor.name}`,
+      phaseToggle: false,
+      hint: 'Stator, sargılar (faz akımıyla parlar), mıknatıslı rotor, inverter ve redüktör',
+      build: q => buildMotor3D(motor, { quality: q }),
+      getState: () => {
+        const cur = op ? phaseCurrents(motor, S.theta, op.phaseCurrent, op.regen) : { a: 0, b: 0, c: 0 };
+        return { theta: S.theta, ready: S.ready, currents: [cur.a, cur.b, cur.c].map(c => c / Math.max(1, iMax)) };
+      },
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      ui.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
 
     ui.what = h('div', { class: 'info' });
     root.appendChild(card({ title: 'Şu an ne oluyor?' }, ui.what));
@@ -7356,7 +7829,7 @@ function createElectricPage(motor) {
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', y2Label: 'Güç [kW]', xMin: 0, xMax: motor.maxRpm, y2Min: -1, y2Max: 1 });
     charts.ph = new Chart(phView, { xLabel: 'Elektriksel açı θe [°]', yLabel: 'Faz akımı [A]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
     charts.eff = new Chart(effView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', xMin: 0, xMax: motor.maxRpm, yMin: -motor.regenTorque * 1.1, yMax: motor.peakTorque * 1.1 });
-    views = [motorView, gaugeView, flowView, tqView, phView, effView];
+    views = [motorView, gaugeView, flowView, tqView, phView, effView, { destroy: () => ui.p3d.destroy() }];
     Object.assign(ui, { motorView, gaugeView, flowView });
     ui.key = e => { if (!shouldIgnoreKey(e) && e.key.toLowerCase() === 'k') toggleReady(); };
     window.addEventListener('keydown', ui.key);
@@ -7380,10 +7853,11 @@ function createElectricPage(motor) {
     }
   }
 
-  function draw() {
+  function draw(dt = 1 / 60) {
     if (!op) return;
     const cur = phaseCurrents(motor, S.theta, op.phaseCurrent, op.regen);
-    drawEvMotor(ui.motorView, motor, { thetaMech: S.theta, currents: cur, iMax, showLabels: S.labels });
+    if (ui.is3d) ui.p3d.draw(dt);
+    if (!ui.is3d) drawEvMotor(ui.motorView, motor, { thetaMech: S.theta, currents: cur, iMax, showLabels: S.labels });
     drawEnergyFlow(ui.flowView, { pBattery: op.pBattery, pMech: op.pMech, loss: op.loss.total, t: S.t, soc: 0.72 });
     const gv = ui.gaugeView;
     const ctx = gv.begin('#151b23');
