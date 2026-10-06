@@ -8,7 +8,7 @@ import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
 import { AUTO_4 } from '../../../data/gearboxes.js';
 import { getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } from '../components.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
 import { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, MEMBER_COLORS } from '../../render/autoDetails.js';
@@ -69,11 +69,11 @@ export function createAutomaticPage() {
       h('div', { class: 'controls' }, thrSl.el, brSl.el,
         h('div', { class: 'ctrl', style: { flex: '0 1 auto' } }, h('span', { class: 'lbl' }, 'Vites kolu (P R N D M)'),
           h('div', { class: 'btn-row' }, ui.sel.el, minus, plus))),
-      h('div', { class: 'btn-row', style: { marginTop: '10px' } }, button('🔑 Marş', () => pt.startEngine(), 'primary'), button('↺ Sıfırla', () => pt.reset()),
+      h('div', { class: 'btn-row', style: { marginTop: '10px' } }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => pt.reset()),
         h('span', { class: 'lbl', style: { marginLeft: '8px', color: 'var(--muted)', fontSize: '12px' } }, 'Motor:'), engSel, ui.speedSeg.el),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> vites kolu, ' +
-        'M modunda <kbd>+</kbd>/<kbd>−</kbd>. Başlamak için: frene bas (S), D\'ye al, freni bırak — araç sürünür; gaz ver.') }),
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> vites kolu, ' +
+        'M modunda <kbd>+</kbd>/<kbd>−</kbd>. Başlamak için: <kbd>K</kbd> ile motoru çalıştır, frene bas (S), D\'ye al, freni bırak — araç sürünür; gaz ver.') }),
       ui.msg));
 
     // Tork konvertörü + göstergeler
@@ -148,6 +148,7 @@ export function createAutomaticPage() {
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
+      if (k === 'k') { pt.toggleEngine(); return; }
       if (['p', 'r', 'n', 'd', 'm'].includes(k)) selector(k.toUpperCase());
       else if (e.key === '+' || k === 'e') pt.manualShift(1);
       else if (e.key === '-' || k === 'q') pt.manualShift(-1);
@@ -190,6 +191,7 @@ export function createAutomaticPage() {
   }
 
   function draw() {
+    if (ui.ign) ui.ign.update();
     const s = snap;
     const a = pt.auto;
     const conv = s.conv || { sr: 0, tr: 2, eff: 0 };
@@ -344,11 +346,12 @@ export function createAutomaticPage() {
   function renderMessages() {
     const now = pt.time;
     const recent = pt.messages.filter(m => now - m.t < 4);
-    const key = recent.map(m => m.t).join(',') + (snap.tcsActive ? 'tcs' : '');
+    const key = recent.map(m => m.t).join(',') + (snap.tcsActive ? 'tcs' : '') + pt.engineState;
     if (key === ui.msgKey) return;
     ui.msgKey = key;
     ui.msg.innerHTML = '';
     recent.slice(-2).forEach(m => ui.msg.appendChild(h('span', { class: `msg ${m.level}` }, m.text)));
+    if (pt.engineState === 'off') ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Motor kapalı — vites kolu P veya N\'deyken "Motoru çalıştır" düğmesine tıkla (K).'));
     if (snap.tcsActive) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Çekiş kontrolü devrede.'));
   }
 

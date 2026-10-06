@@ -45,8 +45,8 @@ export function drawGearboxSchematic(view, s) {
   const gw = Math.max(10, Math.min(18, W / 60));
   const flowOn = s.flow;
 
-  // Dişli yerleşimi: [1 S1 2] [3 S2 4] [5 S3 6] [R SR]
-  const order = [['1', 'S1', '2'], ['3', 'S2', '4'], ['5', 'S3', '6'], ['R', 'SR', null]];
+  // Dişli yerleşimi: [1 S1 2] [3 S2 4] [5 S3] [R SR]
+  const order = [['1', 'S1', '2'], ['3', 'S2', '4'], ['5', 'S3', null], ['R', 'SR', null]];
   const gStart = xShaft0 + 150;
   const groupW = (xEnd - gStart - 20) / 4;
   const pos = {};
@@ -154,7 +154,7 @@ export function drawGearboxSchematic(view, s) {
   }
 
   // Senkromeçler (göbek + kayan kovan)
-  const syncs = { S1: ['1', '2'], S2: ['3', '4'], S3: ['5', '6'], SR: ['R', null] };
+  const syncs = { S1: ['1', '2'], S2: ['3', '4'], S3: ['5', null], SR: ['R', null] };
   for (const [name, [left, right]] of Object.entries(syncs)) {
     const x = pos[name];
     const hubH = D * 0.16;

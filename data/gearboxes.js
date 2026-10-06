@@ -1,22 +1,21 @@
 // Şanzıman verileri — gerçeğe yakın TEMSİLİ değerler.
 // Oranlar diş sayılarından hesaplanır: oran = sürülen diş / süren diş.
 
-export const MANUAL_6 = {
-  id: 'manuel6',
+export const MANUAL_5 = {
+  id: 'manuel5',
   type: 'manual',
-  name: '6 ileri manuel (iki milli, önden çekiş tipi)',
+  name: '5 ileri manuel (iki milli, önden çekiş tipi)',
   // z1: giriş milindeki (süren) dişli, z2: çıkış milindeki (sürülen, boşta dönen) dişli
   gears: [
-    { name: '1', z1: 13, z2: 49, synchro: 'S1' },
-    { name: '2', z1: 23, z2: 48, synchro: 'S1' },
-    { name: '3', z1: 31, z2: 41, synchro: 'S2' },
-    { name: '4', z1: 41, z2: 40, synchro: 'S2' },
-    { name: '5', z1: 46, z2: 36, synchro: 'S3' },
-    { name: '6', z1: 49, z2: 32, synchro: 'S3' },
+    { name: '1', z1: 11, z2: 38, synchro: 'S1' },
+    { name: '2', z1: 19, z2: 36, synchro: 'S1' },
+    { name: '3', z1: 28, z2: 36, synchro: 'S2' },
+    { name: '4', z1: 34, z2: 33, synchro: 'S2' },
+    { name: '5', z1: 39, z2: 30, synchro: 'S3' },
   ],
   // Geri vites: araya ara dişli girer (yön değişir, oran değişmez); senkromeç yok
-  reverse: { name: 'R', z1: 13, zIdler: 21, z2: 47, synchro: 'SR' },
-  finalDrive: { z1: 17, z2: 67 },
+  reverse: { name: 'R', z1: 12, zIdler: 20, z2: 43, synchro: 'SR' },
+  finalDrive: { z1: 16, z2: 61 },
   clutchCapacityFactor: 1.5, // debriyaj kapasitesi = 1,5 × motorun en yüksek torku
   efficiency: 0.95, // şanzıman + diferansiyel verimi
   inputInertia: 0.012, // giriş mili + debriyaj diski ataleti [kg·m²]

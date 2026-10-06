@@ -1,6 +1,7 @@
 // Hafif çizgi grafik bileşeni (Canvas 2D). Statik katman (eksenler + eğriler) önbelleğe alınır,
 // her karede yalnızca hareketli işaretçiler çizilir.
 import { fmt } from '../core/format.js';
+import { fillTextSub } from '../core/subtext.js';
 
 export const COLORS = {
   grid: 'rgba(139,152,165,0.14)',
@@ -97,19 +98,19 @@ export class Chart {
     ctx.fillStyle = COLORS.text;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(o.xLabel, p.x + p.w / 2, this.view.height - 2);
+    fillTextSub(ctx, o.xLabel, p.x + p.w / 2, this.view.height - 2);
     ctx.save();
     ctx.translate(12, p.y + p.h / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textBaseline = 'middle';
-    ctx.fillText(o.yLabel, 0, 0);
+    fillTextSub(ctx, o.yLabel, 0, 0);
     ctx.restore();
     if (o.y2Label) {
       ctx.save();
       ctx.translate(this.view.width - 10, p.y + p.h / 2);
       ctx.rotate(Math.PI / 2);
       ctx.textBaseline = 'middle';
-      ctx.fillText(o.y2Label, 0, 0);
+      fillTextSub(ctx, o.y2Label, 0, 0);
       ctx.restore();
     }
     ctx.restore();
@@ -178,7 +179,7 @@ export class Chart {
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(label, p.x + p.w - 4, Y - 2);
+      fillTextSub(ctx, label, p.x + p.w - 4, Y - 2);
     }
     ctx.restore();
   }
@@ -199,7 +200,7 @@ export class Chart {
       const right = X + ctx.measureText(label).width + 6 > p.x + p.w;
       ctx.textAlign = right ? 'right' : 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(label, right ? X - 3 : X + 3, p.y + 2);
+      fillTextSub(ctx, label, right ? X - 3 : X + 3, p.y + 2);
     }
     ctx.restore();
   }
@@ -244,7 +245,7 @@ export class Chart {
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.textBaseline = baseline;
-    ctx.fillText(str, x, y);
+    fillTextSub(ctx, str, x, y);
     ctx.restore();
   }
 

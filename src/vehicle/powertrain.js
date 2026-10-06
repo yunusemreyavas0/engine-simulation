@@ -27,13 +27,27 @@ const H = 0.001; // alt adım [s]
 const STALL_RPM = 380;
 const BRAKE_MAX_G = 1.1;
 
+// Yumuşak devir sınırlayıcı katsayısı: kırmızı çizgiden 120 d/dk önce 1'den başlayıp
+// kırmızı çizgi + 20 d/dk'da 0'a inen yumuşak (smoothstep) eğri. Sürekli olduğu için devir salınmaz.
+export const LIMITER_BAND = { before: 120, after: 20 };
+export function revLimitFactor(rpm, limitRpm) {
+  const a = limitRpm - LIMITER_BAND.before;
+  const b = limitRpm + LIMITER_BAND.after;
+  if (rpm <= a) return 1;
+  if (rpm >= b) return 0;
+  const x = (rpm - a) / (b - a);
+  return 1 - x * x * (3 - 2 * x);
+}
+
 export function clutchEngagement(pedal) {
   // Pedal %0–30: tam bağlı, %30–80: kavrama bölgesi, %80+: tamamen ayrık
   return clamp((0.8 - pedal) / 0.5, 0, 1);
 }
 
 export class Powertrain {
-  constructor({ engine, gearbox, vehicle, mu = 1 }) {
+  // engineOn: true → motor çalışır halde başlar (testler için); varsayılan: kapalı (kontak kapalı)
+  constructor({ engine, gearbox, vehicle, mu = 1, engineOn = false }) {
+    this.engineOn = engineOn;
     this.engine = engine;
     this.gb = gearbox;
     this.veh = vehicle;
@@ -66,14 +80,18 @@ export class Powertrain {
     this.time = 0;
     this.v = 0;
     this.ww = 0;
-    this.we = this.isEV ? 0 : rpmToRadS(e.idleRpm);
+    this.we = this.engineOn && !this.isEV ? rpmToRadS(e.idleRpm) : 0;
     this.win = this.we;
-    this.running = !this.isEV;
+    this.running = this.engineOn; // elektrikli araçta: "Hazır" durumu
+    this.crank = null; // marş motoru çeviriyor: { t, dur }
+    this.igniteGrace = 0;
     this.gear = this.isEV ? 'D' : 'N';
     this.locked = false;
     this.shift = null;
     this.idleI = 0.1;
-    this.cut = false;
+    this.limiting = false;
+    this.limiterHold = 0;
+    this.limiterShown = false;
     this.aFilt = 0;
     this.accel = 0;
     this.distance = 0;
@@ -164,18 +182,38 @@ export class Powertrain {
     return selectedRatio(this.gb, this.gear) * finalDriveRatio(this.gb);
   }
 
+  // Kontak: motoru çalıştır. İçten yanmalıda önce marş motoru ~200 d/dk çevirir (dizelde daha uzun), sonra ateşleme.
   startEngine() {
-    if (this.isEV || this.running) return;
+    if (this.running || this.crank) return;
+    if (this.isEV) {
+      this.running = true;
+      this.message('Hazır: elektrikli araçta marş yok, sistem sürüşe hazır.', 'ok');
+      return;
+    }
     if (this.isAuto) {
       if (!['P', 'N'].includes(this.auto.selector)) { this.message('Marş için vites kolunu P veya N konumuna al.'); return; }
     } else if (this.gear !== 'N' && clutchEngagement(this.clutch) > 0.1) {
       this.message('Marş için debriyaja bas veya boşa al.');
       return;
     }
-    this.running = true;
-    this.we = Math.max(this.we, rpmToRadS(this.engine.idleRpm));
-    this.idleI = 0.1;
-    this.message('Motor çalıştı.', 'ok');
+    this.crank = { t: 0, dur: this.engine.type === 'diesel' ? 1.4 : 0.8 };
+    this.message('Marş motoru çeviriyor…', 'ok');
+  }
+
+  stopEngine() {
+    if (this.crank) this.crank = null;
+    if (!this.running) return;
+    this.running = false;
+    this.message(this.isEV ? 'Sistem kapatıldı.' : 'Motor durduruldu (kontak kapalı).', 'ok');
+  }
+
+  toggleEngine() {
+    if (this.running || this.crank) this.stopEngine();
+    else this.startEngine();
+  }
+
+  get engineState() {
+    return this.crank ? 'crank' : this.running ? 'run' : 'off';
   }
 
   // İçten yanmalı motor torku (yük komutu, rölanti ve devir sınırlayıcı dahil)
@@ -183,23 +221,40 @@ export class Powertrain {
     const e = this.engine;
     const n = radSToRpm(we);
     if (!this.running) {
-      if (Math.abs(we) < 1) return 0;
-      return Math.sign(we) * -Math.abs(minTorque(e, Math.max(100, Math.abs(n))));
+      const fr = Math.abs(we) < 1 ? 0 : Math.sign(we) * -Math.abs(minTorque(e, Math.max(100, Math.abs(n))));
+      if (this.crank) {
+        // Marş motoru: motoru ~200 d/dk'ya çevirir (sürtünme + sıkıştırmayı yener)
+        const target = rpmToRadS(200);
+        return Math.max(0, (e.inertia * (target - we)) / 0.12);
+      }
+      return fr;
     }
-    if (n > e.redline) this.cut = true;
-    else if (n < e.redline - 150) this.cut = false;
+    const fLim = revLimitFactor(n, e.redline);
     const err = e.idleRpm - n;
     const aIdleP = clamp(err / 300, -0.3, 0.6);
     let aIdle = clamp(aIdleP + this.idleI, 0, 0.6);
     const thr = Math.min(this.throttle, aMax);
     if (thr < aIdle) this.idleI = clamp(this.idleI + (err / 600) * H, 0, 0.4);
     else aIdle = 0;
-    const a = this.cut ? 0 : Math.max(thr, aIdle);
+    // Yumuşak devir sınırlayıcı: kırmızı çizgiye yaklaşırken tork isteği sürekli azalır (aç-kapa yok)
+    const a = Math.max(thr, aIdle) * fLim;
+    this.limiting = fLim < 0.97 && thr > 0.05;
     this.loadCmd = a;
     return brakeTorque(e, Math.max(n, 300), a);
   }
 
   step(dt) {
+    if (this.crank) {
+      this.crank.t += dt;
+      if (this.crank.t >= this.crank.dur) {
+        this.crank = null;
+        this.running = true;
+        this.igniteGrace = 0.8; // rölantiye çıkarken stop sayılmaz
+        this.idleI = 0.3;
+        this.message('Motor çalıştı.', 'ok');
+      }
+    }
+    this.igniteGrace = Math.max(0, this.igniteGrace - dt);
     // Çekiş kontrolü: tahrik tekerleği %12'den fazla patinaj yaparsa tork isteği kısılır
     const slip = this.lastSlip || 0;
     if (this.tcs && slip > 0.12 && this.throttle > 0.05) this.tcsFactor = Math.max(0.05, this.tcsFactor - dt * 4 * (slip - 0.08) * 5);
@@ -352,8 +407,8 @@ export class Powertrain {
     }
     this.clutchTorque = Tcl;
     this.clutchCapNow = Tcap;
-    if (!this.running && Math.abs(this.we) < 0.5) this.we = 0;
-    if (this.running && radSToRpm(this.we) < STALL_RPM) {
+    if (!this.running && !this.crank && Math.abs(this.we) < 1) { this.we = 0; if (this.gear === 'N' || !this.locked) this.win = Math.abs(this.win) < 1 ? 0 : this.win; }
+    if (this.running && this.igniteGrace <= 0 && radSToRpm(this.we) < STALL_RPM) {
       this.running = false;
       this.locked = this.locked && this.gear !== 'N';
       this.message('Motor stop etti! Devir çok düştü. Debriyaja basıp "Marş" düğmesine tıkla.', 'danger');
@@ -403,10 +458,16 @@ export class Powertrain {
     // Pedal → motor torku. Fren pedalı önce rejeneratif freni kullanır, yetmeyen kısmı sürtünme freni karşılar.
     let Tm;
     let brakeLeft = Tbw;
-    if (this.gear === 'P' || this.gear === 'N') {
+    this.limiting = false;
+    if (this.gear === 'P' || this.gear === 'N' || !this.running) {
       Tm = 0;
       if (this.gear === 'P') brakeLeft += 20000; // park kilidi
-    } else if (this.throttle > 0.001) Tm = commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1)); // yön, i'nin işaretinde
+    } else if (this.throttle > 0.001) {
+      // yön, i'nin işaretinde; en yüksek devirde yumuşak sınırlama
+      const fLim = revLimitFactor(nMotor, m.maxRpm);
+      Tm = commandedTorque(m, nMotor, Math.min(this.throttle, this.tcs ? this.tcsFactor : 1)) * fLim;
+      this.limiting = fLim < 0.97;
+    }
     else {
       const regenLim = regenTorqueLimit(m, nMotor);
       let want = 0;
@@ -496,14 +557,18 @@ export class Powertrain {
     this.win = this.wt;
     this.clutchTorque = Tcl;
     this.locked = this.tccLocked;
-    if (!this.running && Math.abs(this.we) < 0.5) this.we = 0;
-    if (this.running && radSToRpm(this.we) < STALL_RPM) {
+    if (!this.running && !this.crank && Math.abs(this.we) < 1) { this.we = 0; if (this.gear === 'N' || !this.locked) this.win = Math.abs(this.win) < 1 ? 0 : this.win; }
+    if (this.running && this.igniteGrace <= 0 && radSToRpm(this.we) < STALL_RPM) {
       this.running = false;
       this.message('Motor stop etti!', 'danger');
     }
   }
 
   postStep(dt) {
+    // Uyarı göstergesi titremesin: sınırlayıcı devreye girince en az 1,2 s görünür kalır
+    if (this.limiting) this.limiterHold = 1.2;
+    else this.limiterHold = Math.max(0, (this.limiterHold || 0) - dt);
+    this.limiterShown = this.limiterHold > 0;
     this.aFilt = approach(this.aFilt, this.accel, 0.15, dt);
     const kmh = this.v * 3.6;
     const t = this.timer;
@@ -554,13 +619,15 @@ export class Powertrain {
       boostBar: this.turbo ? this.turbo.boostBar : 0,
       boostTargetBar: this.turbo ? this.turbo.target / 1e5 : 0,
       load: this.loadCmd || 0,
-      cut: this.cut,
+      cut: this.limiterShown,
+      limiting: !!this.limiting,
       distance: this.distance,
       timer: this.timer,
       messages: this.messages,
       pBattery: this.pBattery || 0,
       soc: this.soc,
       tcsActive: this.tcsActive,
+      engineState: this.engineState,
       turbineRpm: this.isAuto ? radSToRpm(this.wt) : 0,
       conv: this.convState || null,
       tccLocked: !!this.tccLocked,

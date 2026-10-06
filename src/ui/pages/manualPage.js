@@ -6,9 +6,9 @@ import { fmt } from '../../core/format.js';
 import { rpmToRadS } from '../../core/math.js';
 import { rich } from '../../../data/glossary.js';
 import { ENGINES, getEngine } from '../../../data/engines.js';
-import { MANUAL_6 } from '../../../data/gearboxes.js';
+import { MANUAL_5 } from '../../../data/gearboxes.js';
 import { getVehicle } from '../../../data/vehicles.js';
-import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey } from '../components.js';
+import { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } from '../components.js';
 import { hShifter } from '../shifter.js';
 import { Chart } from '../../render/chart.js';
 import { drawGauge } from '../../render/gauge.js';
@@ -20,11 +20,11 @@ import { differentialSpeeds } from '../../gearbox/differential.js';
 import { peakTorque } from '../../engine/torqueModel.js';
 
 const VIS = 1 / 40; // dönüş görselinin yavaşlatma katsayısı
-const SYNC_OF = { 1: 'S1', 2: 'S1', 3: 'S2', 4: 'S2', 5: 'S3', 6: 'S3', R: 'SR' };
-const SYNC_PAIR = { S1: ['1', '2'], S2: ['3', '4'], S3: ['5', '6'], SR: ['R', null] };
+const SYNC_OF = { 1: 'S1', 2: 'S1', 3: 'S2', 4: 'S2', 5: 'S3', R: 'SR' };
+const SYNC_PAIR = { S1: ['1', '2'], S2: ['3', '4'], S3: ['5', null], SR: ['R', null] };
 
 export function createManualPage() {
-  const gb = MANUAL_6;
+  const gb = MANUAL_5;
   const veh = getVehicle('kompakt');
   const S = {
     engineId: '14tsi', speed: 1, paused: false, throttle: 0, clutchRest: 0, brake: 0, clutchHold: false, clutchRamp: 0,
@@ -52,7 +52,7 @@ export function createManualPage() {
 
   function mount(root) {
     root.appendChild(pageHeader({
-      crumbs: 'Şanzıman', title: 'Manuel şanzıman (6 ileri)',
+      crumbs: 'Şanzıman', title: 'Manuel şanzıman (5 ileri + geri)',
       desc: 'Motorun devrini ve torkunu tekerleklere uygun oranda ileten dişli kutusu. [[debriyaj|Debriyaja]] bas, ' +
         'vitesi seç, [[senkromec]] hızları eşitlesin, debriyajı bırak. Her dişlinin devri gerçek oranlarla hesaplanır.',
     }));
@@ -68,7 +68,7 @@ export function createManualPage() {
     const engSel = h('select', { 'aria-label': 'Motor' }, ENGINES.filter(e => e.type !== 'electric').map(e => h('option', { value: e.id }, e.name)));
     engSel.value = S.engineId;
     engSel.addEventListener('change', () => { S.engineId = engSel.value; pt = makePt(); ui.tableKey = null; charts.sr.cacheKey = null; });
-    const startBtn = button('🔑 Marş', () => pt.startEngine(), 'primary');
+    const startBtn = (ui.ign = ignitionButton(() => pt)).el;
     const resetBtn = button('↺ Sıfırla', () => { pt.reset(); });
     ui.speedSeg = segmented({
       label: 'Zaman', value: 1, onChange: v => { S.speed = v; },
@@ -77,14 +77,14 @@ export function createManualPage() {
     ui.msg = h('div', { class: 'msg-bar' });
     root.appendChild(card({},
       h('div', { class: 'controls' },
-        h('div', { class: 'ctrl', style: { flex: '0 0 auto', minWidth: '0' } }, h('span', { class: 'lbl' }, 'Vites kolu (1–6, R, N)'), ui.shifter.el),
+        h('div', { class: 'ctrl', style: { flex: '0 0 auto', minWidth: '0' } }, h('span', { class: 'lbl' }, 'Vites kolu (1–5, R, N)'), ui.shifter.el),
         h('div', { class: 'grid', style: { flex: '3 1 420px', gap: '6px' } },
           h('div', { class: 'controls' }, thrSl.el, clSl.el, brSl.el),
           h('div', { class: 'btn-row' }, ui.holdBtn, startBtn, resetBtn,
             h('label', { class: 'lbl', style: { marginLeft: '8px', color: 'var(--muted)', fontSize: '12px' } }, 'Motor: '), engSel, ui.speedSeg.el))),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>W</kbd>/<kbd>↑</kbd> tam gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> basılı tut = debriyaj, ' +
-        '<kbd>1</kbd>–<kbd>6</kbd>, <kbd>R</kbd>, <kbd>N</kbd> vites. Kalkış: C basılıyken 1\'e tak, gazı biraz aç, C\'yi bırak.') }),
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> tam gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> basılı tut = debriyaj, ' +
+        '<kbd>1</kbd>–<kbd>5</kbd>, <kbd>R</kbd>, <kbd>N</kbd> vites. Kalkış: <kbd>K</kbd> ile motoru çalıştır, C basılıyken 1\'e tak, gazı biraz aç, C\'yi bırak.') }),
       ui.msg));
 
     // ---------- Şema + göstergeler ----------
@@ -144,7 +144,8 @@ export function createManualPage() {
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
-      if (['1', '2', '3', '4', '5', '6'].includes(k)) selectGear(k);
+      if (k === 'k') { pt.toggleEngine(); return; }
+      if (['1', '2', '3', '4', '5'].includes(k)) selectGear(k);
       else if (k === 'r') selectGear('R');
       else if (k === 'n' || k === '0') selectGear('N');
       else if (k === 'c') hold(true);
@@ -184,6 +185,7 @@ export function createManualPage() {
   }
 
   function draw() {
+    if (ui.ign) ui.ign.update();
     const s = snap;
     const e = clutchEngagement(pt.clutch);
     const slipRpm = s.rpm - Math.abs(s.inputRpm);
@@ -268,7 +270,7 @@ export function createManualPage() {
     const ch = charts.sr;
     const eng = pt.engine;
     const r = pt.rw;
-    const vMax = Math.ceil(speedFromRpm(gb, '6', eng.redline, r) / 20) * 20;
+    const vMax = Math.ceil(speedFromRpm(gb, '5', eng.redline, r) / 20) * 20;
     ch.set({ xMin: 0, xMax: vMax, yMin: 0, yMax: Math.ceil(eng.maxRpm / 1000) * 1000 });
     ch.render(`${S.engineId}`, ctx => {
       ch.band(ctx, 0, vMax, 'rgba(0,0,0,0)');
@@ -321,12 +323,13 @@ export function createManualPage() {
   function renderMessages() {
     const now = pt.time;
     const recent = pt.messages.filter(m => now - m.t < 4);
-    const key = recent.map(m => m.t).join(',') + (pt.running ? '' : 'stop') + (snap.tcsActive ? 'tcs' : '');
+    const key = recent.map(m => m.t).join(',') + pt.engineState + (snap.tcsActive ? 'tcs' : '') + (snap.cut ? 'cut' : '');
     if (key === ui.msgKey) return;
     ui.msgKey = key;
     ui.msg.innerHTML = '';
     recent.slice(-2).forEach(m => ui.msg.appendChild(h('span', { class: `msg ${m.level}` }, m.text)));
-    if (!pt.running && !recent.some(m => m.level === 'danger')) ui.msg.appendChild(h('span', { class: 'msg danger' }, 'Motor çalışmıyor — debriyaja basıp Marş\'a tıkla.'));
+    if (pt.engineState === 'off') ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Motor kapalı — debriyaja basıp (veya boşa alıp) "Motoru çalıştır" düğmesine tıkla (K).'));
+    if (snap.cut) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Devir sınırında: tork yumuşakça azaltılıyor.'));
     if (snap.tcsActive) ui.msg.appendChild(h('span', { class: 'msg warn' }, 'Çekiş kontrolü devrede: tekerlek patinajı engelleniyor.'));
   }
 

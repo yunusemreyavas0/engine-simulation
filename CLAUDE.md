@@ -21,6 +21,8 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
 - `src/vehicle/` — araç boyuna dinamiği (DOM'suz)
 - `src/render/` — Canvas çizimleri (kesit, dişliler, grafikler)
 - `src/ui/` — sayfalar ve arayüz bileşenleri
+- `src/audio/` — Web Audio motor sesi sentezi (yeniden kullanılabilir modül; ileride oyunlar da kullanacak)
+- `src/core/theme.js` — Koyu/Açık tema ve canvas renk jetonları (ileride 3D sahneler de kullanacak)
 - `data/` — motor, şanzıman, araç ve sözlük verileri (JS modülü; JSON değil, file:// için)
 - `tests/` — `node --test tests/*.test.mjs` ile birim testleri; `tests/e2e.mjs` Playwright ile ekran görüntüsü
 - `tools/bundle.mjs` — bağımlılıksız paketleyici; `docs/` — plan, ilerleme, formüller
@@ -31,9 +33,13 @@ Veriler gerçeğe yakın **temsili** değerlerdir (ekranda "yaklaşık değerler
   (paketleyici bunlara güvenir). İçe aktarma her zaman göreli yol + `.js` uzantısıyla.
 - SI birimleri içeride (m, kg, s, Pa, rad/s); ekranda bar, km/h, d/dk gösterilir.
 - Kod yorumları Türkçe ve kısa; tanımlayıcılar İngilizce.
+- Metinlerde alt indis için `x_{alt}` yazımı kullanılır (`rich()` HTML'de <sub>'a çevirir, canvas'ta `fillTextSub`).
+- Canvas renkleri temaya bağlı olanlar için `src/core/theme.js` jetonları (`TH.text`, `TH.bg`…) kullanılır.
+- Yazı tipi: Apple sistem yazı tipi yığını; font dosyası veya CDN eklenmez.
 
 ## Çalışma kuralları
 - Her aşama sonunda: `node --test tests/*.test.mjs`, `node tools/bundle.mjs`, `node tests/e2e.mjs`
   (konsol hatası kontrolü + `docs/screenshots/` ekran görüntüleri), sonra commit + push.
 - İlerleme ve varsayımlar `docs/PROGRESS.md`'de; formüller `docs/FORMULLER.md`'de.
-- Yalnızca `claude/zen-faraday-35cs4b` dalında çalış; main'e dokunma, PR açma.
+- Yalnızca `claude/zen-faraday-35cs4b` dalında çalış; main'e dokunma. PR yalnızca turun en sonunda açılır.
+- 3D modeller ve oyunlar ayrı bir turda yapılacak.
