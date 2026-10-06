@@ -6,8 +6,12 @@ import { buildSidebar, highlightRoute } from './ui/sidebar.js';
 import { initTooltips } from './ui/tooltip.js';
 import { createHomePage } from './ui/pages/home.js';
 import { createGlossaryPage } from './ui/pages/glossary.js';
-import { createPlaceholderPage } from './ui/pages/placeholder.js';
 import { createEnginePage } from './ui/pages/enginePage.js';
+import { createElectricPage } from './ui/pages/electricPage.js';
+import { createManualPage } from './ui/pages/manualPage.js';
+import { createAutomaticPage } from './ui/pages/automaticPage.js';
+import { createCombinedPage } from './ui/pages/combinedPage.js';
+import { createFormulasPage } from './ui/pages/formulas.js';
 import { getEngine } from '../data/engines.js';
 
 const sidebar = document.getElementById('sidebar');
@@ -18,19 +22,19 @@ function pageFor(route) {
   switch (route.section) {
     case 'motor': {
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
-      if (engine.type === 'electric') return createPlaceholderPage({ crumbs: 'Motor', title: engine.fullName, desc: engine.description, note: 'Elektrik motoru (Aşama 3).' });
+      if (engine.type === 'electric') return createElectricPage(engine);
       return createEnginePage(engine);
     }
     case 'sanziman':
       return route.sub === 'otomatik'
-        ? createPlaceholderPage({ crumbs: 'Şanzıman', title: 'Otomatik şanzıman', note: 'Aşama 5.' })
-        : createPlaceholderPage({ crumbs: 'Şanzıman', title: 'Manuel şanzıman', note: 'Aşama 4.' });
+        ? createAutomaticPage()
+        : createManualPage();
     case 'birlikte':
-      return createPlaceholderPage({ crumbs: 'Birlikte', title: 'Motor + şanzıman + araç', note: 'Aşama 6.' });
+      return createCombinedPage();
     case 'sozluk':
       return createGlossaryPage();
     case 'formuller':
-      return createPlaceholderPage({ crumbs: 'Yardım', title: 'Formüller ve varsayımlar', note: 'Aşama 7.' });
+      return createFormulasPage();
     default:
       return createHomePage();
   }

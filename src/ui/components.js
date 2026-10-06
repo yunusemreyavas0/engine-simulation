@@ -116,3 +116,16 @@ export function timeControls({ speeds, speed, onSpeed, paused = false, onPause, 
 export function legend(items) {
   return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), t)));
 }
+
+// Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)
+export function shouldIgnoreKey(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return false;
+  if (t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return true;
+  if (t.tagName === 'INPUT') {
+    if (t.type === 'range' || t.type === 'checkbox') return e.key.startsWith('Arrow') || e.code === 'Space';
+    return true;
+  }
+  if (t.tagName === 'BUTTON' && (e.code === 'Space' || e.key === 'Enter')) return true;
+  return false;
+}
