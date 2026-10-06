@@ -12666,6 +12666,318 @@ function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
 }
 
 };
+__defs["data/carStyles.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "profileAt", { enumerable: true, get: () => profileAt });
+Object.defineProperty(__exports, "roofFactor", { enumerable: true, get: () => roofFactor });
+Object.defineProperty(__exports, "tireRadius", { enumerable: true, get: () => tireRadius });
+Object.defineProperty(__exports, "carStyleFor", { enumerable: true, get: () => carStyleFor });
+Object.defineProperty(__exports, "npcVehicle", { enumerable: true, get: () => npcVehicle });
+Object.defineProperty(__exports, "carDimsFor", { enumerable: true, get: () => carDimsFor });
+Object.defineProperty(__exports, "BODY_PROFILES", { enumerable: true, get: () => BODY_PROFILES });
+Object.defineProperty(__exports, "CAR_STYLES", { enumerable: true, get: () => CAR_STYLES });
+Object.defineProperty(__exports, "PAINTS", { enumerable: true, get: () => PAINTS });
+Object.defineProperty(__exports, "PAINT_HEX", { enumerable: true, get: () => PAINT_HEX });
+Object.defineProperty(__exports, "NPC_VEHICLES", { enumerable: true, get: () => NPC_VEHICLES });
+// Oyunlardaki 3D araç görünümleri (temsili). Her araç verisi (data/vehicles.js) için gövde tipi, ölçüler ve varsayılan renk.
+// Ölçüler metre; dingil mesafesi araç verisinden gelir. Logo, amblem veya marka yazısı yoktur.
+const { VEHICLES } = __require("data/vehicles.js");
+
+// Gövde profilleri (3D model ve 2D çizimler ortak kullanır). u: 0 arka tampon → 1 ön tampon.
+//  top: alt gövde üst çizgisi (yükseklik oranı), gh: cam evi [arka dip, arka üst, ön üst, ön dip], tw: tavan/omuz genişlik oranı
+const BODY_PROFILES = {
+  hatch: { top: [[0, 0.62], [0.08, 0.66], [0.3, 0.66], [0.62, 0.64], [0.78, 0.6], [0.95, 0.52], [1, 0.42]], gh: [0.03, 0.13, 0.52, 0.75], tw: 0.7 },
+  sedan: { top: [[0, 0.6], [0.1, 0.66], [0.28, 0.67], [0.64, 0.65], [0.8, 0.61], [0.96, 0.52], [1, 0.44]], gh: [0.2, 0.34, 0.56, 0.77], tw: 0.7 },
+  suv: { top: [[0, 0.6], [0.08, 0.63], [0.6, 0.63], [0.8, 0.6], [0.95, 0.55], [1, 0.47]], gh: [0.04, 0.1, 0.58, 0.77], tw: 0.76 },
+  supercar: { top: [[0, 0.56], [0.12, 0.66], [0.4, 0.66], [0.58, 0.54], [0.82, 0.42], [0.96, 0.33], [1, 0.27]], gh: [0.2, 0.38, 0.56, 0.72], tw: 0.62 },
+  hyper: { top: [[0, 0.6], [0.15, 0.68], [0.42, 0.67], [0.62, 0.55], [0.86, 0.44], [0.97, 0.36], [1, 0.3]], gh: [0.22, 0.4, 0.57, 0.73], tw: 0.62 },
+  ev: { top: [[0, 0.6], [0.08, 0.66], [0.6, 0.65], [0.8, 0.6], [0.95, 0.54], [1, 0.46]], gh: [0.05, 0.18, 0.56, 0.77], tw: 0.72 },
+  coupe: { top: [[0, 0.58], [0.1, 0.67], [0.4, 0.67], [0.62, 0.62], [0.85, 0.55], [0.97, 0.47], [1, 0.4]], gh: [0.15, 0.32, 0.5, 0.67], tw: 0.66 },
+};
+
+// Profil noktaları arasında yumuşak ara değer
+function profileAt(pts, u) {
+  if (u <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (u <= pts[i][0]) {
+      const [u0, v0] = pts[i - 1];
+      const [u1, v1] = pts[i];
+      const t = (u - u0) / (u1 - u0);
+      return v0 + (v1 - v0) * t * t * (3 - 2 * t);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+// Cam evi tavan yüksekliği katsayısı (0 = kemer hattı, 1 = tavan)
+function roofFactor(gh, u) {
+  const [urb, urt, uft, ufb] = gh;
+  let k;
+  if (u < urt) k = Math.sin(((u - urb) / (urt - urb)) * Math.PI / 2);
+  else if (u > uft) k = Math.cos(((u - uft) / (ufb - uft)) * Math.PI / 2);
+  else k = 1;
+  return Math.max(0.02, k);
+}
+
+const CAR_STYLES = {
+  kompakt: { type: 'hatch', length: 4.26, width: 1.80, height: 1.45, color: 0x2f6fd6, rim: 'five', caliper: 0x3a3f46, lights: 'slim' },
+  sedan: { type: 'sedan', length: 4.78, width: 1.83, height: 1.45, color: 0x8d949c, rim: 'ten', caliper: 0x3a3f46, lights: 'slim' },
+  suv: { type: 'suv', length: 4.88, width: 1.97, height: 1.70, color: 0x1f3d2c, rim: 'five', caliper: 0x3a3f46, lights: 'block', clearance: 0.21 },
+  spor: { type: 'supercar', length: 4.57, width: 2.03, height: 1.17, color: 0xf2b705, rim: 'y', caliper: 0x1a1a1a, lights: 'arrow' },
+  hiper: { type: 'hyper', length: 4.54, width: 2.04, height: 1.21, color: 0x1c2b4a, rim: 'turbine', caliper: 0xd8a20d, lights: 'bar' },
+  elektrikli: { type: 'ev', length: 4.26, width: 1.81, height: 1.57, color: 0xe9edf2, rim: 'aero', caliper: 0x2f6fd6, lights: 'bar' },
+  coupe: { type: 'coupe', length: 4.55, width: 1.96, height: 1.22, color: 0xc8141c, rim: 'five', caliper: 0xd8a20d, lights: 'round' },
+};
+
+const PAINTS = [
+  ['auto', 'Araca göre'], ['red', 'Kırmızı'], ['yellow', 'Sarı'], ['white', 'Beyaz'], ['black', 'Siyah'],
+  ['blue', 'Mavi'], ['silver', 'Gümüş'], ['green', 'Yeşil'], ['orange', 'Turuncu'],
+];
+const PAINT_HEX = { red: 0xc8141c, yellow: 0xf2b705, white: 0xeef1f4, black: 0x111317, blue: 0x1f5fd0, silver: 0xa7aeb6, green: 0x1f5a3a, orange: 0xe8650c };
+
+// Lastik yarıçapı: jant çapı + 2 × yanak yüksekliği
+function tireRadius(tire) {
+  const [w, ar, rim] = tire;
+  return (rim * 25.4) / 2000 + (w * ar) / 100 / 1000;
+}
+
+// Araç verisinden görünüm + çarpışma ölçüleri
+function carStyleFor(vehicle, paint = 'auto') {
+  const v = vehicle || VEHICLES[0];
+  const st = CAR_STYLES[v.id] || CAR_STYLES.kompakt;
+  const wheelR = tireRadius(v.tire || [225, 45, 17]);
+  const wheelbase = v.wheelbase || 2.65;
+  // ön/arka çıkıntılar: ön biraz daha uzun (önden çekişte motor önde)
+  const overhang = st.length - wheelbase;
+  const frontShare = st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5;
+  return {
+    ...st,
+    color: paint !== 'auto' && PAINT_HEX[paint] !== undefined ? PAINT_HEX[paint] : st.color,
+    wheelbase, wheelR, tireW: (v.tire ? v.tire[0] : 225) / 1000,
+    rearOverhang: overhang * (1 - frontShare),
+    frontOverhang: overhang * frontShare,
+    track: st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
+    clearance: st.clearance || (st.type === 'supercar' || st.type === 'hyper' ? 0.11 : 0.15),
+  };
+}
+
+// Trafik araçlarının gövde tipleri (id'ye göre sırayla seçilir; görünüm ve çarpışma kutusu aynı ölçüden gelir)
+const NPC_VEHICLES = ['kompakt', 'sedan', 'suv', 'elektrikli', 'kompakt', 'sedan'];
+function npcVehicle(id) {
+  const vid = NPC_VEHICLES[Math.abs(id) % NPC_VEHICLES.length];
+  return VEHICLES.find(v => v.id === vid);
+}
+
+// Oyun fiziği için gövde dikdörtgeni ölçüleri
+function carDimsFor(vehicle) {
+  const s = carStyleFor(vehicle);
+  return { length: s.length, width: s.width, wheelbase: s.wheelbase, rearOverhang: s.rearOverhang, height: s.height };
+}
+
+};
+__defs["src/render/carSide2d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "sideGeometry", { enumerable: true, get: () => sideGeometry });
+Object.defineProperty(__exports, "drawCarSide2D", { enumerable: true, get: () => drawCarSide2D });
+Object.defineProperty(__exports, "drawCarRear2D", { enumerable: true, get: () => drawCarRear2D });
+// BİRLİKTE sayfası için araca göre 2D araç çizimleri (yan ve arka görünüm), 3D modelle aynı gövde profillerinden.
+// Yan görünüm: orijin = aracın ortası, yer seviyesi y = 0, yukarı negatif (canvas). Logo/amblem yok.
+const { TAU } = __require("src/core/math.js");
+const { BODY_PROFILES, profileAt, roofFactor } = __require("data/carStyles.js");
+
+const hex = c => `#${c.toString(16).padStart(6, '0')}`;
+function shade(c, k) {
+  const r = Math.min(255, Math.max(0, ((c >> 16) & 255) * k));
+  const g = Math.min(255, Math.max(0, ((c >> 8) & 255) * k));
+  const b = Math.min(255, Math.max(0, (c & 255) * k));
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+
+// Yan görünüm geometrisi (metre): x = −L/2 … +L/2 (ön sağda), y yukarı
+function sideGeometry(st) {
+  const P = BODY_PROFILES[st.type] || BODY_PROFILES.hatch;
+  const L = st.length;
+  const H = st.height;
+  const xr = -L / 2;
+  const axR = xr + st.rearOverhang;
+  const axF = axR + st.wheelbase;
+  const archR = st.wheelR + 0.05;
+  const bottom = x => {
+    let zb = st.clearance;
+    for (const ax of [axR, axF]) { const d = Math.abs(x - ax); if (d < archR) zb = Math.max(zb, st.wheelR + Math.sqrt(archR * archR - d * d) * 0.98); }
+    return zb;
+  };
+  const N = 60;
+  const top = [];
+  const bot = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const x = xr + u * L;
+    top.push([x, profileAt(P.top, u) * H]);
+    bot.push([x, Math.min(bottom(x), profileAt(P.top, u) * H - 0.12)]);
+  }
+  const [urb, , , ufb] = P.gh;
+  const glass = [];
+  for (let i = 0; i <= 30; i++) {
+    const u = urb + (i / 30) * (ufb - urb);
+    const zb = profileAt(P.top, u) * H;
+    glass.push([xr + u * L, zb + (H - zb) * roofFactor(P.gh, u)]);
+  }
+  return { P, L, H, xr, axR, axF, top, bot, glass };
+}
+
+function drawCarSide2D(ctx, st, { ppm, brake = false, reverse = false }) {
+  const G = sideGeometry(st);
+  const X = x => x * ppm;
+  const Y = y => -y * ppm;
+  ctx.save();
+  // gölge
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 2, (G.L / 2) * ppm * 1.02, 0.12 * ppm, 0, 0, TAU); ctx.fill();
+  // gövde
+  const body = new Path2D();
+  G.top.forEach(([x, y], i) => (i ? body.lineTo(X(x), Y(y)) : body.moveTo(X(x), Y(y))));
+  for (let i = G.bot.length - 1; i >= 0; i--) body.lineTo(X(G.bot[i][0]), Y(G.bot[i][1]));
+  body.closePath();
+  const gr = ctx.createLinearGradient(0, Y(G.H * 0.7), 0, Y(0.1));
+  gr.addColorStop(0, shade(st.color, 1.35));
+  gr.addColorStop(0.45, hex(st.color));
+  gr.addColorStop(1, shade(st.color, 0.55));
+  ctx.fillStyle = gr;
+  ctx.fill(body);
+  ctx.strokeStyle = shade(st.color, 0.4);
+  ctx.lineWidth = 1.2;
+  ctx.stroke(body);
+  // cam evi (camlar + boyalı çerçeve)
+  const roof = new Path2D();
+  G.glass.forEach(([x, y], i) => (i ? roof.lineTo(X(x), Y(y)) : roof.moveTo(X(x), Y(y))));
+  roof.closePath();
+  ctx.fillStyle = hex(st.color);
+  ctx.fill(roof);
+  const inset = new Path2D();
+  const gl = G.glass;
+  gl.forEach(([x, y], i) => {
+    const xx = X(x + (i < gl.length / 2 ? 0.05 : -0.05));
+    const yy = Y(y - 0.05);
+    if (i) inset.lineTo(xx, yy); else inset.moveTo(xx, yy);
+  });
+  inset.closePath();
+  const gg = ctx.createLinearGradient(0, Y(G.H), 0, Y(G.H * 0.6));
+  gg.addColorStop(0, '#2b3a4c');
+  gg.addColorStop(1, '#0d141c');
+  ctx.fillStyle = gg;
+  ctx.fill(inset);
+  // B direği
+  const ub = G.P.gh[1] + (G.P.gh[2] - G.P.gh[1]) * 0.55;
+  const bx = X(G.xr + ub * G.L);
+  ctx.fillStyle = hex(st.color);
+  ctx.fillRect(bx - 0.04 * ppm, Y(G.H), 0.08 * ppm, (G.H - profileAt(G.P.top, ub) * G.H) * ppm);
+  // kapı çizgisi + kolu + eşik
+  ctx.strokeStyle = shade(st.color, 0.45);
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(bx, Y(profileAt(G.P.top, ub) * G.H)); ctx.lineTo(bx, Y(st.clearance + 0.15)); ctx.stroke();
+  ctx.fillStyle = '#16181c';
+  ctx.fillRect(X(G.axR + st.wheelR + 0.1), Y(st.clearance + 0.08), (st.wheelbase - 2 * st.wheelR - 0.2) * ppm, 0.07 * ppm);
+  ctx.fillRect(bx + 0.12 * ppm, Y(profileAt(G.P.top, 0.5) * G.H - 0.1), 0.14 * ppm, 0.03 * ppm);
+  // farlar ve stoplar
+  const fx = G.xr + G.L;
+  const fy = profileAt(G.P.top, 0.97) * G.H - 0.06;
+  ctx.fillStyle = '#eef5ff';
+  ctx.beginPath(); ctx.ellipse(X(fx - 0.12), Y(fy), 0.12 * ppm, 0.04 * ppm, -0.25, 0, TAU); ctx.fill();
+  const ty = profileAt(G.P.top, 0.03) * G.H - 0.08;
+  ctx.fillStyle = brake ? '#ff2b2b' : '#a00d0d';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 14; }
+  ctx.fillRect(X(G.xr - 0.01), Y(ty + 0.04), 0.1 * ppm, 0.08 * ppm);
+  ctx.shadowBlur = 0;
+  if (reverse) { ctx.fillStyle = '#fffef8'; ctx.fillRect(X(G.xr - 0.01), Y(st.clearance + 0.3), 0.06 * ppm, 0.04 * ppm); }
+  // ayna
+  ctx.fillStyle = hex(st.color);
+  const mu = G.P.gh[3] - 0.035;
+  ctx.fillRect(X(G.xr + mu * G.L) - 0.08 * ppm, Y(profileAt(G.P.top, mu) * G.H + 0.12), 0.16 * ppm, 0.08 * ppm);
+  if (st.type === 'supercar' || st.type === 'hyper') {
+    ctx.fillStyle = '#1b1e22';
+    ctx.fillRect(X(G.xr + 0.02), Y(profileAt(G.P.top, 0.06) * G.H + 0.17), 0.3 * ppm, 0.03 * ppm);
+    ctx.fillRect(X(G.xr + 0.14), Y(profileAt(G.P.top, 0.06) * G.H + 0.15), 0.03 * ppm, 0.15 * ppm);
+    ctx.fillRect(X(G.xr + 0.42 * G.L), Y(profileAt(G.P.top, 0.42) * G.H - 0.18), 0.5 * ppm, 0.14 * ppm);
+  }
+  ctx.restore();
+  return { xR: G.axR * ppm, xF: G.axF * ppm, wheelR: st.wheelR * ppm };
+}
+
+// Arka görünüm: cx = aracın ortası (ekran x), gy = yer seviyesi (ekran y)
+function drawCarRear2D(ctx, st, cx, gy, ppm, { brake = false, reverse = false } = {}) {
+  const P = BODY_PROFILES[st.type] || BODY_PROFILES.hatch;
+  const W = st.width / 2;
+  const H = st.height;
+  const belt = profileAt(P.top, 0.03) * H;
+  const Px = (x, y) => [cx + x * ppm, gy - y * ppm];
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(cx, gy + 2, (W + 0.15) * ppm, 0.1 * ppm, 0, 0, TAU); ctx.fill();
+  // lastikler
+  ctx.fillStyle = '#131519';
+  for (const s of [-1, 1]) {
+    const [x, y] = Px(s * (st.track / 2), st.wheelR);
+    ctx.beginPath(); ctx.roundRect(x - st.tireW * 0.55 * ppm, y - st.wheelR * ppm, st.tireW * 1.1 * ppm, st.wheelR * 2 * ppm, 0.05 * ppm); ctx.fill();
+  }
+  // gövde
+  const body = new Path2D();
+  body.moveTo(...Px(-W + 0.06, st.clearance + 0.05));
+  body.lineTo(...Px(-W, belt * 0.55));
+  body.quadraticCurveTo(...Px(-W - 0.01, belt * 0.95), ...Px(-W + 0.16, belt));
+  body.lineTo(...Px(W - 0.16, belt));
+  body.quadraticCurveTo(...Px(W + 0.01, belt * 0.95), ...Px(W, belt * 0.55));
+  body.lineTo(...Px(W - 0.06, st.clearance + 0.05));
+  body.closePath();
+  const gr = ctx.createLinearGradient(0, gy - H * ppm, 0, gy);
+  gr.addColorStop(0, shade(st.color, 1.3));
+  gr.addColorStop(0.5, hex(st.color));
+  gr.addColorStop(1, shade(st.color, 0.5));
+  ctx.fillStyle = gr;
+  ctx.fill(body);
+  // cam evi
+  const tw = W * P.tw;
+  const gh = new Path2D();
+  gh.moveTo(...Px(-W * 0.9, belt));
+  gh.quadraticCurveTo(...Px(-tw, H * 0.96), ...Px(-tw * 0.7, H));
+  gh.lineTo(...Px(tw * 0.7, H));
+  gh.quadraticCurveTo(...Px(tw, H * 0.96), ...Px(W * 0.9, belt));
+  gh.closePath();
+  ctx.fillStyle = hex(st.color);
+  ctx.fill(gh);
+  ctx.save();
+  ctx.translate(cx, gy - belt * ppm);
+  ctx.scale(0.86, 0.82);
+  ctx.translate(-cx, -(gy - belt * ppm));
+  ctx.fillStyle = '#121a24';
+  ctx.fill(gh);
+  ctx.restore();
+  // stoplar
+  ctx.fillStyle = brake ? '#ff2b2b' : '#a00d0d';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 16; }
+  const ty = belt - 0.12;
+  if (st.lights === 'bar' || st.type === 'ev' || st.type === 'hyper') {
+    const [x, y] = Px(-W + 0.12, ty + 0.03);
+    ctx.fillRect(x, y, (2 * W - 0.24) * ppm, 0.05 * ppm);
+  }
+  for (const s of [-1, 1]) {
+    const [x, y] = Px(s * (W - 0.3), ty + 0.05);
+    ctx.fillRect(x - 0.17 * ppm, y, 0.34 * ppm, (st.lights === 'block' ? 0.14 : 0.08) * ppm);
+  }
+  ctx.shadowBlur = 0;
+  if (reverse) { ctx.fillStyle = '#fffef8'; const [x, y] = Px(0, st.clearance + 0.3); ctx.fillRect(x - 0.12 * ppm, y, 0.24 * ppm, 0.04 * ppm); }
+  // difüzör + egzoz (elektrikli hariç)
+  ctx.fillStyle = '#16181c';
+  { const [x, y] = Px(-W + 0.12, st.clearance + 0.22); ctx.fillRect(x, y, (2 * W - 0.24) * ppm, 0.17 * ppm); }
+  if (st.type !== 'ev') {
+    ctx.fillStyle = '#9aa3ad';
+    for (const x0 of st.type === 'supercar' || st.type === 'hyper' ? [-0.38, -0.22, 0.22, 0.38] : [-0.42, 0.42]) {
+      const [px, py] = Px(x0, st.clearance + 0.12);
+      ctx.beginPath(); ctx.arc(px, py, 0.045 * ppm, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+};
 __defs["src/render/roadScene.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "drawRoadScene", { enumerable: true, get: () => drawRoadScene });
 // Yol sahnesi: aracın yandan görünüşü, dönen tekerlekler, patinaj dumanı, eğim ve
@@ -12673,6 +12985,7 @@ Object.defineProperty(__exports, "drawRoadScene", { enumerable: true, get: () =>
 const { fmt } = __require("src/core/format.js");
 const { clamp, TAU } = __require("src/core/math.js");
 const { COUPE, drawCoupeSide, drawSportWheel } = __require("src/render/sportsCar.js");
+const { drawCarSide2D } = __require("src/render/carSide2d.js");
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 
@@ -12727,11 +13040,16 @@ function drawRoadScene(view, s) {
     ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
     ctx.fillText(`${fmt(d, 0)} m`, x, -44);
   }
-  // Araç: kırmızı spor coupe (görünüm sabit; araç seçimi yalnızca fiziği değiştirir)
-  const L = COUPE.length * ppm;
-  const wheelR = Math.max(9, COUPE.wheelR * ppm);
-  const xR = COUPE.rearAxle * ppm;
-  const xF = COUPE.frontAxle * ppm;
+  // Araç: seçilen araca göre çizim (s.style); stil yoksa veya coupe ise elle çizilmiş kırmızı coupe
+  const generic = s.style && s.style.type !== 'coupe';
+  const L = (generic ? s.style.length : COUPE.length) * ppm;
+  const wheelR = Math.max(9, (generic ? s.style.wheelR : COUPE.wheelR) * ppm);
+  let xR = COUPE.rearAxle * ppm;
+  let xF = COUPE.frontAxle * ppm;
+  if (generic) {
+    xR = (-s.style.length / 2 + s.style.rearOverhang) * ppm;
+    xF = xR + s.style.wheelbase * ppm;
+  }
   const pitch = clamp(-s.accel * 0.007, -0.06, 0.06);
   // Duman (patinaj)
   if (s.smoke) {
@@ -12744,7 +13062,8 @@ function drawRoadScene(view, s) {
   ctx.translate(0, -wheelR);
   ctx.rotate(pitch);
   ctx.translate(0, wheelR);
-  drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
+  if (generic) drawCarSide2D(ctx, s.style, { ppm, brake: s.brakeOn, reverse: s.reverse });
+  else drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
   ctx.restore();
   const frontDrive = s.drive === 'FWD' || s.drive === 'AWD';
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
@@ -12812,6 +13131,7 @@ Object.defineProperty(__exports, "drawRoadRearScene", { enumerable: true, get: (
 const { fmt } = __require("src/core/format.js");
 const { clamp, TAU } = __require("src/core/math.js");
 const { COUPE, drawCoupeRear } = __require("src/render/sportsCar.js");
+const { drawCarRear2D } = __require("src/render/carSide2d.js");
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 const LANE_W = 3.5; // m
@@ -12897,6 +13217,8 @@ function drawRoadRearScene(view, s) {
   const ppm = f / CAR_Z;
   const [cx, gy] = proj(0, CAR_Z);
   const squat = clamp(s.accel * 0.004, -0.05, 0.05) * ppm;
+  const generic = s.style && s.style.type !== 'coupe';
+  const track = generic ? s.style.track : COUPE.trackRear;
   // Patinaj dumanı (arka tekerlekler)
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
   if (rearDrive && s.slip > 0.15) {
@@ -12905,14 +13227,15 @@ function drawRoadRearScene(view, s) {
         const ph = (s.distance * 3 + i * 0.7) % 4;
         ctx.fillStyle = `rgba(200,205,210,${0.35 * (1 - ph / 4)})`;
         ctx.beginPath();
-        ctx.arc(cx + side * (COUPE.trackRear / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
+        ctx.arc(cx + side * (track / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
         ctx.fill();
       }
     }
   }
   ctx.save();
   ctx.translate(0, squat);
-  drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
+  if (generic) drawCarRear2D(ctx, s.style, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse });
+  else drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
   ctx.restore();
 
   // Kuvvet okları: yukarı = ileri (çekiş), aşağı = geri (dirençler)
@@ -12934,8 +13257,8 @@ function drawRoadRearScene(view, s) {
   };
   const F = s.forces;
   const dir = s.kmh < -0.5 ? -1 : 1;
-  const top = gy - 1.25 * ppm + squat;
-  const wX = (COUPE.width / 2) * ppm;
+  const top = gy - (generic ? s.style.height + 0.03 : 1.25) * ppm + squat;
+  const wX = ((generic ? s.style.width : COUPE.width) / 2) * ppm;
   vArrow(cx, top - 4, F.traction, '#3fcf6e', `Çekiş ${fmt(F.traction / 1000, 2)} kN`, 'left');
   vArrow(cx - wX - 22, gy - 0.6 * ppm, -dir * F.aero, '#6fb6ff', `Hava ${fmt(F.aero, 0)} N`, 'right');
   vArrow(cx + wX + 22, gy - 0.6 * ppm, -dir * Math.abs(F.rolling), '#9aa5b1', `${narrow ? 'Yuv.' : 'Yuvarlanma'} ${fmt(Math.abs(F.rolling), 0)} N`, 'left');
@@ -13094,6 +13417,7 @@ const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
 const { drawRoadScene } = __require("src/render/roadScene.js");
 const { drawRoadRearScene } = __require("src/render/roadRearScene.js");
+const { carStyleFor } = __require("data/carStyles.js");
 const { Powertrain, clutchEngagement } = __require("src/vehicle/powertrain.js");
 const { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } = __require("src/vehicle/traction.js");
 const { axleLoads } = __require("src/vehicle/vehicle.js");
@@ -13339,6 +13663,12 @@ function createCombinedPage() {
     if (ui.viewSeg) ui.viewSeg.set(v);
   }
 
+  // Araç görünümü (araç değişince yeniden hesaplanır)
+  function styleOf(veh) {
+    if (S.styleFor !== veh) { S.styleFor = veh; S.style = carStyleFor(veh); }
+    return S.style;
+  }
+
   function draw() {
     if (ui.ign) ui.ign.update();
     const s = snap;
@@ -13347,7 +13677,7 @@ function createCombinedPage() {
     (S.view === 'rear' ? drawRoadRearScene : drawRoadScene)(S.view === 'rear' ? ui.rearView : ui.sceneView, {
       distance: s.distance, kmh: s.kmh, accel: s.accel, gradeRad: pt.grade, wheelAngleDrive: S.wheelA, wheelAngleFree: S.freeA,
       slip: s.slip, drive: veh.drive, surface: S.surface, timer, tcs: s.tcsActive, brakeOn: pt.brake > 0.02, reverse: s.gear === 'R',
-      forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke,
+      forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke, style: styleOf(veh),
     });
     drawDashboard();
     if (ui.shifter) ui.shifter.set(pt.gear, pt.shift ? pt.shift.target : null);
@@ -13707,85 +14037,85 @@ function createFormulasPage() {
 }
 
 };
-__defs["data/carStyles.js"] = function (__exports, __require) {
-Object.defineProperty(__exports, "tireRadius", { enumerable: true, get: () => tireRadius });
-Object.defineProperty(__exports, "carStyleFor", { enumerable: true, get: () => carStyleFor });
-Object.defineProperty(__exports, "npcVehicle", { enumerable: true, get: () => npcVehicle });
-Object.defineProperty(__exports, "carDimsFor", { enumerable: true, get: () => carDimsFor });
-Object.defineProperty(__exports, "BODY_TYPES", { enumerable: true, get: () => BODY_TYPES });
-Object.defineProperty(__exports, "CAR_STYLES", { enumerable: true, get: () => CAR_STYLES });
-Object.defineProperty(__exports, "PAINTS", { enumerable: true, get: () => PAINTS });
-Object.defineProperty(__exports, "PAINT_HEX", { enumerable: true, get: () => PAINT_HEX });
-Object.defineProperty(__exports, "NPC_VEHICLES", { enumerable: true, get: () => NPC_VEHICLES });
-// Oyunlardaki 3D araç görünümleri (temsili). Her araç verisi (data/vehicles.js) için gövde tipi, ölçüler ve varsayılan renk.
-// Ölçüler metre; dingil mesafesi araç verisinden gelir. Logo, amblem veya marka yazısı yoktur.
-const { VEHICLES } = __require("data/vehicles.js");
+__defs["src/render/gameTach.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawGameTach", { enumerable: true, get: () => drawGameTach });
+// Oyun HUD'u için modern devir göstergesi (küçük, göz yormayan): ilerleme yayı, ölçek, kırmızı bölge, vites değiştir ışığı.
+const TAU = Math.PI * 2;
 
-// Gövde silüeti parametreleri (x: aracın boyuna konumu, 0 = arka tampon, 1 = ön tampon)
-//  belt: kapı/kaput hattı yüksekliği, roof: tavan, ws: ön cam dibi ve tavan başlangıcı, rw: arka cam üstü ve dibi
-const BODY_TYPES = {
-  hatch: { belt: [0.88, 0.92, 0.96, 0.86, 0.74], roofH: 1.0, ws: [0.62, 0.42], rw: [0.1, 0.0], tail: 'vertical', taper: 0.12 },
-  sedan: { belt: [0.9, 0.95, 0.94, 0.84, 0.72], roofH: 1.0, ws: [0.66, 0.46], rw: [0.3, 0.16], tail: 'trunk', taper: 0.1 },
-  suv: { belt: [1.02, 1.08, 1.1, 1.02, 0.92], roofH: 1.0, ws: [0.66, 0.5], rw: [0.08, 0.0], tail: 'vertical', taper: 0.08 },
-  supercar: { belt: [0.78, 0.8, 0.74, 0.6, 0.48], roofH: 1.0, ws: [0.64, 0.4], rw: [0.36, 0.14], tail: 'wedge', taper: 0.16 },
-  hyper: { belt: [0.82, 0.84, 0.8, 0.66, 0.52], roofH: 1.0, ws: [0.62, 0.42], rw: [0.34, 0.16], tail: 'wedge', taper: 0.14 },
-  ev: { belt: [0.9, 0.96, 0.98, 0.9, 0.74], roofH: 1.0, ws: [0.64, 0.46], rw: [0.14, 0.02], tail: 'fastback', taper: 0.12 },
-  coupe: { belt: [0.84, 0.88, 0.84, 0.74, 0.6], roofH: 1.0, ws: [0.6, 0.42], rw: [0.3, 0.12], tail: 'fastback', taper: 0.14 },
-};
-
-const CAR_STYLES = {
-  kompakt: { type: 'hatch', length: 4.26, width: 1.80, height: 1.45, color: 0x2f6fd6, rim: 'five', caliper: 0x3a3f46, lights: 'slim' },
-  sedan: { type: 'sedan', length: 4.78, width: 1.83, height: 1.45, color: 0x8d949c, rim: 'ten', caliper: 0x3a3f46, lights: 'slim' },
-  suv: { type: 'suv', length: 4.88, width: 1.97, height: 1.70, color: 0x1f3d2c, rim: 'five', caliper: 0x3a3f46, lights: 'block', clearance: 0.21 },
-  spor: { type: 'supercar', length: 4.57, width: 2.03, height: 1.17, color: 0xf2b705, rim: 'y', caliper: 0x1a1a1a, lights: 'arrow' },
-  hiper: { type: 'hyper', length: 4.54, width: 2.04, height: 1.21, color: 0x1c2b4a, rim: 'turbine', caliper: 0xd8a20d, lights: 'bar' },
-  elektrikli: { type: 'ev', length: 4.26, width: 1.81, height: 1.57, color: 0xe9edf2, rim: 'aero', caliper: 0x2f6fd6, lights: 'bar' },
-  coupe: { type: 'coupe', length: 4.55, width: 1.96, height: 1.22, color: 0xc8141c, rim: 'five', caliper: 0xd8a20d, lights: 'round' },
-};
-
-const PAINTS = [
-  ['auto', 'Araca göre'], ['red', 'Kırmızı'], ['yellow', 'Sarı'], ['white', 'Beyaz'], ['black', 'Siyah'],
-  ['blue', 'Mavi'], ['silver', 'Gümüş'], ['green', 'Yeşil'], ['orange', 'Turuncu'],
-];
-const PAINT_HEX = { red: 0xc8141c, yellow: 0xf2b705, white: 0xeef1f4, black: 0x111317, blue: 0x1f5fd0, silver: 0xa7aeb6, green: 0x1f5a3a, orange: 0xe8650c };
-
-// Lastik yarıçapı: jant çapı + 2 × yanak yüksekliği
-function tireRadius(tire) {
-  const [w, ar, rim] = tire;
-  return (rim * 25.4) / 2000 + (w * ar) / 100 / 1000;
-}
-
-// Araç verisinden görünüm + çarpışma ölçüleri
-function carStyleFor(vehicle, paint = 'auto') {
-  const v = vehicle || VEHICLES[0];
-  const st = CAR_STYLES[v.id] || CAR_STYLES.kompakt;
-  const wheelR = tireRadius(v.tire || [225, 45, 17]);
-  const wheelbase = v.wheelbase || 2.65;
-  // ön/arka çıkıntılar: ön biraz daha uzun (önden çekişte motor önde)
-  const overhang = st.length - wheelbase;
-  const frontShare = st.type === 'supercar' || st.type === 'hyper' ? 0.47 : v.drive === 'FWD' ? 0.56 : 0.5;
-  return {
-    ...st,
-    color: paint !== 'auto' && PAINT_HEX[paint] !== undefined ? PAINT_HEX[paint] : st.color,
-    wheelbase, wheelR, tireW: (v.tire ? v.tire[0] : 225) / 1000,
-    rearOverhang: overhang * (1 - frontShare),
-    frontOverhang: overhang * frontShare,
-    track: st.width - 0.17 - (v.tire ? v.tire[0] / 1000 : 0.22) * 0.5,
-    clearance: st.clearance || (st.type === 'supercar' || st.type === 'hyper' ? 0.11 : 0.15),
-  };
-}
-
-// Trafik araçlarının gövde tipleri (id'ye göre sırayla seçilir; görünüm ve çarpışma kutusu aynı ölçüden gelir)
-const NPC_VEHICLES = ['kompakt', 'sedan', 'suv', 'elektrikli', 'kompakt', 'sedan'];
-function npcVehicle(id) {
-  const vid = NPC_VEHICLES[Math.abs(id) % NPC_VEHICLES.length];
-  return VEHICLES.find(v => v.id === vid);
-}
-
-// Oyun fiziği için gövde dikdörtgeni ölçüleri
-function carDimsFor(vehicle) {
-  const s = carStyleFor(vehicle);
-  return { length: s.length, width: s.width, wheelbase: s.wheelbase, rearOverhang: s.rearOverhang, height: s.height };
+function drawGameTach(ctx, S, { rpm = 0, maxRpm = 7000, redline = 6500, running = true, ev = false } = {}) {
+  const cx = S / 2;
+  const cy = S / 2 + S * 0.03;
+  const R = S * 0.44;
+  const a0 = Math.PI * 0.75;
+  const sweep = Math.PI * 1.5;
+  const mk = Math.ceil(maxRpm / 1000);
+  const max = mk * 1000;
+  const ang = v => a0 + (Math.max(0, Math.min(max, v)) / max) * sweep;
+  ctx.save();
+  // zemin
+  const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.08);
+  g.addColorStop(0, 'rgba(22,28,38,0.82)');
+  g.addColorStop(1, 'rgba(8,11,16,0.7)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.08, 0, TAU); ctx.fill();
+  // ölçek yayı
+  ctx.lineCap = 'round';
+  ctx.lineWidth = S * 0.035;
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.86, a0, a0 + sweep); ctx.stroke();
+  if (!ev && redline) {
+    ctx.strokeStyle = 'rgba(255,70,60,0.85)';
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.86, ang(redline), a0 + sweep); ctx.stroke();
+  }
+  // ilerleme yayı (renk devirle maviden turuncuya)
+  const f = Math.min(1, rpm / max);
+  if (running && rpm > 10) {
+    const pg = ctx.createLinearGradient(cx - R, cy, cx + R, cy);
+    pg.addColorStop(0, '#3fa9ff');
+    pg.addColorStop(0.6, '#7ee0c3');
+    pg.addColorStop(1, '#ffb347');
+    ctx.strokeStyle = pg;
+    ctx.shadowColor = 'rgba(80,180,255,0.6)';
+    ctx.shadowBlur = S * 0.06;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.86, a0, ang(rpm)); ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  // çentikler ve sayılar
+  ctx.fillStyle = 'rgba(235,242,248,0.9)';
+  ctx.font = `600 ${Math.round(S * 0.085)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const step = mk > 10 ? 2 : 1;
+  for (let k = 0; k <= mk; k++) {
+    const a = ang(k * 1000);
+    ctx.strokeStyle = k * 1000 >= redline && !ev ? 'rgba(255,90,80,0.95)' : 'rgba(235,242,248,0.75)';
+    ctx.lineWidth = S * 0.012;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * R * 0.72, cy + Math.sin(a) * R * 0.72);
+    ctx.lineTo(cx + Math.cos(a) * R * 0.78, cy + Math.sin(a) * R * 0.78);
+    ctx.stroke();
+    if (k % step === 0) ctx.fillText(String(ev ? k : k), cx + Math.cos(a) * R * 0.58, cy + Math.sin(a) * R * 0.58);
+  }
+  // ibre
+  const an = ang(running ? rpm : 0);
+  ctx.strokeStyle = '#ff6a3d';
+  ctx.lineWidth = S * 0.02;
+  ctx.beginPath(); ctx.moveTo(cx - Math.cos(an) * R * 0.1, cy - Math.sin(an) * R * 0.1); ctx.lineTo(cx + Math.cos(an) * R * 0.8, cy + Math.sin(an) * R * 0.8); ctx.stroke();
+  ctx.fillStyle = '#e6edf3';
+  ctx.beginPath(); ctx.arc(cx, cy, S * 0.035, 0, TAU); ctx.fill();
+  // dijital değer
+  ctx.fillStyle = '#f2f5f8';
+  ctx.font = `800 ${Math.round(S * 0.12)}px system-ui, sans-serif`;
+  ctx.fillText(running ? Math.round(rpm).toLocaleString('tr-TR') : '—', cx, cy + R * 0.3);
+  ctx.fillStyle = 'rgba(200,210,220,0.75)';
+  ctx.font = `${Math.round(S * 0.07)}px system-ui, sans-serif`;
+  ctx.fillText(running ? 'd/dk' : 'KAPALI', cx, cy + R * 0.52);
+  // vites değiştir ışığı
+  if (!ev && running && redline && rpm > redline - 450) {
+    ctx.fillStyle = rpm > redline - 150 ? '#ff3b30' : '#ffcc00';
+    ctx.beginPath(); ctx.arc(cx, cy - R * 0.32, S * 0.045, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
 }
 
 };
@@ -13803,7 +14133,7 @@ const { ENGINES, getEngine } = __require("data/engines.js");
 const { VEHICLES } = __require("data/vehicles.js");
 const { PAINTS } = __require("data/carStyles.js");
 const { MANUAL_5, AUTOMATICS, EV_REDUCTION } = __require("data/gearboxes.js");
-const { drawGauge } = __require("src/render/gauge.js");
+const { drawGameTach } = __require("src/render/gameTach.js");
 const { TH } = __require("src/core/theme.js");
 
 const SUGGEST = {
@@ -13875,11 +14205,7 @@ function gameHud() {
       const ctx = tach.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, 120, 120);
-      const mk = Math.ceil((maxRpm || 7000) / 1000);
-      drawGauge(ctx, 60, 62, 52, {
-        min: 0, max: mk * 1000, value: rpm, redFrom: redline, majorStep: 1000, minorStep: 500, scaleDiv: 1000,
-        label: '', unit: running ? 'd/dk' : 'KAPALI', valueText: fmt(rpm, 0),
-      });
+      drawGameTach(ctx, 120, { rpm, maxRpm: maxRpm || 7000, redline, running, ev: redline === null });
       void TH;
     },
     message(html, cls = '') {
@@ -14291,33 +14617,9 @@ Object.defineProperty(__exports, "makeEnvironment", { enumerable: true, get: () 
 //  • vernikli metalik boya (ortam yansımasıyla) — logo/amblem yok
 // Yerel eksen: ileri +X, yukarı +Y, sağ −Z… ; arka aks merkezi orijinde. Oyunda grup Y'de döndürülür (ileri = −Z).
 const { THREE } = __require("src/three/viewer.js");
+const { BODY_PROFILES: TYPES, profileAt: interp } = __require("data/carStyles.js");
 
 const TAU = Math.PI * 2;
-
-// Gövde tipleri: alt gövde üst çizgisi (u: 0 arka → 1 ön, değer: yükseklik oranı), cam evi noktaları (arka dip, arka üst, ön üst, ön dip)
-const TYPES = {
-  hatch: { top: [[0, 0.62], [0.08, 0.66], [0.3, 0.66], [0.62, 0.64], [0.78, 0.6], [0.95, 0.52], [1, 0.42]], gh: [0.03, 0.13, 0.52, 0.75], tw: 0.7 },
-  sedan: { top: [[0, 0.6], [0.1, 0.66], [0.28, 0.67], [0.64, 0.65], [0.8, 0.61], [0.96, 0.52], [1, 0.44]], gh: [0.2, 0.34, 0.56, 0.77], tw: 0.7 },
-  suv: { top: [[0, 0.6], [0.08, 0.63], [0.6, 0.63], [0.8, 0.6], [0.95, 0.55], [1, 0.47]], gh: [0.04, 0.1, 0.58, 0.77], tw: 0.76 },
-  supercar: { top: [[0, 0.56], [0.12, 0.66], [0.4, 0.66], [0.58, 0.54], [0.82, 0.42], [0.96, 0.33], [1, 0.27]], gh: [0.2, 0.38, 0.56, 0.72], tw: 0.62 },
-  hyper: { top: [[0, 0.6], [0.15, 0.68], [0.42, 0.67], [0.62, 0.55], [0.86, 0.44], [0.97, 0.36], [1, 0.3]], gh: [0.22, 0.4, 0.57, 0.73], tw: 0.62 },
-  ev: { top: [[0, 0.6], [0.08, 0.66], [0.6, 0.65], [0.8, 0.6], [0.95, 0.54], [1, 0.46]], gh: [0.05, 0.18, 0.56, 0.77], tw: 0.72 },
-  coupe: { top: [[0, 0.58], [0.1, 0.67], [0.4, 0.67], [0.62, 0.62], [0.85, 0.55], [0.97, 0.47], [1, 0.4]], gh: [0.15, 0.32, 0.5, 0.67], tw: 0.66 },
-};
-
-function interp(pts, u) {
-  if (u <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    if (u <= pts[i][0]) {
-      const [u0, v0] = pts[i - 1];
-      const [u1, v1] = pts[i];
-      const t = (u - u0) / (u1 - u0);
-      const s = t * t * (3 - 2 * t); // yumuşak geçiş
-      return v0 + (v1 - v0) * s;
-    }
-  }
-  return pts[pts.length - 1][1];
-}
 
 // Kesit listesinden örülmüş yüzey (kapalı/açık halka) — sections: [[ [x,y,z]... ], ...] eşit nokta sayılı
 function loftGeometry(sections, closedRing = true, caps = true) {
@@ -14796,7 +15098,7 @@ const asphaltTex = () => noiseTexture('asphalt', 0x34383e, 34, 256, [2, 60], (ct
   for (let i = 0; i < 6; i++) { ctx.beginPath(); let x = rnd() * s; let y = rnd() * s; ctx.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 40; y += rnd() * 30; ctx.lineTo(x, y); } ctx.stroke(); }
 });
 const grassTex = () => noiseTexture('grass', 0x5f8a4c, 46, 256, [90, 90]);
-const lotTex = () => noiseTexture('lot', 0x3a3e44, 30, 256, [10, 16]);
+const lotTex = () => noiseTexture('lot', 0x575c63, 30, 256, [10, 16]);
 const facadeTex = () => {
   if (TEX.facade) return TEX.facade;
   const c = document.createElement('canvas');
@@ -14813,6 +15115,61 @@ const facadeTex = () => {
   TEX.facade = t;
   return t;
 };
+
+// Lastik dumanı: yumuşak daire dokulu sprite havuzu (patinajda tahrik tekerleklerinden çıkar)
+class Smoke {
+  constructor(scene, n = 70) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(235,235,235,0.9)');
+    g.addColorStop(1, 'rgba(235,235,235,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    this.tex = new THREE.CanvasTexture(c);
+    this.items = [];
+    for (let i = 0; i < n; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, transparent: true, depthWrite: false, opacity: 0, color: 0xd9dde2 }));
+      sp.visible = false;
+      scene.add(sp);
+      this.items.push({ sp, age: 1, life: 1, vx: 0, vz: 0 });
+    }
+    this.next = 0;
+    this.acc = 0;
+  }
+
+  emit(x, z, vx, vz) {
+    const it = this.items[this.next];
+    this.next = (this.next + 1) % this.items.length;
+    it.age = 0;
+    it.life = 1.4 + Math.random() * 0.8;
+    it.vx = vx * 0.3 + (Math.random() - 0.5) * 0.8;
+    it.vz = vz * 0.3 + (Math.random() - 0.5) * 0.8;
+    it.sp.position.set(x, 0.35, z);
+    it.sp.visible = true;
+  }
+
+  update(dt) {
+    for (const it of this.items) {
+      if (!it.sp.visible) continue;
+      it.age += dt;
+      const k = it.age / it.life;
+      if (k >= 1) { it.sp.visible = false; continue; }
+      it.sp.position.x += it.vx * dt;
+      it.sp.position.z += it.vz * dt;
+      it.sp.position.y += 0.6 * dt;
+      const sc = 0.8 + k * 3.2;
+      it.sp.scale.set(sc, sc, sc);
+      it.sp.material.opacity = 0.55 * (1 - k);
+    }
+  }
+
+  dispose() {
+    for (const it of this.items) { it.sp.material.dispose(); it.sp.parent && it.sp.parent.remove(it.sp); }
+    this.tex.dispose();
+  }
+}
 
 class GameScene {
   constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
@@ -14851,6 +15208,8 @@ class GameScene {
     this.camPos = new THREE.Vector3(0, 4, 9);
     this.camLook = new THREE.Vector3();
     this.camMode = 'chase';
+    this.smoke = new Smoke(this.scene, quality === 'high' ? 80 : 40);
+    this.shakeT = 0;
     this.setCar(vehicle, paint);
     this.unTheme = onThemeChange(() => this.applyTheme());
     this.applyTheme();
@@ -14918,7 +15277,10 @@ class GameScene {
   }
 
   // Oyuncu aracını yerleştir ve kamerayı güncelle; pose: arka aks merkezi
-  placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0 } = {}, dt = 0.016) {
+  // Çarpışmada kısa kamera sarsıntısı
+  shake(t = 0.6) { this.shakeT = t; }
+
+  placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0, slip = 0, drive = 'RWD', v = 0 } = {}, dt = 0.016) {
     const g = this.car.group;
     g.position.set(pose.x, 0, -pose.y);
     g.rotation.y = -pose.psi;
@@ -14930,6 +15292,19 @@ class GameScene {
     const cz = -(pose.y + c * mid);
     // Gölge kutusu aracı izler
     this.viewer.sun.position.set(cx + 30, 60, cz + 20);
+    // Patinajda tahrik tekerleklerinden duman
+    this.smoke.update(dt);
+    if (Math.abs(slip) > 0.14 && Math.abs(v) > 0.3) {
+      this.smoke.acc += dt * (20 + Math.abs(slip) * 60);
+      const axes = drive === 'FWD' ? [this.style.wheelbase] : drive === 'AWD' ? [0, this.style.wheelbase] : [0];
+      while (this.smoke.acc > 1) {
+        this.smoke.acc -= 1;
+        for (const ax of axes) for (const side of [-1, 1]) {
+          const lx = side * this.style.track / 2;
+          this.smoke.emit(pose.x + s * ax + c * lx, -(pose.y + c * ax - s * lx), -s * v, c * v);
+        }
+      }
+    }
     let want;
     let look;
     if (this.camMode === 'top') {
@@ -14951,6 +15326,12 @@ class GameScene {
     this.camPos.lerp(want, k);
     this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);
+    if (this.shakeT > 0) {
+      this.shakeT -= dt;
+      const a = Math.min(1, this.shakeT * 2) * 0.35;
+      this.camera.position.x += (Math.random() - 0.5) * a;
+      this.camera.position.y += (Math.random() - 0.5) * a;
+    }
     if (this.camMode === 'top') this.camera.up.set(0, 0, -1); else this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.camLook);
     this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
@@ -14961,6 +15342,7 @@ class GameScene {
 
   dispose() {
     this.unTheme();
+    this.smoke.dispose();
     if (this.envRT) this.envRT.dispose();
     if (this.car) this.car.dispose();
     this.viewer.dispose();
@@ -14983,12 +15365,12 @@ class DriveWorld extends GameScene {
     super(container, opts);
     const S = this.scene;
     const hq = this.quality === 'high';
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, color: 0xffffff }));
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
     S.add(this.ground);
     // Banket (yol kenarı açık asfalt şeridi)
-    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_X * 2 + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95 }));
+    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_X * 2 + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
     this.shoulder.rotation.x = -Math.PI / 2;
     this.shoulder.position.y = 0.005;
     this.shoulder.receiveShadow = true;
@@ -15180,7 +15562,7 @@ class DriveWorld extends GameScene {
     }
     const pt = game.pt;
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6 }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
   }
 
   dispose() {
@@ -15195,13 +15577,13 @@ class ParkWorld extends GameScene {
     super(container, opts);
     this.scene.fog.near = 80;
     this.scene.fog.far = 320;
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 }));
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
     this.lot = new THREE.Mesh(new THREE.PlaneGeometry(44, 76), new THREE.MeshStandardMaterial({ map: lotTex(), roughness: 0.9 }));
     this.lot.rotation.x = -Math.PI / 2;
-    this.lot.position.set(1, 0.01, -20);
+    this.lot.position.set(1, 0.012, -20);
     this.lot.receiveShadow = true;
     this.scene.add(this.lot);
     // Çevre: binalar, ağaçlar, lambalar (sabit)
@@ -15336,7 +15718,7 @@ class ParkWorld extends GameScene {
     const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
     if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6 }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
     if (this.camMode === 'top') {
       const s = game.sc.slot;
       const mx = (this.car.group.position.x + s.cx) / 2;
@@ -15486,6 +15868,7 @@ function createDrivingGamePage() {
     feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
       ui.crashShown = true;
+      if (world) world.shake(0.7);
       best = Math.max(best, game.crashInfo.score);
       try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
       ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
@@ -15518,7 +15901,7 @@ function createDrivingGamePage() {
     world = null;
   }
 
-  return { title: 'Sürüş Oyunu', mount, update, draw, unmount, get game() { return game; } };
+  return { title: 'Sürüş Oyunu', mount, update, draw, unmount, get game() { return game; }, get world() { return world; } };
 }
 
 };
@@ -15918,7 +16301,7 @@ function createParkingGamePage() {
     world = null;
   }
 
-  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; } };
+  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; }, get world() { return world; } };
 }
 
 };

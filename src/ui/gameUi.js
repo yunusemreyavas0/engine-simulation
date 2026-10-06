@@ -6,7 +6,7 @@ import { ENGINES, getEngine } from '../../data/engines.js';
 import { VEHICLES } from '../../data/vehicles.js';
 import { PAINTS } from '../../data/carStyles.js';
 import { MANUAL_5, AUTOMATICS, EV_REDUCTION } from '../../data/gearboxes.js';
-import { drawGauge } from '../render/gauge.js';
+import { drawGameTach } from '../render/gameTach.js';
 import { TH } from '../core/theme.js';
 
 const SUGGEST = {
@@ -78,11 +78,7 @@ export function gameHud() {
       const ctx = tach.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, 120, 120);
-      const mk = Math.ceil((maxRpm || 7000) / 1000);
-      drawGauge(ctx, 60, 62, 52, {
-        min: 0, max: mk * 1000, value: rpm, redFrom: redline, majorStep: 1000, minorStep: 500, scaleDiv: 1000,
-        label: '', unit: running ? 'd/dk' : 'KAPALI', valueText: fmt(rpm, 0),
-      });
+      drawGameTach(ctx, 120, { rpm, maxRpm: maxRpm || 7000, redline, running, ev: redline === null });
       void TH;
     },
     message(html, cls = '') {

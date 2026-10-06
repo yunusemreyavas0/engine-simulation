@@ -2,17 +2,41 @@
 // Ölçüler metre; dingil mesafesi araç verisinden gelir. Logo, amblem veya marka yazısı yoktur.
 import { VEHICLES } from './vehicles.js';
 
-// Gövde silüeti parametreleri (x: aracın boyuna konumu, 0 = arka tampon, 1 = ön tampon)
-//  belt: kapı/kaput hattı yüksekliği, roof: tavan, ws: ön cam dibi ve tavan başlangıcı, rw: arka cam üstü ve dibi
-export const BODY_TYPES = {
-  hatch: { belt: [0.88, 0.92, 0.96, 0.86, 0.74], roofH: 1.0, ws: [0.62, 0.42], rw: [0.1, 0.0], tail: 'vertical', taper: 0.12 },
-  sedan: { belt: [0.9, 0.95, 0.94, 0.84, 0.72], roofH: 1.0, ws: [0.66, 0.46], rw: [0.3, 0.16], tail: 'trunk', taper: 0.1 },
-  suv: { belt: [1.02, 1.08, 1.1, 1.02, 0.92], roofH: 1.0, ws: [0.66, 0.5], rw: [0.08, 0.0], tail: 'vertical', taper: 0.08 },
-  supercar: { belt: [0.78, 0.8, 0.74, 0.6, 0.48], roofH: 1.0, ws: [0.64, 0.4], rw: [0.36, 0.14], tail: 'wedge', taper: 0.16 },
-  hyper: { belt: [0.82, 0.84, 0.8, 0.66, 0.52], roofH: 1.0, ws: [0.62, 0.42], rw: [0.34, 0.16], tail: 'wedge', taper: 0.14 },
-  ev: { belt: [0.9, 0.96, 0.98, 0.9, 0.74], roofH: 1.0, ws: [0.64, 0.46], rw: [0.14, 0.02], tail: 'fastback', taper: 0.12 },
-  coupe: { belt: [0.84, 0.88, 0.84, 0.74, 0.6], roofH: 1.0, ws: [0.6, 0.42], rw: [0.3, 0.12], tail: 'fastback', taper: 0.14 },
+// Gövde profilleri (3D model ve 2D çizimler ortak kullanır). u: 0 arka tampon → 1 ön tampon.
+//  top: alt gövde üst çizgisi (yükseklik oranı), gh: cam evi [arka dip, arka üst, ön üst, ön dip], tw: tavan/omuz genişlik oranı
+export const BODY_PROFILES = {
+  hatch: { top: [[0, 0.62], [0.08, 0.66], [0.3, 0.66], [0.62, 0.64], [0.78, 0.6], [0.95, 0.52], [1, 0.42]], gh: [0.03, 0.13, 0.52, 0.75], tw: 0.7 },
+  sedan: { top: [[0, 0.6], [0.1, 0.66], [0.28, 0.67], [0.64, 0.65], [0.8, 0.61], [0.96, 0.52], [1, 0.44]], gh: [0.2, 0.34, 0.56, 0.77], tw: 0.7 },
+  suv: { top: [[0, 0.6], [0.08, 0.63], [0.6, 0.63], [0.8, 0.6], [0.95, 0.55], [1, 0.47]], gh: [0.04, 0.1, 0.58, 0.77], tw: 0.76 },
+  supercar: { top: [[0, 0.56], [0.12, 0.66], [0.4, 0.66], [0.58, 0.54], [0.82, 0.42], [0.96, 0.33], [1, 0.27]], gh: [0.2, 0.38, 0.56, 0.72], tw: 0.62 },
+  hyper: { top: [[0, 0.6], [0.15, 0.68], [0.42, 0.67], [0.62, 0.55], [0.86, 0.44], [0.97, 0.36], [1, 0.3]], gh: [0.22, 0.4, 0.57, 0.73], tw: 0.62 },
+  ev: { top: [[0, 0.6], [0.08, 0.66], [0.6, 0.65], [0.8, 0.6], [0.95, 0.54], [1, 0.46]], gh: [0.05, 0.18, 0.56, 0.77], tw: 0.72 },
+  coupe: { top: [[0, 0.58], [0.1, 0.67], [0.4, 0.67], [0.62, 0.62], [0.85, 0.55], [0.97, 0.47], [1, 0.4]], gh: [0.15, 0.32, 0.5, 0.67], tw: 0.66 },
 };
+
+// Profil noktaları arasında yumuşak ara değer
+export function profileAt(pts, u) {
+  if (u <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (u <= pts[i][0]) {
+      const [u0, v0] = pts[i - 1];
+      const [u1, v1] = pts[i];
+      const t = (u - u0) / (u1 - u0);
+      return v0 + (v1 - v0) * t * t * (3 - 2 * t);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+// Cam evi tavan yüksekliği katsayısı (0 = kemer hattı, 1 = tavan)
+export function roofFactor(gh, u) {
+  const [urb, urt, uft, ufb] = gh;
+  let k;
+  if (u < urt) k = Math.sin(((u - urb) / (urt - urb)) * Math.PI / 2);
+  else if (u > uft) k = Math.cos(((u - uft) / (ufb - uft)) * Math.PI / 2);
+  else k = 1;
+  return Math.max(0.02, k);
+}
 
 export const CAR_STYLES = {
   kompakt: { type: 'hatch', length: 4.26, width: 1.80, height: 1.45, color: 0x2f6fd6, rim: 'five', caliper: 0x3a3f46, lights: 'slim' },

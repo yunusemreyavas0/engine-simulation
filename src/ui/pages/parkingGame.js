@@ -206,5 +206,5 @@ export function createParkingGamePage() {
     world = null;
   }
 
-  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; } };
+  return { title: 'Park Oyunu', mount, update, draw, unmount, get game() { return game; }, get world() { return world; } };
 }

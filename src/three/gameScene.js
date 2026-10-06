@@ -49,7 +49,7 @@ const asphaltTex = () => noiseTexture('asphalt', 0x34383e, 34, 256, [2, 60], (ct
   for (let i = 0; i < 6; i++) { ctx.beginPath(); let x = rnd() * s; let y = rnd() * s; ctx.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 40; y += rnd() * 30; ctx.lineTo(x, y); } ctx.stroke(); }
 });
 const grassTex = () => noiseTexture('grass', 0x5f8a4c, 46, 256, [90, 90]);
-const lotTex = () => noiseTexture('lot', 0x3a3e44, 30, 256, [10, 16]);
+const lotTex = () => noiseTexture('lot', 0x575c63, 30, 256, [10, 16]);
 const facadeTex = () => {
   if (TEX.facade) return TEX.facade;
   const c = document.createElement('canvas');
@@ -66,6 +66,61 @@ const facadeTex = () => {
   TEX.facade = t;
   return t;
 };
+
+// Lastik dumanı: yumuşak daire dokulu sprite havuzu (patinajda tahrik tekerleklerinden çıkar)
+class Smoke {
+  constructor(scene, n = 70) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(235,235,235,0.9)');
+    g.addColorStop(1, 'rgba(235,235,235,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    this.tex = new THREE.CanvasTexture(c);
+    this.items = [];
+    for (let i = 0; i < n; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, transparent: true, depthWrite: false, opacity: 0, color: 0xd9dde2 }));
+      sp.visible = false;
+      scene.add(sp);
+      this.items.push({ sp, age: 1, life: 1, vx: 0, vz: 0 });
+    }
+    this.next = 0;
+    this.acc = 0;
+  }
+
+  emit(x, z, vx, vz) {
+    const it = this.items[this.next];
+    this.next = (this.next + 1) % this.items.length;
+    it.age = 0;
+    it.life = 1.4 + Math.random() * 0.8;
+    it.vx = vx * 0.3 + (Math.random() - 0.5) * 0.8;
+    it.vz = vz * 0.3 + (Math.random() - 0.5) * 0.8;
+    it.sp.position.set(x, 0.35, z);
+    it.sp.visible = true;
+  }
+
+  update(dt) {
+    for (const it of this.items) {
+      if (!it.sp.visible) continue;
+      it.age += dt;
+      const k = it.age / it.life;
+      if (k >= 1) { it.sp.visible = false; continue; }
+      it.sp.position.x += it.vx * dt;
+      it.sp.position.z += it.vz * dt;
+      it.sp.position.y += 0.6 * dt;
+      const sc = 0.8 + k * 3.2;
+      it.sp.scale.set(sc, sc, sc);
+      it.sp.material.opacity = 0.55 * (1 - k);
+    }
+  }
+
+  dispose() {
+    for (const it of this.items) { it.sp.material.dispose(); it.sp.parent && it.sp.parent.remove(it.sp); }
+    this.tex.dispose();
+  }
+}
 
 export class GameScene {
   constructor(container, { quality = 'high', vehicle = VEHICLES[6], paint = 'auto' } = {}) {
@@ -104,6 +159,8 @@ export class GameScene {
     this.camPos = new THREE.Vector3(0, 4, 9);
     this.camLook = new THREE.Vector3();
     this.camMode = 'chase';
+    this.smoke = new Smoke(this.scene, quality === 'high' ? 80 : 40);
+    this.shakeT = 0;
     this.setCar(vehicle, paint);
     this.unTheme = onThemeChange(() => this.applyTheme());
     this.applyTheme();
@@ -171,7 +228,10 @@ export class GameScene {
   }
 
   // Oyuncu aracını yerleştir ve kamerayı güncelle; pose: arka aks merkezi
-  placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0 } = {}, dt = 0.016) {
+  // Çarpışmada kısa kamera sarsıntısı
+  shake(t = 0.6) { this.shakeT = t; }
+
+  placeCar(pose, { wheelAngle = 0, steer = 0, brake = false, reverse = false, accel = 0, kmh = 0, slip = 0, drive = 'RWD', v = 0 } = {}, dt = 0.016) {
     const g = this.car.group;
     g.position.set(pose.x, 0, -pose.y);
     g.rotation.y = -pose.psi;
@@ -183,6 +243,19 @@ export class GameScene {
     const cz = -(pose.y + c * mid);
     // Gölge kutusu aracı izler
     this.viewer.sun.position.set(cx + 30, 60, cz + 20);
+    // Patinajda tahrik tekerleklerinden duman
+    this.smoke.update(dt);
+    if (Math.abs(slip) > 0.14 && Math.abs(v) > 0.3) {
+      this.smoke.acc += dt * (20 + Math.abs(slip) * 60);
+      const axes = drive === 'FWD' ? [this.style.wheelbase] : drive === 'AWD' ? [0, this.style.wheelbase] : [0];
+      while (this.smoke.acc > 1) {
+        this.smoke.acc -= 1;
+        for (const ax of axes) for (const side of [-1, 1]) {
+          const lx = side * this.style.track / 2;
+          this.smoke.emit(pose.x + s * ax + c * lx, -(pose.y + c * ax - s * lx), -s * v, c * v);
+        }
+      }
+    }
     let want;
     let look;
     if (this.camMode === 'top') {
@@ -204,6 +277,12 @@ export class GameScene {
     this.camPos.lerp(want, k);
     this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);
+    if (this.shakeT > 0) {
+      this.shakeT -= dt;
+      const a = Math.min(1, this.shakeT * 2) * 0.35;
+      this.camera.position.x += (Math.random() - 0.5) * a;
+      this.camera.position.y += (Math.random() - 0.5) * a;
+    }
     if (this.camMode === 'top') this.camera.up.set(0, 0, -1); else this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.camLook);
     this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
@@ -214,6 +293,7 @@ export class GameScene {
 
   dispose() {
     this.unTheme();
+    this.smoke.dispose();
     if (this.envRT) this.envRT.dispose();
     if (this.car) this.car.dispose();
     this.viewer.dispose();
@@ -236,12 +316,12 @@ export class DriveWorld extends GameScene {
     super(container, opts);
     const S = this.scene;
     const hq = this.quality === 'high';
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, color: 0xffffff }));
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
     S.add(this.ground);
     // Banket (yol kenarı açık asfalt şeridi)
-    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_X * 2 + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95 }));
+    this.shoulder = new THREE.Mesh(new THREE.PlaneGeometry(RAIL_X * 2 + 1.6, 1400), new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
     this.shoulder.rotation.x = -Math.PI / 2;
     this.shoulder.position.y = 0.005;
     this.shoulder.receiveShadow = true;
@@ -433,7 +513,7 @@ export class DriveWorld extends GameScene {
     }
     const pt = game.pt;
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6 }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
   }
 
   dispose() {
@@ -448,13 +528,13 @@ export class ParkWorld extends GameScene {
     super(container, opts);
     this.scene.fog.near = 80;
     this.scene.fog.far = 320;
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 }));
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
     this.lot = new THREE.Mesh(new THREE.PlaneGeometry(44, 76), new THREE.MeshStandardMaterial({ map: lotTex(), roughness: 0.9 }));
     this.lot.rotation.x = -Math.PI / 2;
-    this.lot.position.set(1, 0.01, -20);
+    this.lot.position.set(1, 0.012, -20);
     this.lot.receiveShadow = true;
     this.scene.add(this.lot);
     // Çevre: binalar, ağaçlar, lambalar (sabit)
@@ -589,7 +669,7 @@ export class ParkWorld extends GameScene {
     const ok = game.parkState && game.parkState.inside && game.parkState.angleOk;
     if (this.slotMat) { this.slotMat.color.setHex(ok ? 0x3fcf6e : 0xffd166); this.slotMat.opacity = ok ? 0.45 : 0.22; }
     this.wheelAngle = (this.wheelAngle || 0) + (pt.v / this.style.wheelR) * dt;
-    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6 }, dt);
+    this.placeCar(game.pose, { wheelAngle: this.wheelAngle, steer: game.delta, brake: pt.brake > 0.05, reverse: pt.gear === 'R' || (pt.isAuto && pt.auto.selector === 'R'), accel: pt.aFilt, kmh: Math.abs(pt.v) * 3.6, slip: pt.lastSlip || 0, drive: pt.veh.drive, v: pt.v }, dt);
     if (this.camMode === 'top') {
       const s = game.sc.slot;
       const mx = (this.car.group.position.x + s.cx) / 2;

@@ -127,6 +127,7 @@ export function createDrivingGamePage() {
     feedPowertrain(game.pt, game.pt.snapshot());
     if (game.state === 'crash' && !ui.crashShown) {
       ui.crashShown = true;
+      if (world) world.shake(0.7);
       best = Math.max(best, game.crashInfo.score);
       try { window.localStorage.setItem('mss-drive-best', String(best)); } catch { /* yok say */ }
       ui.hud.message(`<div class="hud-big crash">Çarptın!</div><div>${game.crashInfo.msg}</div><div>Skor: <b>${game.crashInfo.score}</b> · Mesafe: ${fmt(game.crashInfo.distance / 1000, 2)} km · En iyi: ${best}</div>`, 'show crash');
@@ -159,5 +160,5 @@ export function createDrivingGamePage() {
     world = null;
   }
 
-  return { title: 'Sürüş Oyunu', mount, update, draw, unmount, get game() { return game; } };
+  return { title: 'Sürüş Oyunu', mount, update, draw, unmount, get game() { return game; }, get world() { return world; } };
 }

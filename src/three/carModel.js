@@ -5,33 +5,9 @@
 //  • vernikli metalik boya (ortam yansımasıyla) — logo/amblem yok
 // Yerel eksen: ileri +X, yukarı +Y, sağ −Z… ; arka aks merkezi orijinde. Oyunda grup Y'de döndürülür (ileri = −Z).
 import { THREE } from './viewer.js';
+import { BODY_PROFILES as TYPES, profileAt as interp } from '../../data/carStyles.js';
 
 const TAU = Math.PI * 2;
-
-// Gövde tipleri: alt gövde üst çizgisi (u: 0 arka → 1 ön, değer: yükseklik oranı), cam evi noktaları (arka dip, arka üst, ön üst, ön dip)
-const TYPES = {
-  hatch: { top: [[0, 0.62], [0.08, 0.66], [0.3, 0.66], [0.62, 0.64], [0.78, 0.6], [0.95, 0.52], [1, 0.42]], gh: [0.03, 0.13, 0.52, 0.75], tw: 0.7 },
-  sedan: { top: [[0, 0.6], [0.1, 0.66], [0.28, 0.67], [0.64, 0.65], [0.8, 0.61], [0.96, 0.52], [1, 0.44]], gh: [0.2, 0.34, 0.56, 0.77], tw: 0.7 },
-  suv: { top: [[0, 0.6], [0.08, 0.63], [0.6, 0.63], [0.8, 0.6], [0.95, 0.55], [1, 0.47]], gh: [0.04, 0.1, 0.58, 0.77], tw: 0.76 },
-  supercar: { top: [[0, 0.56], [0.12, 0.66], [0.4, 0.66], [0.58, 0.54], [0.82, 0.42], [0.96, 0.33], [1, 0.27]], gh: [0.2, 0.38, 0.56, 0.72], tw: 0.62 },
-  hyper: { top: [[0, 0.6], [0.15, 0.68], [0.42, 0.67], [0.62, 0.55], [0.86, 0.44], [0.97, 0.36], [1, 0.3]], gh: [0.22, 0.4, 0.57, 0.73], tw: 0.62 },
-  ev: { top: [[0, 0.6], [0.08, 0.66], [0.6, 0.65], [0.8, 0.6], [0.95, 0.54], [1, 0.46]], gh: [0.05, 0.18, 0.56, 0.77], tw: 0.72 },
-  coupe: { top: [[0, 0.58], [0.1, 0.67], [0.4, 0.67], [0.62, 0.62], [0.85, 0.55], [0.97, 0.47], [1, 0.4]], gh: [0.15, 0.32, 0.5, 0.67], tw: 0.66 },
-};
-
-function interp(pts, u) {
-  if (u <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    if (u <= pts[i][0]) {
-      const [u0, v0] = pts[i - 1];
-      const [u1, v1] = pts[i];
-      const t = (u - u0) / (u1 - u0);
-      const s = t * t * (3 - 2 * t); // yumuşak geçiş
-      return v0 + (v1 - v0) * s;
-    }
-  }
-  return pts[pts.length - 1][1];
-}
 
 // Kesit listesinden örülmüş yüzey (kapalı/açık halka) — sections: [[ [x,y,z]... ], ...] eşit nokta sayılı
 function loftGeometry(sections, closedRing = true, caps = true) {
