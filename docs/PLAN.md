@@ -48,3 +48,34 @@
 - `node --test tests/*.test.mjs` (fizik testleri), `node tools/bundle.mjs` (paket), `node tests/e2e.mjs`
   (file:// ve http:// altında aç, konsol hatası yok, ekran görüntüsü al), görüntüleri gözle kontrol et.
 - Commit + push `claude/zen-faraday-35cs4b` dalına.
+
+---
+
+# Plan — 2. tur (revizyonlar + eklentiler)
+
+Önceki tur (Aşama 1–7) main'e birleştirildi. Bu turda mevcut hiçbir özellik silinmez; testler geçmeye devam eder.
+3D modeller ve oyunlar bu turun konusu DEĞİLDİR (sonraki tur).
+
+## Aşama R1 — Revizyonlar (A1–A8)
+- A1 BİRLİKTE yan görünümde araç: kırmızı, kendi çizimimiz spor coupe (logo/amblem yok). Araç seçimi sadece fiziği değiştirir.
+- A2 Sözlük terimleri: düz, sürekli alt çizgi; Wikipedia önizleme kartı gibi gölgeli, başlıklı kart (fare, klavye odağı, dokunma).
+- A3 Yazı tipi: Apple sistem yazı tipi yığını (font dosyası yok, CDN yok), sayılarda tabular-nums.
+- A4 Manuel şanzıman 5 ileri + R (diş sayıları, tablo, çizimler, testler, BİRLİKTE).
+- A5 Otomatik: 4 ileri (mevcut) + 5 ileri (Ravigneaux + arka planet seti) + 9 ileri (Ravigneaux + iki arka set, yakın oranlı spor).
+  Genel planet çözücü (Willis denklemleri + kavrama/fren kısıtları); tablo ve hidrolik her seçenekte çalışır.
+- A6 Devir sınırlayıcı: aç-kapa yakıt kesme yerine yumuşak (sürekli azalan tork) sınırlama; titreme yok; test.
+- A7 Metinlerde alt indis: F<sub>çekiş</sub> (HTML), canvas'ta küçük/alçak yazı yardımcısı.
+- A8 Marş: motor kapalı başlar; "Motoru çalıştır/Durdur" (K tuşu), marş ~200 d/dk, dizelde daha uzun; EV'de "Hazır".
+
+## Aşama R2 — Yeni motorlar (B1)
+3 silindir 1.0 turbo, 5 silindir 2.5 turbo, sıralı 6 3.0 turbo, boxer 4 2.0, boxer 6 3.8, V10 5.2, V6 3.0 dizel,
+Wankel 1.3 (iki rotor; kendi kesit çizimi, odacık hacmi sinüs yaklaşımı), hibrit (4 silindir + elektrik motoru).
+
+## Aşama R3 — Ses (B3) + Tema (B4)
+- `src/audio/engineSound.js`: Web Audio sentezi (dosya yok), yeniden kullanılabilir; frekans hesapları saf fonksiyon + test.
+- `src/core/theme.js`: Koyu/Açık, sistem varsayılanı, localStorage (try/catch), canvas renk jetonları.
+
+## Aşama R4 — BİRLİKTE yol görünümü (B5)
+Arkadan, 3 şeritli yol; yan görünüm korunur; ikisinde de kuvvetler ve göstergeler.
+
+## Aşama R5 — Cila, performans, README/docs, ekran görüntüleri, en sonda PR
