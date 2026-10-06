@@ -1,5 +1,6 @@
 // ŞANZIMAN → Otomatik: tork konvertörü, Ravigneaux planet seti, kavramalar/frenler, hidrolik mantık,
 // vites geçiş haritası ve evreleri; ayrıca tek planet seti laboratuvarı.
+import { feedPowertrain } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -185,6 +186,7 @@ export function createAutomaticPage(speeds = 4) {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     S.anim += dt * S.speed;
     // Planet elemanlarının görsel açıları
     const sp = pt.auto.memberSpeeds(snap.turbineRpm, snap.outputRpm);
@@ -312,7 +314,7 @@ export function createAutomaticPage(speeds = 4) {
       const tto = gb.shiftTable[a.shift.to];
       const on = tto.filter(e => !from.includes(e)).join(', ');
       const off = from.filter(e => !tto.includes(e)).join(', ');
-      const step = (n, txt) => `<span style="color:${ph === n ? '#ffd166' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
+      const step = (n, txt) => `<span style="color:${ph === n ? 'var(--hi)' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
       html = `<b>Vites geçişi ${a.shift.from} → ${a.shift.to}:</b> ${on} uygulanıyor, ${off} bırakılıyor.<br>` +
         step('doldurma', `1) Doldurma: ${on} kavramasının pistonuna yağ doluyor.`) + '<br>' +
         step('tork', `2) Tork fazı: tork ${off}'den ${on}'e aktarılıyor.`) + '<br>' +

@@ -7,6 +7,15 @@
   <meta name="description" content="Araç motoru ve şanzımanı için fiziğe dayalı, eğitici tarayıcı simülasyonu.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%234fb3ff' stroke-width='8' stroke-dasharray='10 6'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%234fb3ff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/main.css">
+  <script>
+    // Tema yanıp sönmesin: kayıtlı seçim (yoksa sistem teması) sayfa çizilmeden uygulanır
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('mss-theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
 </head>
 <body>
   <div id="app">

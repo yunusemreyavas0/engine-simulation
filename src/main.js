@@ -1,5 +1,7 @@
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
-import { clear } from './core/dom.js';
+import { clear, h } from './core/dom.js';
+import { initTheme, toggleTheme, onThemeChange, TH } from './core/theme.js';
+import { initSound, soundControls, silenceSound } from './ui/soundControl.js';
 import { onRouteChange } from './core/router.js';
 import { setActivePage } from './core/loop.js';
 import { buildSidebar, highlightRoute } from './ui/sidebar.js';
@@ -42,6 +44,7 @@ function pageFor(route) {
 
 function show(route) {
   if (current && current.unmount) current.unmount();
+  silenceSound();
   clear(pageRoot);
   current = pageFor(route);
   current.mount(pageRoot);
@@ -52,6 +55,23 @@ function show(route) {
   window.__sim = { page: current }; // test ve hata ayıklama için
 }
 
+// Üst araç çubuğu: ses + tema (sağ üst)
+function buildTopbar() {
+  const themeBtn = h('button', { type: 'button', class: 'btn', id: 'theme-btn' });
+  const label = () => {
+    themeBtn.textContent = TH.name === 'dark' ? '☀️ Açık tema' : '🌙 Koyu tema';
+    themeBtn.title = `Şu an: ${TH.name === 'dark' ? 'Koyu' : 'Açık'} tema. Değiştirmek için tıkla.`;
+  };
+  themeBtn.addEventListener('click', () => toggleTheme());
+  onThemeChange(label);
+  label();
+  const bar = h('div', { class: 'topbar' }, soundControls(), themeBtn);
+  pageRoot.parentNode.insertBefore(bar, pageRoot);
+}
+
+initTheme();
+buildTopbar();
+initSound();
 buildSidebar(sidebar);
 initTooltips();
 onRouteChange(show);

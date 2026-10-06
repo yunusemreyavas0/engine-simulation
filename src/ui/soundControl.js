@@ -1,0 +1,96 @@
+// Motor sesi denetimi: tek bir EngineSound örneği, açık/kapalı + ses düzeyi (localStorage, try/catch).
+// AudioContext, tarayıcı kuralı gereği ilk kullanıcı hareketinden (tık/tuş/dokunma) sonra oluşturulur.
+// Sayfalar her karede feedSound(motor, durum) çağırır; sayfa değişince silenceSound().
+import { h } from '../core/dom.js';
+import { EngineSound } from '../audio/engineSound.js';
+
+const KEY = 'mss-sound';
+const S = { enabled: true, volume: 0.6, sound: null, failed: false, ui: null };
+
+function load() {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+    if (v) { S.enabled = !!v.enabled; S.volume = Number(v.volume) || 0; }
+  } catch { /* yok say */ }
+}
+function save() {
+  try { window.localStorage.setItem(KEY, JSON.stringify({ enabled: S.enabled, volume: S.volume })); } catch { /* yok say */ }
+}
+
+function ensure() {
+  if (S.sound || S.failed) return S.sound;
+  try {
+    S.sound = new EngineSound();
+    S.sound.setVolume(S.volume);
+    S.sound.setEnabled(S.enabled);
+    window.__sound = S.sound; // test/hata ayıklama
+  } catch (err) {
+    S.failed = true;
+    if (S.ui) S.ui.btn.title = 'Bu tarayıcı Web Audio desteklemiyor';
+  }
+  return S.sound;
+}
+
+export function initSound() {
+  load();
+  const gesture = () => {
+    if (!S.enabled) return;
+    const s = ensure();
+    if (s) s.resume();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, gesture, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!S.sound) return;
+    if (document.hidden) S.sound.ctx.suspend(); else if (S.enabled) S.sound.resume();
+  });
+}
+
+export function feedSound(engine, params) {
+  if (!S.sound || !S.enabled) return;
+  S.sound.setEngine(engine);
+  S.sound.update(params);
+}
+
+export function silenceSound() {
+  if (S.sound) S.sound.silence();
+}
+
+function refresh() {
+  if (!S.ui) return;
+  S.ui.btn.textContent = S.enabled ? '🔊 Ses açık' : '🔇 Ses kapalı';
+  S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
+  S.ui.vol.value = String(Math.round(S.volume * 100));
+}
+
+export function soundControls() {
+  const btn = h('button', { type: 'button', class: 'btn', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
+  const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
+  btn.addEventListener('click', () => {
+    S.enabled = !S.enabled;
+    const s = S.enabled ? ensure() : S.sound;
+    if (s) s.setEnabled(S.enabled);
+    save();
+    refresh();
+  });
+  vol.addEventListener('input', () => {
+    S.volume = Number(vol.value) / 100;
+    if (S.sound) S.sound.setVolume(S.volume);
+    save();
+  });
+  S.ui = { btn, vol };
+  refresh();
+  return h('span', { class: 'sound-ctl' }, btn, h('label', { class: 'vol' }, 'Düzey', vol));
+}
+
+// Güç aktarımı simülasyonu olan sayfalar için kısayol
+export function feedPowertrain(pt, s) {
+  if (!S.sound || !S.enabled) return;
+  const e = pt.engine;
+  feedSound(e, {
+    rpm: s.rpm,
+    load: pt.isEV ? Math.max(pt.throttle, pt.brake * 0.6) : s.load || 0,
+    throttle: pt.throttle,
+    state: s.engineState,
+    boost: e.boostBar ? s.boostBar / e.boostBar : 0,
+  });
+}

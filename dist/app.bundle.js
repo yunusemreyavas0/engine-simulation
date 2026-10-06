@@ -53,6 +53,562 @@ function setText(el, text) {
 }
 
 };
+__defs["src/core/theme.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "resolveTheme", { enumerable: true, get: () => resolveTheme });
+Object.defineProperty(__exports, "mapColor", { enumerable: true, get: () => mapColor });
+Object.defineProperty(__exports, "initTheme", { enumerable: true, get: () => initTheme });
+Object.defineProperty(__exports, "setTheme", { enumerable: true, get: () => setTheme });
+Object.defineProperty(__exports, "toggleTheme", { enumerable: true, get: () => toggleTheme });
+Object.defineProperty(__exports, "onThemeChange", { enumerable: true, get: () => onThemeChange });
+Object.defineProperty(__exports, "themeContext", { enumerable: true, get: () => themeContext });
+Object.defineProperty(__exports, "STORAGE_KEY", { enumerable: true, get: () => STORAGE_KEY });
+Object.defineProperty(__exports, "TOKENS", { enumerable: true, get: () => TOKENS });
+Object.defineProperty(__exports, "TH", { enumerable: true, get: () => TH });
+// Tema (Koyu / Açık) — yeniden kullanılabilir modül (ileride 3D sahneler de kullanacak).
+//  - Varsayılan: sistem teması (prefers-color-scheme). Kullanıcı seçimi localStorage'da (try/catch içinde).
+//  - CSS: <html data-theme="dark|light">, renkler css/main.css değişkenlerinde.
+//  - Canvas: çizimler koyu tema renkleriyle yazılmıştır. Açık temada nötr tonlar (arka plan, yazı, ızgara)
+//    ve açık zeminde okunmayan parlak tonlar, bağlamın fillStyle/strokeStyle atamasında otomatik
+//    eşleştirilir (themeContext). Renk tonu taşıyan çizimler (gaz, alev, araç) değişmez.
+//  - TH: o anki temanın renk belirteçleri (yeni kod doğrudan TH.text vb. kullanabilir).
+
+const STORAGE_KEY = 'mss-theme';
+
+const TOKENS = {
+  dark: {
+    bg: '#0d1117', canvas: '#0f151d', panel: '#151b23', text: '#e6edf3', label: '#c9d4df', muted: '#8b98a5',
+    grid: 'rgba(139,152,165,0.14)', axis: 'rgba(139,152,165,0.55)', ink: '#ffffff', accent: '#4fb3ff',
+  },
+  light: {
+    bg: '#f4f6f9', canvas: '#ffffff', panel: '#ffffff', text: '#1b2430', label: '#2f3b48', muted: '#5a6877',
+    grid: 'rgba(60,75,92,0.13)', axis: 'rgba(60,75,92,0.55)', ink: '#1b2430', accent: '#1a73c9',
+  },
+};
+
+// Açık tema eşleştirmesi (anahtar: küçük harf, boşluksuz). rgba için yalnızca r,g,b eşleşir, alfa korunur.
+const LIGHT_HEX = {
+  // arka planlar / paneller
+  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2', '#121418': '#e6eaef',
+  '#1c2430': '#eef1f5', '#232d3b': '#e4e9ef', '#2a3544': '#d3dae3', '#1c2633': '#f6f8fb', '#0d131b': '#dde3ea',
+  // BİRLİKTE yol sahnesi: gece → gündüz gökyüzü ve tepeler
+  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab',
+  // yazılar
+  '#e6edf3': '#1b2430', '#c9d4df': '#2f3b48', '#8b98a5': '#5a6877', '#9aa7b5': '#586676', '#ffffff': '#1b2430', '#fff': '#1b2430',
+  '#d9dee4': '#3a4654',
+  // açık zeminde soluk kalan parlak tonlar → koyulaştırılmış
+  '#ffd166': '#b07d00', '#7ee0c3': '#13906c', '#fff6a8': '#9c8600', '#ffd36b': '#a87a00', '#ffd43b': '#a68400',
+  '#4fb3ff': '#1a73c9', '#5aa9ff': '#1d6fc2', '#a9e34b': '#4f8a0c', '#69db7c': '#258a3b', '#ffe7a3': '#9a7300',
+  '#ffb347': '#c46f00', '#ff9f43': '#c76400', '#9fc6ff': '#2e6fb8', '#f5b041': '#b97800', '#ffa94d': '#c26a00',
+  '#e0a458': '#a8691a', '#3fcf6e': '#1f9a4b',
+};
+const LIGHT_RGB = {
+  '13,17,23': '248,250,252', '15,21,29': '255,255,255', '11,15,20': '233,237,242',
+  '201,212,223': '47,59,72', '230,237,243': '27,36,48', '139,152,165': '70,84,99', '255,255,255': '27,36,48',
+  '126,224,195': '19,144,108', '79,179,255': '26,115,201', '255,209,102': '176,125,0',
+};
+
+function resolveTheme(stored, systemDark) {
+  if (stored === 'dark' || stored === 'light') return stored;
+  return systemDark ? 'dark' : 'light';
+}
+
+// Renk dizgesini temaya göre eşleştirir (bilinmeyen renk ve gradyan/desen nesneleri aynen döner)
+function mapColor(c, theme) {
+  if (theme !== 'light' || typeof c !== 'string') return c;
+  const k = c.toLowerCase().replace(/\s+/g, '');
+  if (LIGHT_HEX[k]) return LIGHT_HEX[k];
+  const m = /^rgba?\((\d+),(\d+),(\d+)(,[\d.]+)?\)$/.exec(k);
+  if (m) {
+    const rgb = LIGHT_RGB[`${m[1]},${m[2]},${m[3]}`];
+    if (rgb) return m[4] ? `rgba(${rgb}${m[4]})` : `rgb(${rgb})`;
+  }
+  return c;
+}
+
+const TH = { name: 'dark', version: 0, ...TOKENS.dark };
+const listeners = new Set();
+
+function readStored() {
+  try { return window.localStorage.getItem(STORAGE_KEY); } catch { return null; }
+}
+function writeStored(v) {
+  try { window.localStorage.setItem(STORAGE_KEY, v); } catch { /* gizli pencere vb.: yok say */ }
+}
+function systemDark() {
+  try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch { return true; }
+}
+
+function apply(name) {
+  Object.assign(TH, TOKENS[name], { name, version: TH.version + 1 });
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = name;
+    document.documentElement.style.colorScheme = name;
+  }
+  listeners.forEach(fn => fn(name));
+}
+
+function initTheme() {
+  apply(resolveTheme(readStored(), systemDark()));
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+      if (!readStored()) apply(e.matches ? 'dark' : 'light');
+    });
+  } catch { /* eski tarayıcı */ }
+  return TH.name;
+}
+
+function setTheme(name) {
+  writeStored(name);
+  apply(name);
+}
+
+function toggleTheme() {
+  setTheme(TH.name === 'dark' ? 'light' : 'dark');
+  return TH.name;
+}
+
+function onThemeChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+// 2D bağlamın renk atamalarını temaya bağlar (bağlam başına bir kez çağrılır)
+function themeContext(ctx) {
+  if (!ctx || ctx.__themed) return ctx;
+  const proto = Object.getPrototypeOf(ctx);
+  for (const prop of ['fillStyle', 'strokeStyle', 'shadowColor']) {
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if (!d || !d.set) continue;
+    Object.defineProperty(ctx, prop, {
+      configurable: true,
+      get() { return d.get.call(this); },
+      set(v) { d.set.call(this, mapColor(v, TH.name)); },
+    });
+  }
+  // Gradyan durakları da eşleşsin
+  const cl = ctx.createLinearGradient.bind(ctx);
+  const cr = ctx.createRadialGradient.bind(ctx);
+  const wrapG = g => {
+    const add = g.addColorStop.bind(g);
+    g.addColorStop = (o, c) => add(o, mapColor(c, TH.name));
+    return g;
+  };
+  ctx.createLinearGradient = (...a) => wrapG(cl(...a));
+  ctx.createRadialGradient = (...a) => wrapG(cr(...a));
+  ctx.__themed = true;
+  return ctx;
+}
+
+};
+__defs["src/audio/engineSound.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "firingFrequency", { enumerable: true, get: () => firingFrequency });
+Object.defineProperty(__exports, "evWhineFrequencies", { enumerable: true, get: () => evWhineFrequencies });
+Object.defineProperty(__exports, "turboWhistleFrequency", { enumerable: true, get: () => turboWhistleFrequency });
+Object.defineProperty(__exports, "superchargerWhineFrequency", { enumerable: true, get: () => superchargerWhineFrequency });
+Object.defineProperty(__exports, "starterFrequency", { enumerable: true, get: () => starterFrequency });
+Object.defineProperty(__exports, "soundProfile", { enumerable: true, get: () => soundProfile });
+Object.defineProperty(__exports, "EngineSound", { enumerable: true, get: () => EngineSound });
+Object.defineProperty(__exports, "STARTER_RPM", { enumerable: true, get: () => STARTER_RPM });
+// Motor sesi sentezi (Web Audio API, ses dosyası yok) — yeniden kullanılabilir modül (oyunlar da kullanacak).
+//
+// Temel fikir: 4 zamanlı motorda her silindir 2 turda bir ateşler →
+//   ateşleme frekansı f₀ = (n / 60) · (z / 2)   [Hz]   (n: d/dk, z: silindir sayısı)
+// Wankel: her rotor milin her turunda bir kez ateşler → f₀ = (n / 60) · rotor = (n / 60) · (z / 2) / 1,5
+// Ses = f₀ ve katları (harmonikler) + egzoz darbesi gürültüsü (f₀ ritminde genlik modülasyonu)
+//      + motora özgü karakter (V8 gurultusu = f₀/2 alt harmoniği, dizel tıkırtısı, turbo ıslığı, Wankel vızıltısı...).
+// Elektrik motoru: stator oluk frekansı f = oluk · n / 60 ve elektriksel frekans f_e = p · n / 60 (vınlama).
+//
+// Kullanım:
+//   const s = new EngineSound({ AudioContextClass: window.AudioContext });  // kullanıcı hareketinden SONRA
+//   s.setEngine(engine);  s.update({ rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1 });
+//   s.setVolume(0.6);  s.setEnabled(false);  s.dispose();
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ---------- Saf fonksiyonlar (Node'da test edilir) ----------
+
+function firingFrequency(engine, rpm) {
+  if (!engine || engine.type === 'electric') return 0;
+  return ((Math.abs(rpm) / 60) * (engine.cylinders / 2)) / (engine.cycleShaftRatio || 1);
+}
+
+// Elektrik motoru vınlaması: [oluk frekansı, elektriksel frekans]
+function evWhineFrequencies(engine, rpm) {
+  const n = Math.abs(rpm) / 60;
+  return [n * (engine.statorSlots || 12), n * (engine.polePairs || 4)];
+}
+
+// Turbo ıslığı: kompresör çarkı devriyle (şarj basıncı oranıyla) yükselir
+function turboWhistleFrequency(boostFrac) {
+  return 2600 + 5400 * clamp(boostFrac, 0, 1);
+}
+
+// Mekanik kompresör uğultusu: kasnak oranı 2,5 × rotor lob geçişi (≈ 8 darbe/tur)
+function superchargerWhineFrequency(rpm) {
+  return (Math.abs(rpm) / 60) * 2.5 * 8;
+}
+
+// Marş motoru: ~200 d/dk krank devri, marş dişlisi oranı ≈ 12 → marş motoru ≈ 2400 d/dk; armatür vınlaması
+const STARTER_RPM = 200;
+function starterFrequency() {
+  return ((STARTER_RPM * 12) / 60) * 3; // 3 kutuplu komütatör darbeleri ≈ 120 Hz
+}
+
+// Motor karakteri: harmonikler (f₀ katları ve genlikleri) + gürültü/özel katmanlar
+function soundProfile(engine) {
+  if (!engine) return null;
+  if (engine.type === 'electric') return { kind: 'ev', harmonics: [], whine: 1 };
+  const base = {
+    kind: 'inline', wave: 'sawtooth', harmonics: [[1, 1], [2, 0.45], [3, 0.2]], sub: 0, noise: 0.35, clatter: 0,
+    cutoff: 900, cutoffLoad: 2200, turbo: engine.aspiration === 'turbo', supercharger: engine.aspiration === 'supercharger',
+  };
+  const z = engine.cylinders;
+  if (engine.type === 'wankel') return { ...base, kind: 'wankel', wave: 'square', harmonics: [[1, 1], [2, 0.35], [3, 0.5], [5, 0.25]], noise: 0.25, cutoff: 1500, cutoffLoad: 3500 };
+  if (engine.type === 'diesel') return { ...base, kind: 'diesel', harmonics: [[1, 1], [2, 0.5], [4, 0.2]], noise: 0.3, clatter: 0.55, cutoff: 650, cutoffLoad: 1300 };
+  if (engine.layout === 'boxer') return { ...base, kind: 'boxer', harmonics: [[1, 1], [1.5, 0.25], [2, 0.4]], sub: z <= 4 ? 0.55 : 0.2, noise: 0.45, cutoff: 800, cutoffLoad: 2000 };
+  if (engine.layout === 'V' && z === 8) return { ...base, kind: 'v8', harmonics: [[1, 1], [2, 0.5], [3, 0.2]], sub: 0.7, noise: 0.55, cutoff: 750, cutoffLoad: 1900 };
+  if (z >= 10) return { ...base, kind: 'smooth', harmonics: [[1, 1], [2, 0.6], [3, 0.35], [4, 0.2]], sub: 0, noise: 0.18, cutoff: 1500, cutoffLoad: 4200 };
+  if (z % 2 === 1) return { ...base, kind: 'odd', harmonics: [[1, 1], [2, 0.35], [3, 0.3]], sub: 0.3, noise: 0.4 };
+  return base;
+}
+
+// ---------- Ses grafiği ----------
+
+class EngineSound {
+  constructor({ AudioContextClass = (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) || null, context = null } = {}) {
+    this.ctx = context || (AudioContextClass ? new AudioContextClass() : null);
+    if (!this.ctx) throw new Error('Web Audio desteklenmiyor');
+    this.engine = null;
+    this.nodes = null;
+    this.volume = 0.6;
+    this.enabled = true;
+    this.lastThrottle = 0;
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0;
+    this.comp = this.ctx.createDynamicsCompressor ? this.ctx.createDynamicsCompressor() : null;
+    if (this.comp) { this.master.connect(this.comp); this.comp.connect(this.ctx.destination); } else this.master.connect(this.ctx.destination);
+    this.noiseBuf = this.makeNoise();
+    this.applyVolume();
+  }
+
+  makeNoise() {
+    const len = Math.floor(this.ctx.sampleRate * 2);
+    const b = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = b.getChannelData(0);
+    let seed = 12345;
+    for (let i = 0; i < len; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; d[i] = (seed / 0x3fffffff) - 1; }
+    return b;
+  }
+
+  noise() {
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noiseBuf;
+    s.loop = true;
+    return s;
+  }
+
+  osc(type, f) {
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.value = f;
+    return o;
+  }
+
+  gain(v = 0) {
+    const g = this.ctx.createGain();
+    g.gain.value = v;
+    return g;
+  }
+
+  filter(type, f, q = 0.8) {
+    const fl = this.ctx.createBiquadFilter();
+    fl.type = type;
+    fl.frequency.value = f;
+    fl.Q.value = q;
+    return fl;
+  }
+
+  setEngine(engine) {
+    if (engine === this.engine) return;
+    this.teardown();
+    this.engine = engine;
+    if (!engine) return;
+    const P = soundProfile(engine);
+    const N = { profile: P, sources: [], harm: [] };
+    const out = this.gain(0); // motor seviyesi (durum + yük)
+    out.connect(this.master);
+    N.out = out;
+    const start = n => { n.start(); N.sources.push(n); return n; };
+
+    if (P.kind === 'ev') {
+      N.whine = start(this.osc('sine', 100));
+      N.whineG = this.gain(0);
+      N.whine.connect(N.whineG); N.whineG.connect(out);
+      N.elec = start(this.osc('triangle', 50));
+      N.elecG = this.gain(0);
+      N.elec.connect(N.elecG); N.elecG.connect(out);
+      N.inv = start(this.osc('sine', 7800)); // inverter anahtarlama tonu (çok hafif)
+      N.invG = this.gain(0);
+      N.inv.connect(N.invG); N.invG.connect(out);
+      this.nodes = N;
+      return;
+    }
+    // Harmonikler → alçak geçiren süzgeç
+    N.lp = this.filter('lowpass', P.cutoff, 0.9);
+    N.lp.connect(out);
+    for (const [k, a] of P.harmonics) {
+      const o = start(this.osc(k === 1 ? P.wave : 'sine', 50 * k));
+      const g = this.gain(a * (k === 1 ? 0.5 : 0.35));
+      o.connect(g); g.connect(N.lp);
+      N.harm.push({ o, k });
+    }
+    if (P.sub) {
+      N.sub = start(this.osc('triangle', 25));
+      N.subG = this.gain(P.sub * 0.45);
+      N.sub.connect(N.subG); N.subG.connect(N.lp);
+    }
+    // Egzoz darbesi: gürültü × (f₀ ritminde kare dalga)
+    const nz = start(this.noise());
+    N.exBp = this.filter('bandpass', 260, 0.7);
+    N.exAm = this.gain(P.noise * 0.25);
+    N.exLfo = start(this.osc('square', 50));
+    N.exLfoG = this.gain(P.noise * 0.25);
+    N.exLfo.connect(N.exLfoG); N.exLfoG.connect(N.exAm.gain);
+    nz.connect(N.exBp); N.exBp.connect(N.exAm); N.exAm.connect(out);
+    if (P.clatter) {
+      N.clBp = this.filter('bandpass', 2600, 1.2);
+      N.clAm = this.gain(0);
+      N.clLfo = start(this.osc('square', 50));
+      N.clLfoG = this.gain(P.clatter * 0.18);
+      N.clLfo.connect(N.clLfoG); N.clLfoG.connect(N.clAm.gain);
+      nz.connect(N.clBp); N.clBp.connect(N.clAm); N.clAm.connect(out);
+    }
+    if (P.turbo || P.supercharger) {
+      N.tu = start(this.osc('sine', 3000));
+      N.tuG = this.gain(0);
+      N.tu.connect(N.tuG); N.tuG.connect(this.master);
+    }
+    if (P.turbo) {
+      // "Psşt": gaz kesilince basınç tahliye valfi (blow-off) — yüksek geçiren gürültü patlaması
+      N.bovHp = this.filter('highpass', 1800, 0.7);
+      N.bovG = this.gain(0);
+      nz.connect(N.bovHp); N.bovHp.connect(N.bovG); N.bovG.connect(this.master);
+    }
+    // Marş motoru vınlaması
+    N.st = start(this.osc('sawtooth', starterFrequency()));
+    N.stLp = this.filter('lowpass', 700, 1);
+    N.stG = this.gain(0);
+    N.st.connect(N.stLp); N.stLp.connect(N.stG); N.stG.connect(this.master);
+    this.nodes = N;
+  }
+
+  teardown() {
+    if (!this.nodes) return;
+    for (const s of this.nodes.sources) { try { s.stop(); } catch { /* zaten durmuş */ } }
+    try { this.nodes.out.disconnect(); } catch { /* yok say */ }
+    for (const k of ['tuG', 'bovG', 'stG']) if (this.nodes[k]) { try { this.nodes[k].disconnect(); } catch { /* yok say */ } }
+    this.nodes = null;
+  }
+
+  // Parametre yumuşak geçişi (tıkırtısız)
+  ramp(param, v, tau = 0.04) {
+    const t = this.ctx.currentTime;
+    if (param.setTargetAtTime) param.setTargetAtTime(v, t, tau);
+    else param.value = v;
+  }
+
+  update({ rpm = 0, load = 0, throttle = load, state = 'run', boost = 0 } = {}) {
+    const N = this.nodes;
+    const e = this.engine;
+    if (!N || !e) return;
+    const P = N.profile;
+    const L = clamp(load, 0, 1);
+    if (P.kind === 'ev') {
+      const on = state === 'run';
+      const [fs, fe] = evWhineFrequencies(e, rpm);
+      const sp = clamp(Math.abs(rpm) / (e.maxRpm || 16000), 0, 1);
+      this.ramp(N.whine.frequency, Math.max(20, fs));
+      this.ramp(N.elec.frequency, Math.max(20, fe));
+      this.ramp(N.whineG.gain, on ? (0.04 + 0.22 * L) * Math.min(1, sp * 8) : 0);
+      this.ramp(N.elecG.gain, on ? 0.05 * Math.min(1, sp * 6) : 0);
+      this.ramp(N.invG.gain, on ? 0.006 + 0.01 * L : 0);
+      this.ramp(N.out.gain, on ? 0.9 : 0, 0.1);
+      return;
+    }
+    const crank = state === 'crank';
+    const run = state === 'run';
+    const n = crank ? STARTER_RPM : rpm;
+    const f0 = Math.max(4, firingFrequency(e, n));
+    for (const { o, k } of N.harm) this.ramp(o.frequency, f0 * k);
+    if (N.sub) this.ramp(N.sub.frequency, f0 / 2);
+    this.ramp(N.exLfo.frequency, f0);
+    this.ramp(N.exBp.frequency, clamp(120 + f0 * 1.6, 120, 2400));
+    if (N.clLfo) {
+      this.ramp(N.clLfo.frequency, f0);
+      this.ramp(N.clAm.gain, run ? P.clatter * (0.12 + 0.08 * (1 - L)) : 0);
+    }
+    this.ramp(N.lp.frequency, P.cutoff + P.cutoffLoad * L + f0 * 2);
+    // Seviye: rölantide sakin, yük ve devirle artar; marşta alçak
+    const level = run ? 0.35 + 0.45 * L + 0.2 * clamp(rpm / (e.redline || 7000), 0, 1) : crank ? 0.22 : 0;
+    this.ramp(N.out.gain, level, run || crank ? 0.05 : 0.25);
+    this.ramp(N.stG.gain, crank ? 0.12 : 0, 0.03);
+    if (N.tu) {
+      const tf = P.supercharger ? superchargerWhineFrequency(rpm) : turboWhistleFrequency(boost);
+      this.ramp(N.tu.frequency, Math.min(12000, tf));
+      this.ramp(N.tuG.gain, run ? (P.supercharger ? 0.012 * L * clamp(rpm / 4000, 0, 1.5) : 0.03 * clamp(boost, 0, 1) ** 1.5) : 0, 0.15);
+    }
+    if (N.bovG && run && this.lastThrottle > 0.5 && throttle < 0.15 && boost > 0.3) this.blowOff(boost);
+    this.lastThrottle = throttle;
+  }
+
+  blowOff(boost) {
+    const g = this.nodes.bovG.gain;
+    const t = this.ctx.currentTime;
+    if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+    if (g.setValueAtTime) {
+      g.setValueAtTime(0, t);
+      g.linearRampToValueAtTime(0.25 * boost, t + 0.02);
+      g.setTargetAtTime(0, t + 0.05, 0.12);
+    }
+  }
+
+  silence() {
+    if (this.nodes) this.ramp(this.nodes.out.gain, 0, 0.1);
+    if (this.nodes && this.nodes.tuG) this.ramp(this.nodes.tuG.gain, 0, 0.1);
+    if (this.nodes && this.nodes.stG) this.ramp(this.nodes.stG.gain, 0, 0.05);
+  }
+
+  applyVolume() {
+    this.ramp(this.master.gain, this.enabled ? this.volume * 0.5 : 0, 0.05);
+  }
+
+  setVolume(v) {
+    this.volume = clamp(v, 0, 1);
+    this.applyVolume();
+  }
+
+  setEnabled(on) {
+    this.enabled = !!on;
+    this.applyVolume();
+    if (on && this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  resume() {
+    if (this.ctx.state === 'suspended') return this.ctx.resume();
+    return Promise.resolve();
+  }
+
+  dispose() {
+    this.teardown();
+    try { this.ctx.close(); } catch { /* yok say */ }
+  }
+}
+
+};
+__defs["src/ui/soundControl.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "initSound", { enumerable: true, get: () => initSound });
+Object.defineProperty(__exports, "feedSound", { enumerable: true, get: () => feedSound });
+Object.defineProperty(__exports, "silenceSound", { enumerable: true, get: () => silenceSound });
+Object.defineProperty(__exports, "soundControls", { enumerable: true, get: () => soundControls });
+Object.defineProperty(__exports, "feedPowertrain", { enumerable: true, get: () => feedPowertrain });
+// Motor sesi denetimi: tek bir EngineSound örneği, açık/kapalı + ses düzeyi (localStorage, try/catch).
+// AudioContext, tarayıcı kuralı gereği ilk kullanıcı hareketinden (tık/tuş/dokunma) sonra oluşturulur.
+// Sayfalar her karede feedSound(motor, durum) çağırır; sayfa değişince silenceSound().
+const { h } = __require("src/core/dom.js");
+const { EngineSound } = __require("src/audio/engineSound.js");
+
+const KEY = 'mss-sound';
+const S = { enabled: true, volume: 0.6, sound: null, failed: false, ui: null };
+
+function load() {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+    if (v) { S.enabled = !!v.enabled; S.volume = Number(v.volume) || 0; }
+  } catch { /* yok say */ }
+}
+function save() {
+  try { window.localStorage.setItem(KEY, JSON.stringify({ enabled: S.enabled, volume: S.volume })); } catch { /* yok say */ }
+}
+
+function ensure() {
+  if (S.sound || S.failed) return S.sound;
+  try {
+    S.sound = new EngineSound();
+    S.sound.setVolume(S.volume);
+    S.sound.setEnabled(S.enabled);
+    window.__sound = S.sound; // test/hata ayıklama
+  } catch (err) {
+    S.failed = true;
+    if (S.ui) S.ui.btn.title = 'Bu tarayıcı Web Audio desteklemiyor';
+  }
+  return S.sound;
+}
+
+function initSound() {
+  load();
+  const gesture = () => {
+    if (!S.enabled) return;
+    const s = ensure();
+    if (s) s.resume();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, gesture, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!S.sound) return;
+    if (document.hidden) S.sound.ctx.suspend(); else if (S.enabled) S.sound.resume();
+  });
+}
+
+function feedSound(engine, params) {
+  if (!S.sound || !S.enabled) return;
+  S.sound.setEngine(engine);
+  S.sound.update(params);
+}
+
+function silenceSound() {
+  if (S.sound) S.sound.silence();
+}
+
+function refresh() {
+  if (!S.ui) return;
+  S.ui.btn.textContent = S.enabled ? '🔊 Ses açık' : '🔇 Ses kapalı';
+  S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
+  S.ui.vol.value = String(Math.round(S.volume * 100));
+}
+
+function soundControls() {
+  const btn = h('button', { type: 'button', class: 'btn', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
+  const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
+  btn.addEventListener('click', () => {
+    S.enabled = !S.enabled;
+    const s = S.enabled ? ensure() : S.sound;
+    if (s) s.setEnabled(S.enabled);
+    save();
+    refresh();
+  });
+  vol.addEventListener('input', () => {
+    S.volume = Number(vol.value) / 100;
+    if (S.sound) S.sound.setVolume(S.volume);
+    save();
+  });
+  S.ui = { btn, vol };
+  refresh();
+  return h('span', { class: 'sound-ctl' }, btn, h('label', { class: 'vol' }, 'Düzey', vol));
+}
+
+// Güç aktarımı simülasyonu olan sayfalar için kısayol
+function feedPowertrain(pt, s) {
+  if (!S.sound || !S.enabled) return;
+  const e = pt.engine;
+  feedSound(e, {
+    rpm: s.rpm,
+    load: pt.isEV ? Math.max(pt.throttle, pt.brake * 0.6) : s.load || 0,
+    throttle: pt.throttle,
+    state: s.engineState,
+    boost: e.boostBar ? s.boostBar / e.boostBar : 0,
+  });
+}
+
+};
 __defs["src/core/router.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "parseHash", { enumerable: true, get: () => parseHash });
 Object.defineProperty(__exports, "onRouteChange", { enumerable: true, get: () => onRouteChange });
@@ -901,6 +1457,7 @@ Object.defineProperty(__exports, "shouldIgnoreKey", { enumerable: true, get: () 
 Object.defineProperty(__exports, "ignitionButton", { enumerable: true, get: () => ignitionButton });
 // Tekrar kullanılan arayüz bileşenleri (kaydırıcı, düğme grubu, kart, istatistik satırı...).
 const { h, setText } = __require("src/core/dom.js");
+const { mapColor } = __require("src/core/theme.js");
 const { rich } = __require("data/glossary.js");
 
 function approxNote(text = 'Yaklaşık (temsili) değerler') {
@@ -1015,7 +1572,13 @@ function timeControls({ speeds, speed, onSpeed, paused = false, onPause, steps =
 
 // Renk açıklaması: items = [[renk, metin], ...]
 function legend(items) {
-  return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), h('span', { html: rich(t) }))));
+  // Renk kutusu iki temada da okunur: açık tema eşi CSS değişkeniyle verilir
+  return h('div', { class: 'legend' }, items.map(([c, t]) => {
+    const sw = h('i');
+    sw.style.setProperty('--sw-dark', c);
+    sw.style.setProperty('--sw-light', mapColor(c, 'light'));
+    return h('span', null, sw, h('span', { html: rich(t) }));
+  }));
 }
 
 // Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)
@@ -1132,6 +1695,7 @@ __defs["src/core/canvas.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createCanvas", { enumerable: true, get: () => createCanvas });
 // Canvas yardımcısı: yüksek çözünürlüklü ekranlar (devicePixelRatio) ve boyut değişimi.
 const { h } = __require("src/core/dom.js");
+const { themeContext } = __require("src/core/theme.js");
 
 // Bir kapsayıcı içinde canvas oluşturur. aspect: genişlik/yükseklik oranı (ör. 16/9)
 // veya { height: px } sabit yükseklik. Dönen nesnenin width/height değerleri CSS pikselidir.
@@ -1146,7 +1710,7 @@ function createCanvas(parent, { aspect = 16 / 9, height = null, minHeight = 160,
   } else {
     parent.appendChild(wrap);
   }
-  const ctx = canvas.getContext('2d');
+  const ctx = themeContext(canvas.getContext('2d'));
   const view = { canvas, ctx, wrap, width: 300, height: 150, dpr: 1, version: 0 };
 
   const resize = () => {
@@ -1305,6 +1869,7 @@ Object.defineProperty(__exports, "COLORS", { enumerable: true, get: () => COLORS
 // her karede yalnızca hareketli işaretçiler çizilir.
 const { fmt } = __require("src/core/format.js");
 const { fillTextSub } = __require("src/core/subtext.js");
+const { TH, themeContext } = __require("src/core/theme.js");
 
 const COLORS = {
   grid: 'rgba(139,152,165,0.14)',
@@ -1555,11 +2120,11 @@ class Chart {
   // Statik katmanı (key değişince) önbelleğe çizer, sonra dinamik katmanı ekler.
   render(key, drawStatic, drawDynamic) {
     const v = this.view;
-    const fullKey = `${key}|${v.version}`;
+    const fullKey = `${key}|${v.version}|${TH.version}`;
     if (fullKey !== this.cacheKey) {
       this.cache.width = v.canvas.width;
       this.cache.height = v.canvas.height;
-      const c = this.cache.getContext('2d');
+      const c = themeContext(this.cache.getContext('2d'));
       c.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
       c.fillStyle = COLORS.bg;
       c.fillRect(0, 0, v.width, v.height);
@@ -3744,6 +4309,7 @@ Object.defineProperty(__exports, "createEnginePage", { enumerable: true, get: ()
 // MOTOR sayfası (içten yanmalı motorlar): kesit, silindir dizilimi, ateşleme sırası,
 // göstergeler ve grafikler (P-V, P-α, tork/güç, anlık tork). Motor bir dinamometrede
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
+const { feedSound } = __require("src/ui/soundControl.js");
 const { h, setText } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -4020,6 +4586,7 @@ function createEnginePage(engine) {
       if (S.crankT > (engine.type === 'diesel' ? 1.4 : 0.8)) S.eng = 'run';
     } else if (S.eng === 'run') S.rpmNow += (S.rpm - S.rpmNow) * Math.min(1, dt / 0.4);
     else S.rpmNow = Math.max(0, S.rpmNow - dt * Math.max(300, S.rpmNow * 1.5));
+    feedSound(engine, { rpm: S.rpmNow, load: S.eng === 'run' ? S.load : 0, throttle: S.load, state: S.eng, boost: engine.boostBar && op ? op.boostBar / engine.boostBar : 0 });
     if (ui.ignBtn) {
       const t = S.eng === 'run' ? '■ Motoru durdur' : S.eng === 'crank' ? '… Marş çeviriyor' : '▶ Motoru çalıştır';
       if (ui.ignBtn.textContent !== t) { ui.ignBtn.textContent = t; ui.ignBtn.classList.toggle('danger', S.eng === 'run'); ui.ignBtn.classList.toggle('primary', S.eng !== 'run'); }
@@ -4636,6 +5203,7 @@ __defs["src/ui/pages/electricPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createElectricPage", { enumerable: true, get: () => createElectricPage });
 // MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
 // sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
+const { feedSound } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -4745,6 +5313,7 @@ function createElectricPage(motor) {
     // Hazır değilken inverter akım vermez ve dinamometre de motoru döndürmez
     S.rpmNow += ((S.ready ? S.rpm : 0) - S.rpmNow) * Math.min(1, dt / 0.5);
     op = motorOperatingPoint(motor, S.rpmNow, S.ready ? S.pedal : 0);
+    feedSound(motor, { rpm: S.rpmNow, load: Math.abs(S.ready ? S.pedal : 0), state: S.ready ? 'run' : 'off' });
     if (!S.paused) {
       S.theta = wrap(S.theta + rpmToRadS(S.rpmNow) * dt * S.speed, TAU);
       S.t += dt;
@@ -7064,6 +7633,7 @@ __defs["src/ui/pages/manualPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createManualPage", { enumerable: true, get: () => createManualPage });
 // ŞANZIMAN → Manuel: debriyaj, giriş/çıkış milleri, dişliler, senkromeç, vites kolu, diferansiyel.
 // Altta gerçek zamanlı güç aktarma simülasyonu çalışır (motor + debriyaj + şanzıman + araç).
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -7235,6 +7805,7 @@ function createManualPage() {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (pt.gear !== 'N') S.lastGear = pt.gear;
     // Görsel dönüş açıları (yavaşlatılmış)
     const k = dt * S.speed * VIS;
@@ -7517,9 +8088,11 @@ function drawTorqueConverter(view, s) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5aa9ff';
   ctx.fillText('Türbin', cx - rt * 0.6, cy - rt * 1.12);
-  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillStyle = '#ff9f43';
   ctx.fillText('Pompa (çark)', cx + rt * 0.7, cy - rt * 1.12);
+  // Devirler renkli çarkların üstünde: iki temada da açık renk yazı
+  ctx.fillStyle = '#f4f8fc';
+  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillText(`${fmt(s.pumpRpm, 0)} d/dk`, cx + rt * 0.6, cy + 4);
   ctx.fillStyle = statorLocked ? '#7ee0c3' : '#8b98a5';
   ctx.fillText(statorLocked ? 'Stator: kilitli (tork artırıyor)' : 'Stator: serbest dönüyor', cx, axisY + 2 - 16);
@@ -8076,6 +8649,7 @@ __defs["src/ui/pages/automaticPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createAutomaticPage", { enumerable: true, get: () => createAutomaticPage });
 // ŞANZIMAN → Otomatik: tork konvertörü, Ravigneaux planet seti, kavramalar/frenler, hidrolik mantık,
 // vites geçiş haritası ve evreleri; ayrıca tek planet seti laboratuvarı.
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -8261,6 +8835,7 @@ function createAutomaticPage(speeds = 4) {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     S.anim += dt * S.speed;
     // Planet elemanlarının görsel açıları
     const sp = pt.auto.memberSpeeds(snap.turbineRpm, snap.outputRpm);
@@ -8388,7 +8963,7 @@ function createAutomaticPage(speeds = 4) {
       const tto = gb.shiftTable[a.shift.to];
       const on = tto.filter(e => !from.includes(e)).join(', ');
       const off = from.filter(e => !tto.includes(e)).join(', ');
-      const step = (n, txt) => `<span style="color:${ph === n ? '#ffd166' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
+      const step = (n, txt) => `<span style="color:${ph === n ? 'var(--hi)' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
       html = `<b>Vites geçişi ${a.shift.from} → ${a.shift.to}:</b> ${on} uygulanıyor, ${off} bırakılıyor.<br>` +
         step('doldurma', `1) Doldurma: ${on} kavramasının pistonuna yağ doluyor.`) + '<br>' +
         step('tork', `2) Tork fazı: tork ${off}'den ${on}'e aktarılıyor.`) + '<br>' +
@@ -8959,6 +9534,7 @@ __defs["src/ui/pages/combinedPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createCombinedPage", { enumerable: true, get: () => createCombinedPage });
 // BİRLİKTE: seçilen motor + şanzıman + araç tek ekranda. Gaz, fren, debriyaj ve vitesle sür;
 // tork eğrisi × vites oranlarının çekiş kuvvetini ve ivmeyi nasıl belirlediğini canlı izle.
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -9013,6 +9589,7 @@ function createCombinedPage() {
     S.curves = tractionCurves(pt.engine, pt.gb, pt.veh, pt.rw);
     S.vTop = estimatedTopSpeed(S.curves, pt.veh);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (ui.shiftBox) buildShifter();
     for (const c of Object.values(charts)) c.cacheKey = null;
   }
@@ -9533,7 +10110,9 @@ function createFormulasPage() {
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
-const { clear } = __require("src/core/dom.js");
+const { clear, h } = __require("src/core/dom.js");
+const { initTheme, toggleTheme, onThemeChange, TH } = __require("src/core/theme.js");
+const { initSound, soundControls, silenceSound } = __require("src/ui/soundControl.js");
 const { onRouteChange } = __require("src/core/router.js");
 const { setActivePage } = __require("src/core/loop.js");
 const { buildSidebar, highlightRoute } = __require("src/ui/sidebar.js");
@@ -9576,6 +10155,7 @@ function pageFor(route) {
 
 function show(route) {
   if (current && current.unmount) current.unmount();
+  silenceSound();
   clear(pageRoot);
   current = pageFor(route);
   current.mount(pageRoot);
@@ -9586,6 +10166,23 @@ function show(route) {
   window.__sim = { page: current }; // test ve hata ayıklama için
 }
 
+// Üst araç çubuğu: ses + tema (sağ üst)
+function buildTopbar() {
+  const themeBtn = h('button', { type: 'button', class: 'btn', id: 'theme-btn' });
+  const label = () => {
+    themeBtn.textContent = TH.name === 'dark' ? '☀️ Açık tema' : '🌙 Koyu tema';
+    themeBtn.title = `Şu an: ${TH.name === 'dark' ? 'Koyu' : 'Açık'} tema. Değiştirmek için tıkla.`;
+  };
+  themeBtn.addEventListener('click', () => toggleTheme());
+  onThemeChange(label);
+  label();
+  const bar = h('div', { class: 'topbar' }, soundControls(), themeBtn);
+  pageRoot.parentNode.insertBefore(bar, pageRoot);
+}
+
+initTheme();
+buildTopbar();
+initSound();
 buildSidebar(sidebar);
 initTooltips();
 onRouteChange(show);

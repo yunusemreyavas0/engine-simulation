@@ -2,6 +2,7 @@
 // her karede yalnızca hareketli işaretçiler çizilir.
 import { fmt } from '../core/format.js';
 import { fillTextSub } from '../core/subtext.js';
+import { TH, themeContext } from '../core/theme.js';
 
 export const COLORS = {
   grid: 'rgba(139,152,165,0.14)',
@@ -252,11 +253,11 @@ export class Chart {
   // Statik katmanı (key değişince) önbelleğe çizer, sonra dinamik katmanı ekler.
   render(key, drawStatic, drawDynamic) {
     const v = this.view;
-    const fullKey = `${key}|${v.version}`;
+    const fullKey = `${key}|${v.version}|${TH.version}`;
     if (fullKey !== this.cacheKey) {
       this.cache.width = v.canvas.width;
       this.cache.height = v.canvas.height;
-      const c = this.cache.getContext('2d');
+      const c = themeContext(this.cache.getContext('2d'));
       c.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
       c.fillStyle = COLORS.bg;
       c.fillRect(0, 0, v.width, v.height);

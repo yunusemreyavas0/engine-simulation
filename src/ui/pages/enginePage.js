@@ -1,6 +1,7 @@
 // MOTOR sayfası (içten yanmalı motorlar): kesit, silindir dizilimi, ateşleme sırası,
 // göstergeler ve grafikler (P-V, P-α, tork/güç, anlık tork). Motor bir dinamometrede
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
+import { feedSound } from '../soundControl.js';
 import { h, setText } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -277,6 +278,7 @@ export function createEnginePage(engine) {
       if (S.crankT > (engine.type === 'diesel' ? 1.4 : 0.8)) S.eng = 'run';
     } else if (S.eng === 'run') S.rpmNow += (S.rpm - S.rpmNow) * Math.min(1, dt / 0.4);
     else S.rpmNow = Math.max(0, S.rpmNow - dt * Math.max(300, S.rpmNow * 1.5));
+    feedSound(engine, { rpm: S.rpmNow, load: S.eng === 'run' ? S.load : 0, throttle: S.load, state: S.eng, boost: engine.boostBar && op ? op.boostBar / engine.boostBar : 0 });
     if (ui.ignBtn) {
       const t = S.eng === 'run' ? '■ Motoru durdur' : S.eng === 'crank' ? '… Marş çeviriyor' : '▶ Motoru çalıştır';
       if (ui.ignBtn.textContent !== t) { ui.ignBtn.textContent = t; ui.ignBtn.classList.toggle('danger', S.eng === 'run'); ui.ignBtn.classList.toggle('primary', S.eng !== 'run'); }

@@ -1,5 +1,6 @@
 // BİRLİKTE: seçilen motor + şanzıman + araç tek ekranda. Gaz, fren, debriyaj ve vitesle sür;
 // tork eğrisi × vites oranlarının çekiş kuvvetini ve ivmeyi nasıl belirlediğini canlı izle.
+import { feedPowertrain } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -54,6 +55,7 @@ export function createCombinedPage() {
     S.curves = tractionCurves(pt.engine, pt.gb, pt.veh, pt.rw);
     S.vTop = estimatedTopSpeed(S.curves, pt.veh);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (ui.shiftBox) buildShifter();
     for (const c of Object.values(charts)) c.cacheKey = null;
   }

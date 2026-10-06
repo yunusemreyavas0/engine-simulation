@@ -19,6 +19,7 @@
   --exhaust: #9aa5b1;
   --radius: 10px;
   --card-bg: #1e2530; --card-text: #e6edf3; --card-border: #39465a; --card-muted: #9aa7b5; --card-link: #6fb6ff;
+  --hi: #ffd166; --danger-text: #ff8a8a;
   --sidebar-w: 248px;
   font-synthesis: none;
 }
@@ -146,7 +147,7 @@ table.spec { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.spec td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.spec td:first-child { color: var(--muted); width: 46%; }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
-.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+.legend i { background: var(--sw-dark); display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .chip {
   min-width: 28px; text-align: center; padding: 3px 7px; border-radius: 6px; background: var(--panel-3);
@@ -216,7 +217,7 @@ kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom
   padding: 6px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; width: max-content;
 }
 .gear-btn {
-  border: 1px solid var(--border); background: #222c39; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 15px;
+  border: 1px solid var(--border); background: var(--panel-3); border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 15px;
 }
 .gear-btn.n { font-size: 11px; font-weight: 600; color: var(--muted); }
 .gear-btn:hover { background: var(--panel-3); }
@@ -226,13 +227,13 @@ kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom
 .msg-bar { min-height: 22px; margin: 10px 0 0; font-size: 13px; }
 .msg { display: inline-block; padding: 4px 10px; border-radius: 8px; margin-right: 6px; }
 .msg.warn { background: rgba(245,176,65,0.12); color: var(--warn); border: 1px solid rgba(245,176,65,0.4); }
-.msg.danger { background: rgba(255,92,92,0.12); color: #ff8a8a; border: 1px solid rgba(255,92,92,0.4); }
+.msg.danger { background: rgba(255,92,92,0.12); color: var(--danger-text); border: 1px solid rgba(255,92,92,0.4); }
 .msg.ok { background: rgba(63,207,110,0.12); color: var(--ok); border: 1px solid rgba(63,207,110,0.4); }
 table.gears { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 table.gears th, table.gears td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: right; }
 table.gears th { color: var(--muted); font-weight: 600; font-size: 12px; }
 table.gears td:first-child, table.gears th:first-child { text-align: center; }
-table.gears tr.on td { background: rgba(255,209,102,0.12); color: #ffd166; }
+table.gears tr.on td { background: rgba(255,209,102,0.12); color: var(--hi); }
 .hold-btn { user-select: none; touch-action: none; }
 .hold-btn.on { background: #ffd166; color: #1b1300; }
 
@@ -240,10 +241,41 @@ table.gears tr.on td { background: rgba(255,209,102,0.12); color: #ffd166; }
 .formula-list { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .formula { min-width: 0; }
 .formula .f {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; color: #ffd166;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; color: var(--hi);
   background: var(--panel-2); border-radius: 6px; padding: 6px 10px; overflow-x: auto; white-space: nowrap;
 }
 .formula .d { font-size: 13px; color: var(--text); padding: 4px 2px 0; }
 ul.assume { margin: 0; padding-left: 20px; }
 ul.assume li { margin: 4px 0; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel-3); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+
+/* ---------- Açık tema ---------- */
+:root[data-theme="light"] {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-2: #f1f4f8;
+  --panel-3: #e6ebf1;
+  --border: #d3dae3;
+  --text: #1b2430;
+  --muted: #5a6877;
+  --accent: #1a73c9;
+  --accent-2: #13906c;
+  --warn: #a86a00;
+  --danger: #d63333;
+  --ok: #1f9a4b;
+  --intake: #2a74e0;
+  --compression: #b88a00;
+  --power: #e04a2c;
+  --exhaust: #6b7682;
+  --card-bg: #ffffff; --card-text: #202122; --card-border: #c8ccd1; --card-muted: #54595d; --card-link: #3366cc;
+  --hi: #a87a00; --danger-text: #c62828;
+}
+:root[data-theme="light"] .legend i { background: var(--sw-light); }
+:root[data-theme="light"] .seg button.on { color: #fff; }
+:root[data-theme="light"] .gear-btn.on, :root[data-theme="light"] .hold-btn.on { background: #ffd166; color: #1b1300; }
+
+/* ---------- Üst araç çubuğu (tema, ses) ---------- */
+.topbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 6px; }
+.topbar .btn { padding: 5px 10px; font-size: 13px; }
+.topbar .vol { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.topbar .vol input { width: 90px; }

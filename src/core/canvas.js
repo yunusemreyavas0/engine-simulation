@@ -1,5 +1,6 @@
 // Canvas yardımcısı: yüksek çözünürlüklü ekranlar (devicePixelRatio) ve boyut değişimi.
 import { h } from './dom.js';
+import { themeContext } from './theme.js';
 
 // Bir kapsayıcı içinde canvas oluşturur. aspect: genişlik/yükseklik oranı (ör. 16/9)
 // veya { height: px } sabit yükseklik. Dönen nesnenin width/height değerleri CSS pikselidir.
@@ -14,7 +15,7 @@ export function createCanvas(parent, { aspect = 16 / 9, height = null, minHeight
   } else {
     parent.appendChild(wrap);
   }
-  const ctx = canvas.getContext('2d');
+  const ctx = themeContext(canvas.getContext('2d'));
   const view = { canvas, ctx, wrap, width: 300, height: 150, dpr: 1, version: 0 };
 
   const resize = () => {

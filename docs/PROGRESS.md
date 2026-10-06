@@ -5,8 +5,8 @@
 ## 2. tur özeti
 1. R1 revizyonlar (A1–A8): tamamlandı.
 2. R2 yeni motorlar (B1): tamamlandı (9 yeni motor, Wankel kesiti, hibrit elektrik desteği).
-3. R3 ses (B3) + tema (B4): sırada.
-4. R4 BİRLİKTE yol görünümü (B5): bekliyor.
+3. R3 ses (B3) + tema (B4): tamamlandı.
+4. R4 BİRLİKTE yol görünümü (B5): sırada.
 5. R5 cila, README, ekran görüntüleri, PR: bekliyor.
 
 ## 2. tur durum
@@ -20,6 +20,11 @@
 - [x] B1 Yeni motorlar: 1.0 TSI (3 sil.), 2.5 TFSI (5 sil.), 3.0 sıralı 6, Boxer 4 2.0, Boxer 6 3.8, V10 5.2, V6 3.0 TDI,
   Wankel 1.3 iki rotor (`src/engine/wankel.js`, `src/render/wankelSection.js`), Hibrit 2.0 + elektrik (`src/engine/hybrid.js`;
   güç aktarımında destek, rejeneratif şarj, batarya doluluğu). `tests/newengines.test.mjs` (8 test). Yeni araç: hafif spor coupe (RWD).
+- [x] B3 Motor sesi: `src/audio/engineSound.js` (Web Audio, dosyasız; f₀ = n/60 · z/2, harmonikler, egzoz ritmi, V8 f₀/2 gurultusu,
+  V10/V12/W16 parlak, boxer, dizel tıkırtısı, turbo ıslığı + "psşt", Wankel kare dalga vızıltısı, EV oluk vınlaması, marş, rölanti).
+  `src/ui/soundControl.js`: sağ üstte aç/kapat + düzey (localStorage), ilk kullanıcı hareketinden sonra başlar. `tests/sound.test.mjs`.
+- [x] B4 Tema: `src/core/theme.js` (Koyu/Açık, sistem varsayılanı, localStorage try/catch, `TH` belirteçleri, `themeContext` ile canvas
+  renk eşleştirmesi), sağ üstte düğme, açık tema CSS değişkenleri. `tests/theme.test.mjs` (kontrast denetimi dahil).
 - [x] A8 Kontak: motor kapalı başlar, "Motoru çalıştır/Durdur" + `K` tuşu, marş ~200 d/dk (dizel 1,4 s, benzinli 0,8 s), EV'de "Hazır"
 
 ## A6 inceleme (devir sınırlayıcı)
@@ -45,6 +50,10 @@
   kesilince (devir rölanti + 500 d/dk üstündeyse) ve frende rejeneratif şarj. Batarya %10'un altında destek kesilir.
 - Varsayım: BMEP testi aralıkları genişletildi: atmosferik/Wankel/Atkinson 9,5–15 bar, turbo 15–26 bar (küçük yüksek basınçlı
   turbo motorlar ≈ 25 bar). Supap testinde Atkinson geç kapanış nedeniyle emme eşiği %70.
+- Varsayım: Ses varsayılan olarak AÇIK, düzey %60; tarayıcı kuralı gereği ilk tık/tuş/dokunmadan sonra duyulur. Sayfa gizlenince susar.
+- Varsayım: Açık temada canvas çizimleri ayrı ayrı yeniden yazılmadı; nötr tonlar (zemin, yazı, ızgara) ve açık zeminde soluk kalan
+  parlak tonlar bağlam düzeyinde otomatik eşleştirilir. Renk tonu taşıyan parçalar (gaz, alev, araç) iki temada aynıdır.
+  BİRLİKTE yol sahnesi açık temada gündüz gökyüzüyle çizilir.
 - Varsayım: Araç görünümü her zaman kırmızı spor coupe'dur; araç seçimi yalnızca kütle, lastik, aerodinamik vb. fizik verilerini değiştirir.
 
 ---

@@ -2,6 +2,8 @@
 // konsol hatalarını toplar ve her sayfanın ekran görüntüsünü alır.
 // Kullanım: node tests/e2e.mjs [--out klasör] [--only filtre] [--file]
 //   --file : sayfaları http yerine file:// ile de açar (çift tıklama senaryosu)
+//   --light: açık temada açar · --mobile: 390 px · --perf: kare süresi
+//   Her modda ilk sayfada bir tuş basılır (kullanıcı hareketi) ve motor sesinin AudioContext'i denetlenir.
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -23,6 +25,7 @@ const ONLY = argVal('--only', '');
 const USE_FILE = args.includes('--file');
 const MOBILE = args.includes('--mobile');
 const PERF = args.includes('--perf');
+const LIGHT = args.includes('--light');
 const WIDTH = Number(argVal('--width', 1440));
 
 const wait = 'await new Promise(r => setTimeout(r, 400));';
@@ -92,6 +95,8 @@ async function run() {
   const ctx = await browser.newContext(MOBILE
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
     : { viewport: { width: WIDTH, height: 1000 }, deviceScaleFactor: 1 });
+  if (LIGHT) await ctx.addInitScript(() => { try { localStorage.setItem('mss-theme', 'light'); } catch (e) { /* yok */ } });
+  else await ctx.addInitScript(() => { try { localStorage.setItem('mss-theme', 'dark'); } catch (e) { /* yok */ } });
   const page = await ctx.newPage();
   const errors = [];
   let currentName = '';
@@ -103,6 +108,7 @@ async function run() {
   const modes = USE_FILE ? [['http', base], ['file', fileBase]] : [['http', base]];
   for (const [mode, url] of modes) {
     await page.goto(url);
+    await page.keyboard.press('Shift'); // kullanıcı hareketi → AudioContext oluşur
     for (const [name, hash, action] of routes) {
       currentName = `${mode}:${name}`;
       await page.evaluate(h => { location.hash = h; }, hash);
@@ -119,7 +125,7 @@ async function run() {
         perf.push([name, ms]);
       }
       await page.waitForTimeout(200);
-      const shot = join(OUT, `${MOBILE ? 'mobile-' : ''}${mode === 'http' ? '' : 'file-'}${name}.png`);
+      const shot = join(OUT, `${MOBILE ? 'mobile-' : ''}${LIGHT ? 'light-' : ''}${mode === 'http' ? '' : 'file-'}${name}.png`);
       await page.screenshot({ path: shot, fullPage: true });
       const bodyLen = await page.evaluate(() => document.getElementById('page').innerText.length);
       if (bodyLen < 20) errors.push(`[${currentName}] sayfa boş görünüyor`);
@@ -127,6 +133,9 @@ async function run() {
       if (overflow > 2) errors.push(`[${currentName}] yatay taşma: ${overflow}px`);
       console.log(`✓ ${currentName} → ${shot}`);
     }
+    const audio = await page.evaluate(() => (window.__sound ? window.__sound.ctx.state : 'yok'));
+    console.log(`  ses (AudioContext): ${audio}`);
+    if (audio !== 'running') errors.push(`[${mode}] motor sesi AudioContext durumu: ${audio}`);
   }
   await browser.close();
   srv.close();

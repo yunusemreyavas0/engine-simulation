@@ -100,9 +100,11 @@ export function drawTorqueConverter(view, s) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5aa9ff';
   ctx.fillText('Türbin', cx - rt * 0.6, cy - rt * 1.12);
-  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillStyle = '#ff9f43';
   ctx.fillText('Pompa (çark)', cx + rt * 0.7, cy - rt * 1.12);
+  // Devirler renkli çarkların üstünde: iki temada da açık renk yazı
+  ctx.fillStyle = '#f4f8fc';
+  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillText(`${fmt(s.pumpRpm, 0)} d/dk`, cx + rt * 0.6, cy + 4);
   ctx.fillStyle = statorLocked ? '#7ee0c3' : '#8b98a5';
   ctx.fillText(statorLocked ? 'Stator: kilitli (tork artırıyor)' : 'Stator: serbest dönüyor', cx, axisY + 2 - 16);
