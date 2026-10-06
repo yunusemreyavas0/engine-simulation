@@ -114,6 +114,9 @@ export class EngineSynth {
 
   noise() { return this.rand() * 2 - 1; }
 
+  // Frekansla genlik azaltma (1. derece): f ≪ fc → 1, f = fc → 0,5
+  roll(f, fc) { return 1 / (1 + (f / fc) * (f / fc)); }
+
   roadWind(dt) {
     const s = this.s;
     const v = s.kmh;
@@ -187,7 +190,7 @@ export class EngineSynth {
         z += g * this.run(this.biquad(`r${r}`, 'bp', f * (1 + (rpm / 7000) * 0.15), q), y);
       }
       // susturucu: kesim frekansı devir ve yükle açılır
-      const cut = p.muffler * (0.55 + 0.45 * s.load) * (0.7 + rpm / 6000);
+      const cut = p.muffler * (0.55 + 0.45 * s.load) * (0.75 + 0.45 * Math.min(1, rpm / 6500)); // yüksek devirde fazla açılmaz (tizlik)
       z = this.run(this.biquad('muf', 'lp', cut, 0.7), z);
       z = this.run(this.biquad('muf2', 'lp', cut * 1.3, 0.6), z);
       // dizel tıkırtısı (yüksek frekans)
@@ -198,21 +201,24 @@ export class EngineSynth {
       this.ph[3] = (this.ph[3] + (rpm / 60) * 0.5 * p.valveTicks * dt) % 1;
       if (this.ph[3] < (rpm / 60) * 0.5 * p.valveTicks * dt) this.ph[6] = 1;
       this.ph[6] *= 0.93;
-      z += this.run(this.biquad('tick', 'hp', 3500, 0.7), this.ph[6] * this.noise()) * 0.04 * level;
+      z += this.run(this.biquad('tick', 'bp', 2800, 0.9), this.ph[6] * this.noise()) * 0.025 * level;
       // turbo ıslığı + tahliye, mekanik kompresör uğultusu
       if (p.turbo) {
-        const ft = 2600 + 5400 * Math.min(1, s.boost);
+        // Turbo ıslığı: saf sinüs yerine dar bantlı gürültü + hafif ton; frekans 1,8–5,2 kHz (eskiden 8 kHz'e çıkıp tiz ve rahatsız ediciydi)
+        const bst = Math.min(1, s.boost);
+        const ft = 1800 + 3400 * bst;
         this.ph[0] = (this.ph[0] + ft * dt) % 1;
-        z += Math.sin(TAU * this.ph[0]) * 0.025 * s.boost ** 1.5 * s.on;
+        const wl = bst ** 1.5 * s.on * (0.4 + 0.6 * s.throttle);
+        z += (Math.sin(TAU * this.ph[0]) * 0.0035 + this.run(this.biquad('tw', 'bp', ft, 9), this.noise()) * 0.05) * wl;
         if (this.bov > 0.003) {
-          z += this.run(this.biquad('bov', 'hp', 1600, 0.6), this.noise()) * 0.3 * this.bov;
+          z += this.run(this.biquad('bov', 'bp', 1400, 0.8), this.noise()) * 0.22 * this.bov;
           this.bov *= Math.exp(-dt / 0.14);
         }
       }
       if (p.sc) {
         const fsc = (rpm / 60) * 2.5 * 8;
         this.ph[1] = (this.ph[1] + fsc * dt) % 1;
-        z += (this.ph[1] * 2 - 1) * 0.02 * s.on * (0.3 + s.load);
+        z += this.run(this.biquad('scw', 'lp', 2500, 0.7), this.ph[1] * 2 - 1) * 0.02 * s.on * (0.3 + s.load) * this.roll(fsc, 2500);
       }
       // marş motoru vınlaması
       if (s.crank > 0.01) {
@@ -221,6 +227,8 @@ export class EngineSynth {
         z += this.run(this.biquad('st', 'lp', 900, 0.8), this.ph[2] * 2 - 1) * 0.14 * s.crank;
       }
       z += this.roadWind(dt);
+      // son yumuşatma: kabin/kulak hissi için 6 kHz üstü kısılır
+      z = this.run(this.biquad('outLp', 'lp', 6000, 0.6), z);
       // yumuşak sınırlama
       out[i] = Math.tanh(z * p.gain * 1.6);
     }
@@ -244,7 +252,8 @@ export class EngineSynth {
         this.ph[1] = (this.ph[1] + 12 * fe * dt) % 1;
         this.ph[2] = (this.ph[2] + 24 * fe * dt) % 1;
         const fade = Math.min(1, fm / 6);
-        z += (Math.sin(TAU * this.ph[0]) * 0.05 + Math.sin(TAU * this.ph[1]) * 0.035 + Math.sin(TAU * this.ph[2]) * 0.012) * tq * fade;
+        // yüksek frekanslı tonlar kısılır (yüksek devirde 6–12 kHz saf ton rahatsız edici olur)
+        z += (Math.sin(TAU * this.ph[0]) * 0.05 * this.roll(6 * fe, 1600) + Math.sin(TAU * this.ph[1]) * 0.035 * this.roll(12 * fe, 1600) + Math.sin(TAU * this.ph[2]) * 0.012 * this.roll(24 * fe, 1600)) * tq * fade;
         // redüktör dişli kavraması
         const m1 = fm * p.z1;
         const m2 = fm * (p.z1 / p.z2) * p.z3;
@@ -252,7 +261,7 @@ export class EngineSynth {
         this.ph[4] = (this.ph[4] + m2 * dt) % 1;
         this.ph[7] = (this.ph[7] + 2 * m1 * dt) % 1;
         const g = Math.sqrt(tq) * Math.min(1, fm / 4);
-        z += (Math.sin(TAU * this.ph[3]) * 0.04 + Math.sin(TAU * this.ph[4]) * 0.05 + Math.sin(TAU * this.ph[7]) * 0.012) * g;
+        z += (Math.sin(TAU * this.ph[3]) * 0.04 * this.roll(m1, 1800) + Math.sin(TAU * this.ph[4]) * 0.05 * this.roll(m2, 1800) + Math.sin(TAU * this.ph[7]) * 0.012 * this.roll(2 * m1, 1800)) * g;
         // inverter PWM: taşıyıcı ± 2 f_e yan bantları (düşük hızda daha duyulur)
         const fc = p.carrier;
         this.ph[5] = (this.ph[5] + (fc - 2 * fe) * dt) % 1;
@@ -265,6 +274,7 @@ export class EngineSynth {
         z *= on;
       }
       z += this.roadWind(dt);
+      z = this.run(this.biquad('outLp', 'lp', 7000, 0.6), z);
       out[i] = Math.tanh(z * p.gain * 2);
     }
   }
