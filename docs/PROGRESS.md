@@ -1,13 +1,24 @@
 # İlerleme
 
-> **DURUM: YARIM — 2. tur devam ediyor.** (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (2. tur: A1–A8 revizyonlar + B1, B3, B4, B5 eklemeler + R5 cila tamam.)
 
-## 2. tur özeti
-1. R1 revizyonlar (A1–A8): tamamlandı.
-2. R2 yeni motorlar (B1): tamamlandı (9 yeni motor, Wankel kesiti, hibrit elektrik desteği).
-3. R3 ses (B3) + tema (B4): tamamlandı.
-4. R4 BİRLİKTE yol görünümü (B5): tamamlandı.
-5. R5 cila, README, ekran görüntüleri, PR: sırada.
+## 2. tur özeti (10 satır)
+1. **Revizyonlar (A1–A8):** kırmızı spor coupe (logosuz), Wikipedia tarzı sözlük kartı (fare/Tab/dokunma), Apple sistem fontu + tabular-nums.
+2. Manuel **5 ileri + R**; otomatik **4 / 5 / 9 ileri** (genel planet çözücü, oranlar dişlerden Willis ile), yumuşak devir sınırlayıcı.
+3. Gerçek alt indisler (`<sub>`, canvas'ta `fillTextSub`); motorlar **kapalı başlar** — "Motoru çalıştır"/`K`, marş ~200 d/dk, EV'de "Hazır".
+4. **B1:** 9 yeni motor — 3/5/6 silindir, boxer 4/6, V10, V6 TDI, **Wankel** (epitrokoid kesit, iki rotor), **hibrit** (elektrik destek + rejen + batarya).
+5. **B3:** Web Audio motor sesi (dosyasız): f₀ = n/60·z/2 + harmonikler + motor karakterleri, turbo ıslığı/"psşt", EV vınlaması, marş.
+6. **B4:** Koyu/Açık tema (sistem varsayılanı, localStorage), canvas renkleri iki temada okunur (kontrast testi).
+7. **B5:** BİRLİKTE'de yandan + **arkadan 3 şeritli yol görünümü** (`V`), kuvvet okları ve denge çubuğu.
+8. **Doğrulama:** 86 birim testi geçiyor; Playwright e2e http, file://, mobil (390 px) ve açık temada: konsol hatası yok, yatay taşma yok, AudioContext "running".
+9. Performans: en ağır sayfa (9 ileri otomatik) kare başına ≈ 2,4 ms (update + draw).
+10. Belgeler: README, `docs/FORMULLER.md` (§9–12 yeni), uygulama içi Formüller sayfası, `docs/screenshots/` güncellendi. 3D/oyunlar 2. parçaya bırakıldı.
+
+## 2. tur bilinen sorunlar / sınırlar
+- BİLİNEN SORUN (küçük): Açık temada canvas'ın nötr renkleri otomatik eşleştirilir; birkaç ikincil çizim ayrıntısı (ör. metal tonları) koyu temadakiyle aynı kalır.
+- Wankel odacık hacmi sanal pistonla (sinüs) yaklaşıklanır; kesitteki görsel sıkıştırma oranı ≈ 9 (veride 10).
+- Motor sesi temsili sentezdir; gerçek kayıt değildir. Headless tarayıcıda yalnızca AudioContext'in hatasız çalıştığı doğrulanabilir (kulakla dinleme yapılamadı).
+- Hibritte enerji yönetimi basittir (gazla destek, gaz kesilince/frende şarj); motor kapatma (EV modu) yoktur.
 
 ## 2. tur durum
 - [x] A1 BİRLİKTE yan görünümde kırmızı spor coupe (`src/render/sportsCar.js`, logo/amblem yok; arka görünüm de hazır)

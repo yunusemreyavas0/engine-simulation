@@ -11,23 +11,24 @@ export function createHomePage() {
         crumbs: 'Hoş geldin',
         title: 'Motor & Şanzıman Simülatörü',
         desc: 'Bir otomobilin motorunun ve şanzımanının nasıl çalıştığını, gerçek fizik formülleriyle hesaplanan ' +
-          'canlı bir simülasyonla keşfet. Altı noktalı çizgili kelimelerin ([[tork]] gibi) üzerine gelirsen kısa açıklama görürsün.',
+          'canlı bir simülasyonla keşfet. Altı çizili kelimelerin ([[tork]] gibi) üzerine gelirsen (veya dokunursan) kısa bir açıklama kartı açılır.',
       }));
       const items = [
         ['#/motor/14tsi', '1 · MOTOR', 'Pistonlar, [[biyel]], [[krank]] ve [[supap|supaplar]]; [[dortzaman]] adım adım. ' +
-          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 8 içten yanmalı motor + elektrik motoru.'],
-        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel: [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
-          'Otomatik: [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
+          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 3 silindirden W16’ya, [[boxer]], [[wankel|Wankel]] ve [[hibrit]] dahil 17 içten yanmalı motor + elektrik motoru.'],
+        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel (5 ileri): [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
+          'Otomatik (4/5/9 ileri): [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
         ['#/birlikte', '3 · BİRLİKTE', 'Seçtiğin motor + şanzıman + araç: gaz, fren, debriyaj ve vitesle sür; ' +
-          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör.'],
+          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör. Yandan veya arkadan (yol) görünüm.'],
       ];
       root.appendChild(h('div', { class: 'home-cards' }, items.map(([href, t, d]) =>
         h('a', { href }, card({ title: t }, h('p', { html: rich(d) }))))));
       root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
         card({ title: 'Nasıl kullanılır?' },
-          infoBox('Soldaki menüden bir bölüm seç. Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
+          infoBox('Soldaki menüden bir bölüm seç. Motorlar kapalı başlar: <b>▶ Motoru çalıştır</b> düğmesi veya <kbd>K</kbd> tuşu. ' +
+            'Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
             '<b>⏸ Duraklat</b> ve yavaş çekim düğmeleriyle hareketi inceleyebilirsin. ' +
-            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir.')),
+            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir. Sağ üstten motor sesini ve Koyu/Açık temayı değiştirebilirsin.')),
         card({ title: 'Doğruluk hakkında' },
           infoBox('Hesaplar gerçek formüllere dayanır: krank-biyel kinematiği, [[politropik]] sıkıştırma, ' +
             '[[wiebe]] yanma modeli, tork-güç ilişkisi, dişli oranları ve araç dinamiği. Motor ve araç verileri ' +

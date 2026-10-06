@@ -1635,23 +1635,24 @@ function createHomePage() {
         crumbs: 'Hoş geldin',
         title: 'Motor & Şanzıman Simülatörü',
         desc: 'Bir otomobilin motorunun ve şanzımanının nasıl çalıştığını, gerçek fizik formülleriyle hesaplanan ' +
-          'canlı bir simülasyonla keşfet. Altı noktalı çizgili kelimelerin ([[tork]] gibi) üzerine gelirsen kısa açıklama görürsün.',
+          'canlı bir simülasyonla keşfet. Altı çizili kelimelerin ([[tork]] gibi) üzerine gelirsen (veya dokunursan) kısa bir açıklama kartı açılır.',
       }));
       const items = [
         ['#/motor/14tsi', '1 · MOTOR', 'Pistonlar, [[biyel]], [[krank]] ve [[supap|supaplar]]; [[dortzaman]] adım adım. ' +
-          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 8 içten yanmalı motor + elektrik motoru.'],
-        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel: [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
-          'Otomatik: [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
+          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 3 silindirden W16’ya, [[boxer]], [[wankel|Wankel]] ve [[hibrit]] dahil 17 içten yanmalı motor + elektrik motoru.'],
+        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel (5 ileri): [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
+          'Otomatik (4/5/9 ileri): [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
         ['#/birlikte', '3 · BİRLİKTE', 'Seçtiğin motor + şanzıman + araç: gaz, fren, debriyaj ve vitesle sür; ' +
-          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör.'],
+          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör. Yandan veya arkadan (yol) görünüm.'],
       ];
       root.appendChild(h('div', { class: 'home-cards' }, items.map(([href, t, d]) =>
         h('a', { href }, card({ title: t }, h('p', { html: rich(d) }))))));
       root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
         card({ title: 'Nasıl kullanılır?' },
-          infoBox('Soldaki menüden bir bölüm seç. Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
+          infoBox('Soldaki menüden bir bölüm seç. Motorlar kapalı başlar: <b>▶ Motoru çalıştır</b> düğmesi veya <kbd>K</kbd> tuşu. ' +
+            'Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
             '<b>⏸ Duraklat</b> ve yavaş çekim düğmeleriyle hareketi inceleyebilirsin. ' +
-            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir.')),
+            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir. Sağ üstten motor sesini ve Koyu/Açık temayı değiştirebilirsin.')),
         card({ title: 'Doğruluk hakkında' },
           infoBox('Hesaplar gerçek formüllere dayanır: krank-biyel kinematiği, [[politropik]] sıkıştırma, ' +
             '[[wiebe]] yanma modeli, tork-güç ilişkisi, dişli oranları ve araç dinamiği. Motor ve araç verileri ' +
@@ -10280,6 +10281,22 @@ const SECTIONS = [
       ['ΔN = m·a·h / L', '[[agirliktransferi|Ağırlık transferi]]: hızlanırken yük arka aksa kayar.'],
     ],
   },
+  {
+    title: '7. Wankel ve hibrit',
+    items: [
+      ['x = e·cos 3t + R·cos t,  y = e·sin 3t + R·sin t', '[[wankel|Wankel]] gövdesinin [[epitrokoid]] biçimi. Rotorun üç köşesi her an bu eğri üzerindedir.'],
+      ['α = φ / 1,5,   T_mil = T_α · 2/3', 'Her rotor yüzü bir odacıktır; 4 zaman eksantrik milin 3 turunda (1080°) tamamlanır.'],
+      ['T_toplam = T_motor + gaz·min(T_maks, P_maks/ω)', 'Paralel [[hibrit]]: elektrik motoru aynı mile tork ekler; frende [[rejen|rejeneratif]] şarj eder.'],
+    ],
+  },
+  {
+    title: '8. Ses ve devir sınırlayıcı',
+    items: [
+      ['f_0 = (n / 60) · (z / 2)', 'Motor sesinin temel frekansı: her silindir 2 turda bir ateşler. 4 silindir 3000 d/dk → 100 Hz.'],
+      ['f_V8 = f_0 / 2', 'V8 gurultusu: düzlemsiz krank milinde egzoz darbeleri eşit dağılmaz, yarım frekansta alt ses duyulur.'],
+      ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
+    ],
+  },
 ];
 
 const ASSUMPTIONS = [
@@ -10287,6 +10304,8 @@ const ASSUMPTIONS = [
   'Tork eğrileri temsili üretici verisidir; termodinamik çevrim bu torku verecek şekilde ayarlanır (kalibrasyon).',
   'Çevrim tek bölgelidir: alev cephesi, vuruntu, artık gaz ve supap bindirmesi akışı ayrıntılı modellenmez.',
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
+  'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
+  'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
   'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
   'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',

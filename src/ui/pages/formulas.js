@@ -60,6 +60,22 @@ const SECTIONS = [
       ['ΔN = m·a·h / L', '[[agirliktransferi|Ağırlık transferi]]: hızlanırken yük arka aksa kayar.'],
     ],
   },
+  {
+    title: '7. Wankel ve hibrit',
+    items: [
+      ['x = e·cos 3t + R·cos t,  y = e·sin 3t + R·sin t', '[[wankel|Wankel]] gövdesinin [[epitrokoid]] biçimi. Rotorun üç köşesi her an bu eğri üzerindedir.'],
+      ['α = φ / 1,5,   T_mil = T_α · 2/3', 'Her rotor yüzü bir odacıktır; 4 zaman eksantrik milin 3 turunda (1080°) tamamlanır.'],
+      ['T_toplam = T_motor + gaz·min(T_maks, P_maks/ω)', 'Paralel [[hibrit]]: elektrik motoru aynı mile tork ekler; frende [[rejen|rejeneratif]] şarj eder.'],
+    ],
+  },
+  {
+    title: '8. Ses ve devir sınırlayıcı',
+    items: [
+      ['f_0 = (n / 60) · (z / 2)', 'Motor sesinin temel frekansı: her silindir 2 turda bir ateşler. 4 silindir 3000 d/dk → 100 Hz.'],
+      ['f_V8 = f_0 / 2', 'V8 gurultusu: düzlemsiz krank milinde egzoz darbeleri eşit dağılmaz, yarım frekansta alt ses duyulur.'],
+      ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
+    ],
+  },
 ];
 
 const ASSUMPTIONS = [
@@ -67,6 +83,8 @@ const ASSUMPTIONS = [
   'Tork eğrileri temsili üretici verisidir; termodinamik çevrim bu torku verecek şekilde ayarlanır (kalibrasyon).',
   'Çevrim tek bölgelidir: alev cephesi, vuruntu, artık gaz ve supap bindirmesi akışı ayrıntılı modellenmez.',
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
+  'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
+  'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
   'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
   'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',
