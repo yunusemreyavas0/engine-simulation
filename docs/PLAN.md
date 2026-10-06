@@ -79,3 +79,40 @@ Wankel 1.3 (iki rotor; kendi kesit çizimi, odacık hacmi sinüs yaklaşımı), 
 Arkadan, 3 şeritli yol; yan görünüm korunur; ikisinde de kuvvetler ve göstergeler.
 
 ## Aşama R5 — Cila, performans, README/docs, ekran görüntüleri, en sonda PR
+
+---
+
+# Plan — 3. tur (3D modeller + oyunlar)
+
+Önceki turlar main'e birleştirildi. Mevcut 2D görünümler ve tüm özellikler KORUNUR; 3D yeni bir moddur.
+
+## Teknoloji
+- Three.js r160 (MIT), yerel kopya `src/vendor/three.module.min.js` (CDN yok). Paketleyici `src/vendor/` dosyalarının
+  satır içi `export{…}` bildirimini destekler → `dist/app.bundle.js` içine girer, file:// çalışır.
+- Model dosyası yok: tüm parçalar parametrik/prosedürel. Evolvent dişli profili `src/core/gearProfile.js` (DOM'suz, test edilir).
+- WebGL bağlamı yalnızca 3D sekmesi/oyun açılınca oluşturulur (2D sayfalar etkilenmez).
+
+## Aşama 3D-1 — 3D altyapı + 1.4 TSI
+- `src/three/viewer.js`: sahne, kamera, ışık, tema uyumu, kendi yörünge kontrolü (fare/dokunma: döndür, yakınlaştır, kaydır),
+  seçim (raycast), vurgulama, patlatılmış görünüm, kesit düzlemi, saydamlık/tel kafes, düşük kalite anahtarı, FPS ölçümü.
+- `src/ui/view3d.js`: "2D Kesit | 3D Model" sekmesi, parça listesi + açıklama kartı, kontroller.
+- `src/three/engine3d.js`: sıra motor (1.4 TSI) tüm parçalar; simülasyonla senkron (krank açısı, supaplar, eksantrik, turbo),
+  4 zaman renkleri.
+
+## Aşama 3D-2 — Diğer motorlar
+V / W / boxer yerleşimi, dizel (enjektör + kızdırma), kompresör, Wankel (rotor, eksantrik mil, gövde), elektrik motoru
+(stator sargıları, mıknatıslar, mil, inverter, redüktör), hibrit (ikisi birlikte).
+
+## Aşama 3D-3 — Şanzımanlar
+Manuel 5+R (debriyaj, miller, helis evolvent dişliler, senkromeç, çatallar/raylar, diferansiyel);
+otomatik 4/5/9 (tork konvertörü, planet setleri, kavrama paketleri, frenler, yağ pompası, valf gövdesi).
+
+## Aşama G1 — Sürüş oyunu (4. menü)
+Üst-arka kamera, 3D kırmızı coupe (logosuz), 3 şeritli sonsuz yol, trafik, çarpışma, skor; motor/şanzıman seçimi gerçek
+`Powertrain` modülüne bağlı; 3-2-1-START; küçük HUD. Oyun mantığı `src/game/` (DOM'suz, test edilir).
+
+## Aşama G2 — Park oyunu (5. menü)
+Senaryolar (dik, paralel, 45°, geri geri dik), seviyeler, bisiklet direksiyon modeli, üstten/takip kamerası, başarı koşulu
+(yuva içinde, açı/konum toleransı, ~1 s durma, çarpışmasız), çarpışma sayısı ve süre, park sensörü bip.
+
+## Aşama 3D-6 — Cila, performans, README/docs, ekran görüntüleri, en sonda PR

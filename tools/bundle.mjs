@@ -53,6 +53,16 @@ function transform(id, code) {
   code = code.replace(/^export\s+(const|let|var)\s+\{([^}]*)\}/gm, () => {
     throw new Error(`${id}: export const { } desteklenmez`);
   });
+  // Hazır (küçültülmüş) üçüncü taraf dosyaları: dosya sonundaki satır içi export{...}
+  if (id.startsWith('src/vendor/')) {
+    code = code.replace(/export\s*\{([^}]*)\}\s*;?\s*$/, (m, names) => {
+      names.split(',').map(s => s.trim()).filter(Boolean).forEach(n => {
+        const mm = n.split(/\s+as\s+/);
+        exportNames.push(mm.length === 2 ? `${mm[1]}:${mm[0]}` : n);
+      });
+      return '';
+    });
+  }
   code = code.replace(/^export\s*\{([^}]*)\};?/gm, (m, names) => {
     names.split(',').map(s => s.trim()).filter(Boolean).forEach(n => {
       const mm = n.split(/\s+as\s+/);

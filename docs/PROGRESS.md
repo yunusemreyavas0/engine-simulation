@@ -1,5 +1,35 @@
 # İlerleme
 
+> **YARIM: 3. tur devam ediyor** — eksik aşamalar: 3D-2 diğer motorlar (Wankel/EV/hibrit 3D), 3D-3 şanzımanlar,
+> G1 sürüş oyunu, G2 park oyunu, 3D-6 cila/docs. (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+
+## 3. tur özeti
+1. 2. tur PR'ı main'e birleştirilmişti; dal güncel main'den devam ediyor.
+2. Three.js r160 yerel kopya olarak eklendi (`src/vendor/`), paketleyici satır içi export'u destekliyor.
+3. **3D-1 tamam:** `src/three/viewer.js` (sahne, ışık, tema, yörünge kontrolü, seçim, patlatma, kesit, saydam/tel kafes,
+   kalite, FPS, durağan mesh birleştirme), `src/ui/view3d.js` (2D Kesit | 3D Model sekmesi, parça listesi + açıklama kartı),
+   `src/three/engine3d.js` (tüm parçalar, simülasyonla eş zamanlı, 4 zaman renkleri). Sıra/V/W/boxer aynı kurucuyla çalışıyor.
+4. Evolvent dişli profili `src/core/gearProfile.js`, 3D yerleşim kinematiği `src/engine/layout3d.js` (testli).
+5. Doğrulama: 98 birim testi; e2e (SwiftShader) 3D sekmesi konsol hatasız; açık tema ve mobil (file://) kontrol edildi.
+
+## 3. tur bilinen sorunlar
+- BİLİNEN SORUN: Headless yazılım GL (SwiftShader, CPU ile çizim) 1.4 TSI 3D görünümünde yalnızca 3–5 fps veriyor; bu ortamda
+  60 fps ölçülemez. JS tarafı güncelleme ≈ 0,1 ms/kare, model ≈ 150 çizim çağrısı / 50 bin üçgen → gerçek GPU'da 60 fps
+  beklenir. Telefon/tablette varsayılan kalite "Düşük".
+
+## 3. tur varsayımları
+- Varsayım: Three.js r160 seçildi (tek dosyalık ES modülü, ek import yok); OrbitControls gibi eklentiler yerine kendi küçük
+  yörünge kontrolümüz yazıldı (eklentiler 'three' çıplak içe aktarma kullandığından file:// paketine uymaz).
+- Varsayım: 3D modeller temsili oranlardadır (çap, strok, biyel boyu gerçek veriden; blok/kapak/turbo ölçüleri çapla orantılı).
+  Blok, kapak ve karter varsayılan olarak yarı saydamdır (içi görünsün diye); "Saydam" modu hepsini saydamlaştırır.
+- Varsayım: Supaplar silindir eksenine paralel çizildi (gerçekte birkaç derece eğiktir); kam lobu fazı gerçek supap zamanlamasından.
+- Varsayım: Oyunlarda direksiyon yalnızca ←/→ oklarıyla; W/S veya ↑/↓ gaz/fren; D/R/N/P otomatik seçici, 1–5/R/N manuel vites,
+  C debriyaj, K marş (BİRLİKTE sayfasıyla aynı tuşlar korunur, A/D direksiyona verilmedi çünkü D = Drive).
+
+---
+
+# 2. tur kaydı
+
 > **TÜM İŞ BİTTİ, merge edilebilir.** (2. tur: A1–A8 revizyonlar + B1, B3, B4, B5 eklemeler + R5 cila tamam.)
 
 ## 2. tur özeti (10 satır)

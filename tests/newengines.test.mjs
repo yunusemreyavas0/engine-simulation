@@ -137,7 +137,7 @@ test('arayüzde kullanılan tüm [[sözlük]] anahtarları tanımlı', () => {
   const files = [];
   const walk = d => readdirSync(d).forEach(f => {
     const p = join(d, f);
-    if (statSync(p).isDirectory()) walk(p); else if (p.endsWith('.js')) files.push(p);
+    if (statSync(p).isDirectory()) { if (!p.includes('vendor')) walk(p); } else if (p.endsWith('.js')) files.push(p);
   });
   walk('src');
   walk('data');
