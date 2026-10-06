@@ -1,5 +1,46 @@
 # İlerleme
 
+> **DURUM: YARIM — 2. tur devam ediyor.** (Bitince burası "TÜM İŞ BİTTİ, merge edilebilir" olacak.)
+
+## 2. tur özeti
+1. R1 revizyonlar (A1–A8): tamamlandı.
+2. R2 yeni motorlar (B1): sırada.
+3. R3 ses (B3) + tema (B4): bekliyor.
+4. R4 BİRLİKTE yol görünümü (B5): bekliyor.
+5. R5 cila, README, ekran görüntüleri, PR: bekliyor.
+
+## 2. tur durum
+- [x] A1 BİRLİKTE yan görünümde kırmızı spor coupe (`src/render/sportsCar.js`, logo/amblem yok; arka görünüm de hazır)
+- [x] A2 Sözlük terimleri: düz alt çizgi + Wikipedia önizlemesi benzeri kart (fare, Tab odağı, dokunma, Esc)
+- [x] A3 Apple sistem yazı tipi yığını, tabular-nums (font dosyası/CDN yok)
+- [x] A4 Manuel 5 ileri + R (diş: 11:38, 19:36, 28:36, 34:33, 39:30, R 12:20:43, son tahrik 16:61)
+- [x] A5 Otomatik 4 / 5 / 9 ileri; genel planet çözücü (`solveGearset`), eleman tablosu, hidrolik, arka setler
+- [x] A6 Yumuşak devir sınırlayıcı (aşağıdaki "A6 inceleme" notuna bakın) + `tests/limiter.test.mjs`
+- [x] A7 Alt indisler: `x_{alt}` → HTML `<sub>`, canvas'ta `fillTextSub` (`src/core/subtext.js`)
+- [x] A8 Kontak: motor kapalı başlar, "Motoru çalıştır/Durdur" + `K` tuşu, marş ~200 d/dk (dizel 1,4 s, benzinli 0,8 s), EV'de "Hazır"
+
+## A6 inceleme (devir sınırlayıcı)
+- **Neden titriyordu?** Eski sınırlayıcı aç-kapa çalışıyordu: devir kırmızı çizgiyi geçince yakıt tamamen kesiliyor (yük = 0),
+  devir 150 d/dk düşünce yakıt yeniden tam açılıyordu. Motor ataleti küçük olduğundan bu döngü saniyede birkaç kez tekrarlanıyor;
+  devir ±75 d/dk salınıyor, ibre titriyor ve "devir sınırlayıcı" uyarısı her döngüde açılıp kapanıyordu.
+- **Çözüm:** Tork isteği, kırmızı çizgiden 120 d/dk önce başlayıp kırmızı çizgi + 20 d/dk'da sıfıra inen sürekli bir
+  (smoothstep) katsayıyla çarpılıyor (`revLimitFactor`). Sürekli olduğu için motor tek bir denge devrinde durur; araç o viteste
+  ya devir sınırında ya da aerodinamik denge hızında sabit kalır. Uyarı en az 1,2 s görünür tutulur (yanıp sönmez).
+  Elektrik motorunda da en yüksek devirde aynı yumuşak sınırlama uygulanır.
+
+## 2. tur varsayımları
+- Varsayım: Önceki PR main'e birleştirildiği için dal güncel main'den devam ettirildi (hızlı ileri sarma).
+- Varsayım: 5 ileri ve 9 ileri otomatikler temsili tasarımlardır (gerçek bir modelin topolojisi değil): 5 ileri = Ravigneaux 4 ileri +
+  arka basit set (×1,4 / 1:1); 9 ileri = Ravigneaux + iki arka set (×1,25 ve ×1,6 / 1:1) seri. Oranlar diş sayılarından Willis
+  denklemleriyle hesaplanır. 9 ileride bazı geçişlerde iki eleman aynı anda değişir.
+- Varsayım: 5/9 ileride hidrolik şemada her kavrama/fren için doğrudan basınç solenoidi gösterilir (4 ileride ikili kodlu S1/S2).
+- Varsayım: Kontak kısayolu `K`. Marş motoru motoru ~200 d/dk'da tutacak tork verir; ateşleme sonrası 0,8 s boyunca stop sayılmaz.
+- Varsayım: Araç görünümü her zaman kırmızı spor coupe'dur; araç seçimi yalnızca kütle, lastik, aerodinamik vb. fizik verilerini değiştirir.
+
+---
+
+# 1. tur kaydı
+
 ## Özet (sabah okuması için)
 1. **7 aşamanın tamamı bitti.** Site `index.html`'e çift tıklayınca çalışıyor (hazır paket `dist/app.bundle.js`); GitHub Pages'te ES modülleriyle.
 2. **MOTOR:** 8 içten yanmalı motor (1.4/2.0 TSI, 1.6/2.0 TDI, V6 kompresörlü, V8 çift turbo, V12, W16 dört turbo) + PMSM elektrik motoru.
