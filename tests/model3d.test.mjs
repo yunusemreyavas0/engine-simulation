@@ -122,7 +122,7 @@ test('BİRLİKTE 3D güç aktarma: her araç yerleşimi kurulur, simülasyonla g
   const { VEHICLES, getVehicle } = await import('../data/vehicles.js');
   const { MANUAL_5, AUTOMATICS, EV_REDUCTION } = await import('../data/gearboxes.js');
   const { Powertrain } = await import('../src/vehicle/powertrain.js');
-  assert.equal(layoutFor(getEngine('20tsi'), getVehicle('kompakt')), 'transverse');
+  assert.equal(layoutFor(getEngine('20tsi'), getVehicle('kompakt')), 'long-fwd'); // motor + şanzıman boyuna
   assert.equal(layoutFor(getEngine('v8'), getVehicle('coupe')), 'long-front');
   assert.equal(layoutFor(getEngine('f1'), getVehicle('f1')), 'mid');
   assert.equal(layoutFor(getEngine('ev'), getVehicle('elektrikli')), 'ev-rear');
