@@ -55,6 +55,11 @@ export const GLOSSARY = {
   sarjbasinci: ['Şarj (turbo) basıncı', 'Emme manifoldundaki basıncın atmosfer basıncının ne kadar üstünde olduğu (bar).'],
   atmosferik: ['Atmosferik motor', 'Turbo veya kompresörü olmayan motor; havayı sadece pistonun emişiyle alır.'],
   // --- Dizilim ---
+  boxer: ['Boxer motor', 'Silindirlerin karşılıklı yatay (180°) dizildiği motor. Karşılıklı pistonlar boks yapan yumruklar gibi aynı anda içe-dışa gider; titreşimi azdır, ağırlık merkezi alçaktır.'],
+  wankel: ['Wankel (döner) motor', 'Pistonsuz motor: üçgen biçimli rotor oval bir gövdede eksantrik mil etrafında döner. Rotorun her yüzü ayrı bir yanma odasıdır; supap yerine portlar kullanılır.'],
+  epitrokoid: ['Epitrokoid', 'Wankel gövdesinin "şişman 8" benzeri iç şekli. Bir dairenin başka bir daire etrafında yuvarlanırken üzerindeki bir noktanın çizdiği eğridir; rotorun köşeleri hep bu yüzeye değer.'],
+  hibrit: ['Hibrit', 'Hem içten yanmalı motoru hem de elektrik motoru olan araç. Paralel hibritte ikisi aynı mili döndürür; elektrik motoru destek verir ve frenlerken enerji geri kazanır.'],
+  sinirlayici: ['Devir sınırlayıcı', 'Motor kırmızı çizgiye gelince yakıtı/ateşlemeyi azaltarak devrin daha fazla yükselmesini önleyen sistem. Motoru aşırı devirden korur.'],
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],

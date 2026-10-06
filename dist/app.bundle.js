@@ -53,6 +53,562 @@ function setText(el, text) {
 }
 
 };
+__defs["src/core/theme.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "resolveTheme", { enumerable: true, get: () => resolveTheme });
+Object.defineProperty(__exports, "mapColor", { enumerable: true, get: () => mapColor });
+Object.defineProperty(__exports, "initTheme", { enumerable: true, get: () => initTheme });
+Object.defineProperty(__exports, "setTheme", { enumerable: true, get: () => setTheme });
+Object.defineProperty(__exports, "toggleTheme", { enumerable: true, get: () => toggleTheme });
+Object.defineProperty(__exports, "onThemeChange", { enumerable: true, get: () => onThemeChange });
+Object.defineProperty(__exports, "themeContext", { enumerable: true, get: () => themeContext });
+Object.defineProperty(__exports, "STORAGE_KEY", { enumerable: true, get: () => STORAGE_KEY });
+Object.defineProperty(__exports, "TOKENS", { enumerable: true, get: () => TOKENS });
+Object.defineProperty(__exports, "TH", { enumerable: true, get: () => TH });
+// Tema (Koyu / Açık) — yeniden kullanılabilir modül (ileride 3D sahneler de kullanacak).
+//  - Varsayılan: sistem teması (prefers-color-scheme). Kullanıcı seçimi localStorage'da (try/catch içinde).
+//  - CSS: <html data-theme="dark|light">, renkler css/main.css değişkenlerinde.
+//  - Canvas: çizimler koyu tema renkleriyle yazılmıştır. Açık temada nötr tonlar (arka plan, yazı, ızgara)
+//    ve açık zeminde okunmayan parlak tonlar, bağlamın fillStyle/strokeStyle atamasında otomatik
+//    eşleştirilir (themeContext). Renk tonu taşıyan çizimler (gaz, alev, araç) değişmez.
+//  - TH: o anki temanın renk belirteçleri (yeni kod doğrudan TH.text vb. kullanabilir).
+
+const STORAGE_KEY = 'mss-theme';
+
+const TOKENS = {
+  dark: {
+    bg: '#0d1117', canvas: '#0f151d', panel: '#151b23', text: '#e6edf3', label: '#c9d4df', muted: '#8b98a5',
+    grid: 'rgba(139,152,165,0.14)', axis: 'rgba(139,152,165,0.55)', ink: '#ffffff', accent: '#4fb3ff',
+  },
+  light: {
+    bg: '#f4f6f9', canvas: '#ffffff', panel: '#ffffff', text: '#1b2430', label: '#2f3b48', muted: '#5a6877',
+    grid: 'rgba(60,75,92,0.13)', axis: 'rgba(60,75,92,0.55)', ink: '#1b2430', accent: '#1a73c9',
+  },
+};
+
+// Açık tema eşleştirmesi (anahtar: küçük harf, boşluksuz). rgba için yalnızca r,g,b eşleşir, alfa korunur.
+const LIGHT_HEX = {
+  // arka planlar / paneller
+  '#0d1117': '#f4f6f9', '#0f151d': '#ffffff', '#151b23': '#f7f9fb', '#0b0f14': '#e9edf2',
+  '#1c2430': '#eef1f5', '#232d3b': '#e4e9ef', '#2a3544': '#d3dae3', '#1c2633': '#f6f8fb', '#0d131b': '#dde3ea',
+  // BİRLİKTE yol sahnesi: gece → gündüz gökyüzü ve tepeler
+  '#0d1520': '#a9cdee', '#1a2533': '#e4eff9', '#18222e': '#b4c6ab', '#26302a': '#a3bb8f',
+  // yazılar
+  '#e6edf3': '#1b2430', '#c9d4df': '#2f3b48', '#8b98a5': '#5a6877', '#9aa7b5': '#586676', '#ffffff': '#1b2430', '#fff': '#1b2430',
+  '#d9dee4': '#3a4654',
+  // açık zeminde soluk kalan parlak tonlar → koyulaştırılmış
+  '#ffd166': '#b07d00', '#7ee0c3': '#13906c', '#fff6a8': '#9c8600', '#ffd36b': '#a87a00', '#ffd43b': '#a68400',
+  '#4fb3ff': '#1a73c9', '#5aa9ff': '#1d6fc2', '#a9e34b': '#4f8a0c', '#69db7c': '#258a3b', '#ffe7a3': '#9a7300',
+  '#ffb347': '#c46f00', '#ff9f43': '#c76400', '#9fc6ff': '#2e6fb8', '#f5b041': '#b97800', '#ffa94d': '#c26a00',
+  '#e0a458': '#a8691a', '#3fcf6e': '#1f9a4b',
+};
+const LIGHT_RGB = {
+  '13,17,23': '248,250,252', '15,21,29': '255,255,255', '11,15,20': '233,237,242',
+  '201,212,223': '47,59,72', '230,237,243': '27,36,48', '139,152,165': '70,84,99', '255,255,255': '27,36,48',
+  '126,224,195': '19,144,108', '79,179,255': '26,115,201', '255,209,102': '176,125,0',
+};
+
+function resolveTheme(stored, systemDark) {
+  if (stored === 'dark' || stored === 'light') return stored;
+  return systemDark ? 'dark' : 'light';
+}
+
+// Renk dizgesini temaya göre eşleştirir (bilinmeyen renk ve gradyan/desen nesneleri aynen döner)
+function mapColor(c, theme) {
+  if (theme !== 'light' || typeof c !== 'string') return c;
+  const k = c.toLowerCase().replace(/\s+/g, '');
+  if (LIGHT_HEX[k]) return LIGHT_HEX[k];
+  const m = /^rgba?\((\d+),(\d+),(\d+)(,[\d.]+)?\)$/.exec(k);
+  if (m) {
+    const rgb = LIGHT_RGB[`${m[1]},${m[2]},${m[3]}`];
+    if (rgb) return m[4] ? `rgba(${rgb}${m[4]})` : `rgb(${rgb})`;
+  }
+  return c;
+}
+
+const TH = { name: 'dark', version: 0, ...TOKENS.dark };
+const listeners = new Set();
+
+function readStored() {
+  try { return window.localStorage.getItem(STORAGE_KEY); } catch { return null; }
+}
+function writeStored(v) {
+  try { window.localStorage.setItem(STORAGE_KEY, v); } catch { /* gizli pencere vb.: yok say */ }
+}
+function systemDark() {
+  try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch { return true; }
+}
+
+function apply(name) {
+  Object.assign(TH, TOKENS[name], { name, version: TH.version + 1 });
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = name;
+    document.documentElement.style.colorScheme = name;
+  }
+  listeners.forEach(fn => fn(name));
+}
+
+function initTheme() {
+  apply(resolveTheme(readStored(), systemDark()));
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+      if (!readStored()) apply(e.matches ? 'dark' : 'light');
+    });
+  } catch { /* eski tarayıcı */ }
+  return TH.name;
+}
+
+function setTheme(name) {
+  writeStored(name);
+  apply(name);
+}
+
+function toggleTheme() {
+  setTheme(TH.name === 'dark' ? 'light' : 'dark');
+  return TH.name;
+}
+
+function onThemeChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+// 2D bağlamın renk atamalarını temaya bağlar (bağlam başına bir kez çağrılır)
+function themeContext(ctx) {
+  if (!ctx || ctx.__themed) return ctx;
+  const proto = Object.getPrototypeOf(ctx);
+  for (const prop of ['fillStyle', 'strokeStyle', 'shadowColor']) {
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if (!d || !d.set) continue;
+    Object.defineProperty(ctx, prop, {
+      configurable: true,
+      get() { return d.get.call(this); },
+      set(v) { d.set.call(this, mapColor(v, TH.name)); },
+    });
+  }
+  // Gradyan durakları da eşleşsin
+  const cl = ctx.createLinearGradient.bind(ctx);
+  const cr = ctx.createRadialGradient.bind(ctx);
+  const wrapG = g => {
+    const add = g.addColorStop.bind(g);
+    g.addColorStop = (o, c) => add(o, mapColor(c, TH.name));
+    return g;
+  };
+  ctx.createLinearGradient = (...a) => wrapG(cl(...a));
+  ctx.createRadialGradient = (...a) => wrapG(cr(...a));
+  ctx.__themed = true;
+  return ctx;
+}
+
+};
+__defs["src/audio/engineSound.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "firingFrequency", { enumerable: true, get: () => firingFrequency });
+Object.defineProperty(__exports, "evWhineFrequencies", { enumerable: true, get: () => evWhineFrequencies });
+Object.defineProperty(__exports, "turboWhistleFrequency", { enumerable: true, get: () => turboWhistleFrequency });
+Object.defineProperty(__exports, "superchargerWhineFrequency", { enumerable: true, get: () => superchargerWhineFrequency });
+Object.defineProperty(__exports, "starterFrequency", { enumerable: true, get: () => starterFrequency });
+Object.defineProperty(__exports, "soundProfile", { enumerable: true, get: () => soundProfile });
+Object.defineProperty(__exports, "EngineSound", { enumerable: true, get: () => EngineSound });
+Object.defineProperty(__exports, "STARTER_RPM", { enumerable: true, get: () => STARTER_RPM });
+// Motor sesi sentezi (Web Audio API, ses dosyası yok) — yeniden kullanılabilir modül (oyunlar da kullanacak).
+//
+// Temel fikir: 4 zamanlı motorda her silindir 2 turda bir ateşler →
+//   ateşleme frekansı f₀ = (n / 60) · (z / 2)   [Hz]   (n: d/dk, z: silindir sayısı)
+// Wankel: her rotor milin her turunda bir kez ateşler → f₀ = (n / 60) · rotor = (n / 60) · (z / 2) / 1,5
+// Ses = f₀ ve katları (harmonikler) + egzoz darbesi gürültüsü (f₀ ritminde genlik modülasyonu)
+//      + motora özgü karakter (V8 gurultusu = f₀/2 alt harmoniği, dizel tıkırtısı, turbo ıslığı, Wankel vızıltısı...).
+// Elektrik motoru: stator oluk frekansı f = oluk · n / 60 ve elektriksel frekans f_e = p · n / 60 (vınlama).
+//
+// Kullanım:
+//   const s = new EngineSound({ AudioContextClass: window.AudioContext });  // kullanıcı hareketinden SONRA
+//   s.setEngine(engine);  s.update({ rpm, load, throttle, state: 'run'|'crank'|'off', boost: 0..1 });
+//   s.setVolume(0.6);  s.setEnabled(false);  s.dispose();
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ---------- Saf fonksiyonlar (Node'da test edilir) ----------
+
+function firingFrequency(engine, rpm) {
+  if (!engine || engine.type === 'electric') return 0;
+  return ((Math.abs(rpm) / 60) * (engine.cylinders / 2)) / (engine.cycleShaftRatio || 1);
+}
+
+// Elektrik motoru vınlaması: [oluk frekansı, elektriksel frekans]
+function evWhineFrequencies(engine, rpm) {
+  const n = Math.abs(rpm) / 60;
+  return [n * (engine.statorSlots || 12), n * (engine.polePairs || 4)];
+}
+
+// Turbo ıslığı: kompresör çarkı devriyle (şarj basıncı oranıyla) yükselir
+function turboWhistleFrequency(boostFrac) {
+  return 2600 + 5400 * clamp(boostFrac, 0, 1);
+}
+
+// Mekanik kompresör uğultusu: kasnak oranı 2,5 × rotor lob geçişi (≈ 8 darbe/tur)
+function superchargerWhineFrequency(rpm) {
+  return (Math.abs(rpm) / 60) * 2.5 * 8;
+}
+
+// Marş motoru: ~200 d/dk krank devri, marş dişlisi oranı ≈ 12 → marş motoru ≈ 2400 d/dk; armatür vınlaması
+const STARTER_RPM = 200;
+function starterFrequency() {
+  return ((STARTER_RPM * 12) / 60) * 3; // 3 kutuplu komütatör darbeleri ≈ 120 Hz
+}
+
+// Motor karakteri: harmonikler (f₀ katları ve genlikleri) + gürültü/özel katmanlar
+function soundProfile(engine) {
+  if (!engine) return null;
+  if (engine.type === 'electric') return { kind: 'ev', harmonics: [], whine: 1 };
+  const base = {
+    kind: 'inline', wave: 'sawtooth', harmonics: [[1, 1], [2, 0.45], [3, 0.2]], sub: 0, noise: 0.35, clatter: 0,
+    cutoff: 900, cutoffLoad: 2200, turbo: engine.aspiration === 'turbo', supercharger: engine.aspiration === 'supercharger',
+  };
+  const z = engine.cylinders;
+  if (engine.type === 'wankel') return { ...base, kind: 'wankel', wave: 'square', harmonics: [[1, 1], [2, 0.35], [3, 0.5], [5, 0.25]], noise: 0.25, cutoff: 1500, cutoffLoad: 3500 };
+  if (engine.type === 'diesel') return { ...base, kind: 'diesel', harmonics: [[1, 1], [2, 0.5], [4, 0.2]], noise: 0.3, clatter: 0.55, cutoff: 650, cutoffLoad: 1300 };
+  if (engine.layout === 'boxer') return { ...base, kind: 'boxer', harmonics: [[1, 1], [1.5, 0.25], [2, 0.4]], sub: z <= 4 ? 0.55 : 0.2, noise: 0.45, cutoff: 800, cutoffLoad: 2000 };
+  if (engine.layout === 'V' && z === 8) return { ...base, kind: 'v8', harmonics: [[1, 1], [2, 0.5], [3, 0.2]], sub: 0.7, noise: 0.55, cutoff: 750, cutoffLoad: 1900 };
+  if (z >= 10) return { ...base, kind: 'smooth', harmonics: [[1, 1], [2, 0.6], [3, 0.35], [4, 0.2]], sub: 0, noise: 0.18, cutoff: 1500, cutoffLoad: 4200 };
+  if (z % 2 === 1) return { ...base, kind: 'odd', harmonics: [[1, 1], [2, 0.35], [3, 0.3]], sub: 0.3, noise: 0.4 };
+  return base;
+}
+
+// ---------- Ses grafiği ----------
+
+class EngineSound {
+  constructor({ AudioContextClass = (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) || null, context = null } = {}) {
+    this.ctx = context || (AudioContextClass ? new AudioContextClass() : null);
+    if (!this.ctx) throw new Error('Web Audio desteklenmiyor');
+    this.engine = null;
+    this.nodes = null;
+    this.volume = 0.6;
+    this.enabled = true;
+    this.lastThrottle = 0;
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0;
+    this.comp = this.ctx.createDynamicsCompressor ? this.ctx.createDynamicsCompressor() : null;
+    if (this.comp) { this.master.connect(this.comp); this.comp.connect(this.ctx.destination); } else this.master.connect(this.ctx.destination);
+    this.noiseBuf = this.makeNoise();
+    this.applyVolume();
+  }
+
+  makeNoise() {
+    const len = Math.floor(this.ctx.sampleRate * 2);
+    const b = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = b.getChannelData(0);
+    let seed = 12345;
+    for (let i = 0; i < len; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; d[i] = (seed / 0x3fffffff) - 1; }
+    return b;
+  }
+
+  noise() {
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noiseBuf;
+    s.loop = true;
+    return s;
+  }
+
+  osc(type, f) {
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.value = f;
+    return o;
+  }
+
+  gain(v = 0) {
+    const g = this.ctx.createGain();
+    g.gain.value = v;
+    return g;
+  }
+
+  filter(type, f, q = 0.8) {
+    const fl = this.ctx.createBiquadFilter();
+    fl.type = type;
+    fl.frequency.value = f;
+    fl.Q.value = q;
+    return fl;
+  }
+
+  setEngine(engine) {
+    if (engine === this.engine) return;
+    this.teardown();
+    this.engine = engine;
+    if (!engine) return;
+    const P = soundProfile(engine);
+    const N = { profile: P, sources: [], harm: [] };
+    const out = this.gain(0); // motor seviyesi (durum + yük)
+    out.connect(this.master);
+    N.out = out;
+    const start = n => { n.start(); N.sources.push(n); return n; };
+
+    if (P.kind === 'ev') {
+      N.whine = start(this.osc('sine', 100));
+      N.whineG = this.gain(0);
+      N.whine.connect(N.whineG); N.whineG.connect(out);
+      N.elec = start(this.osc('triangle', 50));
+      N.elecG = this.gain(0);
+      N.elec.connect(N.elecG); N.elecG.connect(out);
+      N.inv = start(this.osc('sine', 7800)); // inverter anahtarlama tonu (çok hafif)
+      N.invG = this.gain(0);
+      N.inv.connect(N.invG); N.invG.connect(out);
+      this.nodes = N;
+      return;
+    }
+    // Harmonikler → alçak geçiren süzgeç
+    N.lp = this.filter('lowpass', P.cutoff, 0.9);
+    N.lp.connect(out);
+    for (const [k, a] of P.harmonics) {
+      const o = start(this.osc(k === 1 ? P.wave : 'sine', 50 * k));
+      const g = this.gain(a * (k === 1 ? 0.5 : 0.35));
+      o.connect(g); g.connect(N.lp);
+      N.harm.push({ o, k });
+    }
+    if (P.sub) {
+      N.sub = start(this.osc('triangle', 25));
+      N.subG = this.gain(P.sub * 0.45);
+      N.sub.connect(N.subG); N.subG.connect(N.lp);
+    }
+    // Egzoz darbesi: gürültü × (f₀ ritminde kare dalga)
+    const nz = start(this.noise());
+    N.exBp = this.filter('bandpass', 260, 0.7);
+    N.exAm = this.gain(P.noise * 0.25);
+    N.exLfo = start(this.osc('square', 50));
+    N.exLfoG = this.gain(P.noise * 0.25);
+    N.exLfo.connect(N.exLfoG); N.exLfoG.connect(N.exAm.gain);
+    nz.connect(N.exBp); N.exBp.connect(N.exAm); N.exAm.connect(out);
+    if (P.clatter) {
+      N.clBp = this.filter('bandpass', 2600, 1.2);
+      N.clAm = this.gain(0);
+      N.clLfo = start(this.osc('square', 50));
+      N.clLfoG = this.gain(P.clatter * 0.18);
+      N.clLfo.connect(N.clLfoG); N.clLfoG.connect(N.clAm.gain);
+      nz.connect(N.clBp); N.clBp.connect(N.clAm); N.clAm.connect(out);
+    }
+    if (P.turbo || P.supercharger) {
+      N.tu = start(this.osc('sine', 3000));
+      N.tuG = this.gain(0);
+      N.tu.connect(N.tuG); N.tuG.connect(this.master);
+    }
+    if (P.turbo) {
+      // "Psşt": gaz kesilince basınç tahliye valfi (blow-off) — yüksek geçiren gürültü patlaması
+      N.bovHp = this.filter('highpass', 1800, 0.7);
+      N.bovG = this.gain(0);
+      nz.connect(N.bovHp); N.bovHp.connect(N.bovG); N.bovG.connect(this.master);
+    }
+    // Marş motoru vınlaması
+    N.st = start(this.osc('sawtooth', starterFrequency()));
+    N.stLp = this.filter('lowpass', 700, 1);
+    N.stG = this.gain(0);
+    N.st.connect(N.stLp); N.stLp.connect(N.stG); N.stG.connect(this.master);
+    this.nodes = N;
+  }
+
+  teardown() {
+    if (!this.nodes) return;
+    for (const s of this.nodes.sources) { try { s.stop(); } catch { /* zaten durmuş */ } }
+    try { this.nodes.out.disconnect(); } catch { /* yok say */ }
+    for (const k of ['tuG', 'bovG', 'stG']) if (this.nodes[k]) { try { this.nodes[k].disconnect(); } catch { /* yok say */ } }
+    this.nodes = null;
+  }
+
+  // Parametre yumuşak geçişi (tıkırtısız)
+  ramp(param, v, tau = 0.04) {
+    const t = this.ctx.currentTime;
+    if (param.setTargetAtTime) param.setTargetAtTime(v, t, tau);
+    else param.value = v;
+  }
+
+  update({ rpm = 0, load = 0, throttle = load, state = 'run', boost = 0 } = {}) {
+    const N = this.nodes;
+    const e = this.engine;
+    if (!N || !e) return;
+    const P = N.profile;
+    const L = clamp(load, 0, 1);
+    if (P.kind === 'ev') {
+      const on = state === 'run';
+      const [fs, fe] = evWhineFrequencies(e, rpm);
+      const sp = clamp(Math.abs(rpm) / (e.maxRpm || 16000), 0, 1);
+      this.ramp(N.whine.frequency, Math.max(20, fs));
+      this.ramp(N.elec.frequency, Math.max(20, fe));
+      this.ramp(N.whineG.gain, on ? (0.04 + 0.22 * L) * Math.min(1, sp * 8) : 0);
+      this.ramp(N.elecG.gain, on ? 0.05 * Math.min(1, sp * 6) : 0);
+      this.ramp(N.invG.gain, on ? 0.006 + 0.01 * L : 0);
+      this.ramp(N.out.gain, on ? 0.9 : 0, 0.1);
+      return;
+    }
+    const crank = state === 'crank';
+    const run = state === 'run';
+    const n = crank ? STARTER_RPM : rpm;
+    const f0 = Math.max(4, firingFrequency(e, n));
+    for (const { o, k } of N.harm) this.ramp(o.frequency, f0 * k);
+    if (N.sub) this.ramp(N.sub.frequency, f0 / 2);
+    this.ramp(N.exLfo.frequency, f0);
+    this.ramp(N.exBp.frequency, clamp(120 + f0 * 1.6, 120, 2400));
+    if (N.clLfo) {
+      this.ramp(N.clLfo.frequency, f0);
+      this.ramp(N.clAm.gain, run ? P.clatter * (0.12 + 0.08 * (1 - L)) : 0);
+    }
+    this.ramp(N.lp.frequency, P.cutoff + P.cutoffLoad * L + f0 * 2);
+    // Seviye: rölantide sakin, yük ve devirle artar; marşta alçak
+    const level = run ? 0.35 + 0.45 * L + 0.2 * clamp(rpm / (e.redline || 7000), 0, 1) : crank ? 0.22 : 0;
+    this.ramp(N.out.gain, level, run || crank ? 0.05 : 0.25);
+    this.ramp(N.stG.gain, crank ? 0.12 : 0, 0.03);
+    if (N.tu) {
+      const tf = P.supercharger ? superchargerWhineFrequency(rpm) : turboWhistleFrequency(boost);
+      this.ramp(N.tu.frequency, Math.min(12000, tf));
+      this.ramp(N.tuG.gain, run ? (P.supercharger ? 0.012 * L * clamp(rpm / 4000, 0, 1.5) : 0.03 * clamp(boost, 0, 1) ** 1.5) : 0, 0.15);
+    }
+    if (N.bovG && run && this.lastThrottle > 0.5 && throttle < 0.15 && boost > 0.3) this.blowOff(boost);
+    this.lastThrottle = throttle;
+  }
+
+  blowOff(boost) {
+    const g = this.nodes.bovG.gain;
+    const t = this.ctx.currentTime;
+    if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+    if (g.setValueAtTime) {
+      g.setValueAtTime(0, t);
+      g.linearRampToValueAtTime(0.25 * boost, t + 0.02);
+      g.setTargetAtTime(0, t + 0.05, 0.12);
+    }
+  }
+
+  silence() {
+    if (this.nodes) this.ramp(this.nodes.out.gain, 0, 0.1);
+    if (this.nodes && this.nodes.tuG) this.ramp(this.nodes.tuG.gain, 0, 0.1);
+    if (this.nodes && this.nodes.stG) this.ramp(this.nodes.stG.gain, 0, 0.05);
+  }
+
+  applyVolume() {
+    this.ramp(this.master.gain, this.enabled ? this.volume * 0.5 : 0, 0.05);
+  }
+
+  setVolume(v) {
+    this.volume = clamp(v, 0, 1);
+    this.applyVolume();
+  }
+
+  setEnabled(on) {
+    this.enabled = !!on;
+    this.applyVolume();
+    if (on && this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  resume() {
+    if (this.ctx.state === 'suspended') return this.ctx.resume();
+    return Promise.resolve();
+  }
+
+  dispose() {
+    this.teardown();
+    try { this.ctx.close(); } catch { /* yok say */ }
+  }
+}
+
+};
+__defs["src/ui/soundControl.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "initSound", { enumerable: true, get: () => initSound });
+Object.defineProperty(__exports, "feedSound", { enumerable: true, get: () => feedSound });
+Object.defineProperty(__exports, "silenceSound", { enumerable: true, get: () => silenceSound });
+Object.defineProperty(__exports, "soundControls", { enumerable: true, get: () => soundControls });
+Object.defineProperty(__exports, "feedPowertrain", { enumerable: true, get: () => feedPowertrain });
+// Motor sesi denetimi: tek bir EngineSound örneği, açık/kapalı + ses düzeyi (localStorage, try/catch).
+// AudioContext, tarayıcı kuralı gereği ilk kullanıcı hareketinden (tık/tuş/dokunma) sonra oluşturulur.
+// Sayfalar her karede feedSound(motor, durum) çağırır; sayfa değişince silenceSound().
+const { h } = __require("src/core/dom.js");
+const { EngineSound } = __require("src/audio/engineSound.js");
+
+const KEY = 'mss-sound';
+const S = { enabled: true, volume: 0.6, sound: null, failed: false, ui: null };
+
+function load() {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+    if (v) { S.enabled = !!v.enabled; S.volume = Number(v.volume) || 0; }
+  } catch { /* yok say */ }
+}
+function save() {
+  try { window.localStorage.setItem(KEY, JSON.stringify({ enabled: S.enabled, volume: S.volume })); } catch { /* yok say */ }
+}
+
+function ensure() {
+  if (S.sound || S.failed) return S.sound;
+  try {
+    S.sound = new EngineSound();
+    S.sound.setVolume(S.volume);
+    S.sound.setEnabled(S.enabled);
+    window.__sound = S.sound; // test/hata ayıklama
+  } catch (err) {
+    S.failed = true;
+    if (S.ui) S.ui.btn.title = 'Bu tarayıcı Web Audio desteklemiyor';
+  }
+  return S.sound;
+}
+
+function initSound() {
+  load();
+  const gesture = () => {
+    if (!S.enabled) return;
+    const s = ensure();
+    if (s) s.resume();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, gesture, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!S.sound) return;
+    if (document.hidden) S.sound.ctx.suspend(); else if (S.enabled) S.sound.resume();
+  });
+}
+
+function feedSound(engine, params) {
+  if (!S.sound || !S.enabled) return;
+  S.sound.setEngine(engine);
+  S.sound.update(params);
+}
+
+function silenceSound() {
+  if (S.sound) S.sound.silence();
+}
+
+function refresh() {
+  if (!S.ui) return;
+  S.ui.btn.textContent = S.enabled ? '🔊 Ses açık' : '🔇 Ses kapalı';
+  S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
+  S.ui.vol.value = String(Math.round(S.volume * 100));
+}
+
+function soundControls() {
+  const btn = h('button', { type: 'button', class: 'btn', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
+  const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
+  btn.addEventListener('click', () => {
+    S.enabled = !S.enabled;
+    const s = S.enabled ? ensure() : S.sound;
+    if (s) s.setEnabled(S.enabled);
+    save();
+    refresh();
+  });
+  vol.addEventListener('input', () => {
+    S.volume = Number(vol.value) / 100;
+    if (S.sound) S.sound.setVolume(S.volume);
+    save();
+  });
+  S.ui = { btn, vol };
+  refresh();
+  return h('span', { class: 'sound-ctl' }, btn, h('label', { class: 'vol' }, 'Düzey', vol));
+}
+
+// Güç aktarımı simülasyonu olan sayfalar için kısayol
+function feedPowertrain(pt, s) {
+  if (!S.sound || !S.enabled) return;
+  const e = pt.engine;
+  feedSound(e, {
+    rpm: s.rpm,
+    load: pt.isEV ? Math.max(pt.throttle, pt.brake * 0.6) : s.load || 0,
+    throttle: pt.throttle,
+    state: s.engineState,
+    boost: e.boostBar ? s.boostBar / e.boostBar : 0,
+  });
+}
+
+};
 __defs["src/core/router.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "parseHash", { enumerable: true, get: () => parseHash });
 Object.defineProperty(__exports, "onRouteChange", { enumerable: true, get: () => onRouteChange });
@@ -317,6 +873,214 @@ const ENGINES = [
       '16 silindir çok kısa bir blokta toplanır; dört turbo ile 1000 PS üzeri güç üretir.',
   },
   {
+    id: '10tsi',
+    name: '1.0 TSI (3 silindir)',
+    fullName: '1.0 TSI — 3 silindir turbo benzinli (küçük şehir otomobili benzeri)',
+    type: 'si',
+    layout: 'inline',
+    cylinders: 3,
+    rows: [{ angle: 0, cyl: [1, 2, 3] }],
+    firingOrder: [1, 2, 3],
+    bore: 74.5, stroke: 76.4, conrod: 140,
+    compressionRatio: 10.5,
+    aspiration: 'turbo', turboCount: 1, boostBar: 1.2,
+    injection: 'Benzin direkt enjeksiyon + buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 800, redline: 6000, maxRpm: 6300,
+    torqueCurve: [[500, 70], [800, 100], [1000, 130], [1500, 170], [2000, 200], [3500, 200], [4000, 195], [4500, 178],
+      [5000, 162], [5500, 147], [6000, 128], [6300, 115]],
+    ratedPower: { kw: 85, rpm: '5000–5500' }, ratedTorque: { nm: 200, rpm: '2000–3500' },
+    inertia: 0.1,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: 'Üç silindirli motorda her 240°de bir ateşleme olur. Hafif ve verimlidir; dengesizliği azaltmak için ' +
+      'krank milinde karşı ağırlıklar kullanılır. Karakteristik "tırtıklı" bir sesi vardır.',
+  },
+  {
+    id: '25tfsi',
+    name: '2.5 TFSI (5 silindir)',
+    fullName: '2.5 TFSI — 5 silindir turbo benzinli (spor kompakt benzeri)',
+    type: 'si',
+    layout: 'inline',
+    cylinders: 5,
+    rows: [{ angle: 0, cyl: [1, 2, 3, 4, 5] }],
+    firingOrder: [1, 2, 4, 5, 3],
+    bore: 82.5, stroke: 92.8, conrod: 144,
+    compressionRatio: 10.0,
+    aspiration: 'turbo', turboCount: 1, boostBar: 1.6,
+    injection: 'Benzin direkt + port enjeksiyon, buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 750, redline: 7000, maxRpm: 7200,
+    torqueCurve: [[500, 150], [750, 200], [1000, 260], [1500, 380], [1950, 480], [5850, 480], [6500, 432], [7000, 401], [7200, 370]],
+    ratedPower: { kw: 294, rpm: '5850–7000' }, ratedTorque: { nm: 480, rpm: '1950–5850' },
+    inertia: 0.18,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: 'Beş silindirde ateşleme aralığı 144°dir; 1-2-4-5-3 sırası kendine has, dalgalı bir egzoz sesi verir.',
+  },
+  {
+    id: '30i6',
+    name: '3.0 sıralı 6 (turbo)',
+    fullName: '3.0 sıralı 6 silindir turbo benzinli (spor sedan benzeri)',
+    type: 'si',
+    layout: 'inline',
+    cylinders: 6,
+    rows: [{ angle: 0, cyl: [1, 2, 3, 4, 5, 6] }],
+    firingOrder: [1, 5, 3, 6, 2, 4],
+    bore: 82.0, stroke: 94.6, conrod: 144,
+    compressionRatio: 11.0,
+    aspiration: 'turbo', turboCount: 1, boostBar: 1.3,
+    injection: 'Benzin direkt enjeksiyon + buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 650, redline: 7000, maxRpm: 7200,
+    torqueCurve: [[500, 180], [750, 240], [1000, 320], [1300, 420], [1600, 500], [5000, 500], [5500, 486], [6000, 446], [6500, 411], [7000, 360], [7200, 335]],
+    ratedPower: { kw: 280, rpm: '5500–6500' }, ratedTorque: { nm: 500, rpm: '1600–5000' },
+    inertia: 0.2,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: 'Sıralı 6 silindir doğası gereği dengelidir: birincil ve ikincil kuvvetler kendiliğinden sönümlenir. Çok pürüzsüz çalışır.',
+  },
+  {
+    id: 'b4',
+    name: 'Boxer 4 2.0 (atmosferik)',
+    fullName: 'Boxer 4 — 2.0 karşılıklı (yatay) 4 silindir atmosferik benzinli',
+    type: 'si',
+    layout: 'boxer',
+    cylinders: 4,
+    bankAngle: 180,
+    rows: [{ angle: -90, cyl: [1, 3], label: 'Sol sıra' }, { angle: 90, cyl: [2, 4], label: 'Sağ sıra' }],
+    firingOrder: [1, 3, 2, 4],
+    bore: 86.0, stroke: 86.0, conrod: 131,
+    compressionRatio: 12.5,
+    aspiration: 'na', turboCount: 0, boostBar: 0,
+    injection: 'Direkt + port enjeksiyon, buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 700, redline: 7400, maxRpm: 7600,
+    torqueCurve: [[500, 120], [1000, 160], [2000, 180], [3000, 190], [4000, 182], [5000, 195], [6400, 205], [7000, 200], [7400, 185], [7600, 175]],
+    ratedPower: { kw: 147, rpm: '7000' }, ratedTorque: { nm: 205, rpm: '6400–6600' },
+    inertia: 0.12,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: 'Boxer motorda silindirler karşılıklı yatar; karşı pistonlar aynı anda içe-dışa gider ve birbirini dengeler. ' +
+      'Motor alçak olduğu için ağırlık merkezi düşer.',
+  },
+  {
+    id: 'b6',
+    name: 'Boxer 6 3.8 (atmosferik)',
+    fullName: 'Boxer 6 — 3.8 karşılıklı 6 silindir atmosferik benzinli (spor otomobil benzeri)',
+    type: 'si',
+    layout: 'boxer',
+    cylinders: 6,
+    bankAngle: 180,
+    rows: [{ angle: -90, cyl: [1, 2, 3], label: 'Sol sıra' }, { angle: 90, cyl: [4, 5, 6], label: 'Sağ sıra' }],
+    firingOrder: [1, 6, 2, 4, 3, 5],
+    bore: 102.0, stroke: 77.5, conrod: 128,
+    compressionRatio: 12.5,
+    aspiration: 'na', turboCount: 0, boostBar: 0,
+    injection: 'Benzin direkt enjeksiyon + buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 750, redline: 7800, maxRpm: 8000,
+    torqueCurve: [[500, 250], [1000, 320], [2000, 370], [3000, 390], [4000, 410], [5000, 430], [5600, 440], [6500, 420], [7400, 379], [7800, 350], [8000, 330]],
+    ratedPower: { kw: 294, rpm: '7400' }, ratedTorque: { nm: 440, rpm: '5600' },
+    inertia: 0.18,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: 'Kısa stroklu, yüksek devirli boxer 6. Karşılıklı pistonlar sayesinde titreşimi çok düşüktür.',
+  },
+  {
+    id: 'v10',
+    name: 'V10 5.2 (atmosferik)',
+    fullName: 'V10 5.2 — 90° V10, atmosferik benzinli (süper spor benzeri)',
+    type: 'si',
+    layout: 'V',
+    cylinders: 10,
+    bankAngle: 90,
+    rows: [{ angle: -45, cyl: [1, 2, 3, 4, 5], label: 'Sol sıra (A)' }, { angle: 45, cyl: [6, 7, 8, 9, 10], label: 'Sağ sıra (B)' }],
+    firingOrder: [1, 6, 5, 10, 2, 7, 3, 8, 4, 9],
+    bore: 84.5, stroke: 92.8, conrod: 154,
+    compressionRatio: 12.7,
+    aspiration: 'na', turboCount: 0, boostBar: 0,
+    injection: 'Direkt + port enjeksiyon, buji ateşlemeli',
+    valvesPerCyl: 4,
+    idleRpm: 900, redline: 8500, maxRpm: 8700,
+    torqueCurve: [[500, 250], [1000, 330], [2000, 400], [3000, 440], [4000, 470], [5000, 510], [6500, 560], [7500, 545], [8250, 520], [8500, 495], [8700, 470]],
+    ratedPower: { kw: 449, rpm: '8250' }, ratedTorque: { nm: 560, rpm: '6500' },
+    inertia: 0.28,
+    combustion: SI_COMBUSTION, valves: SI_VALVES,
+    description: '90° V10 motorda kaydırılmış krank muyluları sayesinde her 72°de bir eşit aralıklı ateşleme olur. Yüksek devirde çığlık atan bir sesi vardır.',
+  },
+  {
+    id: 'v6tdi',
+    name: 'V6 3.0 TDI (dizel)',
+    fullName: 'V6 3.0 TDI — 90° V6 turbo dizel (SUV benzeri)',
+    type: 'diesel',
+    layout: 'V',
+    cylinders: 6,
+    bankAngle: 90,
+    rows: [{ angle: -45, cyl: [1, 2, 3], label: 'Sol sıra (A)' }, { angle: 45, cyl: [4, 5, 6], label: 'Sağ sıra (B)' }],
+    firingOrder: [1, 4, 3, 6, 2, 5],
+    bore: 83.0, stroke: 91.4, conrod: 160,
+    compressionRatio: 16.0,
+    aspiration: 'turbo', turboCount: 1, boostBar: 2.0,
+    injection: 'Common-rail dizel direkt enjeksiyon + kızdırma bujisi',
+    valvesPerCyl: 4,
+    idleRpm: 650, redline: 4800, maxRpm: 5000,
+    torqueCurve: [[500, 200], [800, 330], [1000, 450], [1250, 600], [3250, 600], [3500, 573], [4000, 501], [4500, 420], [5000, 330]],
+    ratedPower: { kw: 210, rpm: '3500–4000' }, ratedTorque: { nm: 600, rpm: '1250–3250' },
+    inertia: 0.28,
+    combustion: DIESEL_COMBUSTION, valves: DIESEL_VALVES,
+    description: 'Büyük dizel V6: çok düşük devirden itibaren çok yüksek tork (600 Nm). Ağır araçlar ve çekme işleri için idealdir.',
+  },
+  {
+    id: 'wankel',
+    name: 'Wankel 1.3 (iki rotor)',
+    fullName: 'Wankel döner motor — 1.3 iki rotorlu (spor coupe benzeri)',
+    type: 'wankel',
+    layout: 'wankel',
+    rotors: 2,
+    chamberCc: 654,
+    // Model: her rotorun 3 yüzü = 3 "odacık"; toplam 6 odacık, çevrim açısında 120°de bir ateşleme.
+    // Eksantrik mili 1080° dönerken her odacık bir 4 zamanlı çevrim tamamlar (çevrim açısı = 2/3 × mil açısı).
+    cylinders: 6,
+    cycleShaftRatio: 1.5,
+    vdTotalEq: 2616, // 4 zamanlı eşdeğer hacim (tork hesabı için): 2 rotor × 2 × 654 cm³
+    rows: [{ angle: 0, cyl: [1, 3, 5], label: 'Rotor 1' }, { angle: 0, cyl: [2, 4, 6], label: 'Rotor 2' }],
+    firingOrder: [1, 2, 3, 4, 5, 6],
+    bore: 94.0, stroke: 94.24, conrod: 100000, // sanal piston: hacim değişimi sinüs biçimli (λ ≈ 0)
+    compressionRatio: 10.0,
+    aspiration: 'na', turboCount: 0, boostBar: 0,
+    injection: 'Port enjeksiyon, rotor başına iki buji (önde/arkada)',
+    valvesPerCyl: 0,
+    idleRpm: 850, redline: 9000, maxRpm: 9300,
+    torqueCurve: [[500, 90], [1000, 120], [2000, 150], [3000, 170], [4000, 185], [5000, 205], [5500, 211], [6500, 207], [7500, 203], [8200, 198], [9000, 180], [9300, 165]],
+    ratedPower: { kw: 170, rpm: '8200' }, ratedTorque: { nm: 211, rpm: '5500' },
+    inertia: 0.08,
+    combustion: SI_COMBUSTION,
+    valves: { ivo: -10, ivc: 230, evo: 500, evc: 730, intakeLift: 9, exhaustLift: 9 }, // port açıklıkları (supap yok)
+    description: 'Pistonsuz motor: üçgen rotor, oval (epitrokoid) gövdede eksantrik mil etrafında döner. Rotorun her yüzü ayrı bir ' +
+      'yanma odası oluşturur; supap yoktur, gaz yolları portlarla açılıp kapanır. Çok yüksek devire çıkar, titreşimi azdır.',
+  },
+  {
+    id: 'hibrit',
+    name: 'Hibrit 2.0 (4 silindir + elektrik)',
+    fullName: 'Hibrit — 2.0 Atkinson 4 silindir benzinli + elektrik motoru (paralel)',
+    type: 'si',
+    layout: 'inline',
+    cylinders: 4,
+    rows: [{ angle: 0, cyl: [1, 2, 3, 4] }],
+    firingOrder: [1, 3, 4, 2],
+    bore: 80.5, stroke: 97.6, conrod: 150,
+    compressionRatio: 14.0,
+    aspiration: 'na', turboCount: 0, boostBar: 0,
+    injection: 'Direkt + port enjeksiyon, Atkinson çevrimi (geç emme supabı kapanışı)',
+    valvesPerCyl: 4,
+    idleRpm: 800, redline: 6500, maxRpm: 6800,
+    torqueCurve: [[500, 110], [1000, 140], [2000, 165], [3000, 178], [4400, 190], [5000, 188], [6000, 178], [6500, 165], [6800, 155]],
+    ratedPower: { kw: 112, rpm: '6000' }, ratedTorque: { nm: 190, rpm: '4400' },
+    inertia: 0.14,
+    combustion: SI_COMBUSTION,
+    valves: { ...SI_VALVES, ivc: 250 },
+    // Krank miline bağlı elektrik motoru (paralel hibrit): gaza basınca destek verir, frende/yavaşlarken şarj eder
+    hybrid: { peakPowerKw: 80, peakTorque: 200, maxRpm: 7000, regenPowerKw: 60, regenTorque: 160, batteryKwh: 1.6, batteryV: 280 },
+    description: 'Paralel hibritte benzinli motor ile elektrik motoru aynı mili döndürür. Elektrik motoru düşük devirde anında tork ' +
+      'desteği verir, frenlerken enerjiyi bataryaya geri kazanır. Atkinson çevrimi düşük güç ama yüksek verim sağlar.',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',
@@ -361,7 +1125,7 @@ function buildSidebar(root) {
 
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
-      h('span', null, e.name), h('span', { class: 'tag' }, e.type === 'electric' ? 'EV' : e.layout === 'inline' ? `${e.cylinders} sıra` : `${e.layout}${e.cylinders}`))));
+      h('span', null, e.name), h('span', { class: 'tag' }, engineTag(e)))));
 
   const body = h('div', { class: 'nav-body' },
     h('nav', { class: 'nav-section' },
@@ -371,7 +1135,7 @@ function buildSidebar(root) {
       h('a', { class: 'nav-head', href: '#/sanziman/manuel', 'data-section': 'sanziman' }, h('span', { class: 'num' }, '2'), 'ŞANZIMAN'),
       h('ul', { class: 'nav-list' },
         h('li', null, h('a', { href: '#/sanziman/manuel', 'data-route': 'sanziman/manuel' }, h('span', null, 'Manuel'), h('span', { class: 'tag' }, '5 ileri'))),
-        h('li', null, h('a', { href: '#/sanziman/otomatik', 'data-route': 'sanziman/otomatik' }, h('span', null, 'Otomatik'), h('span', { class: 'tag' }, '4 ileri'))))),
+        h('li', null, h('a', { href: '#/sanziman/otomatik', 'data-route': 'sanziman/otomatik' }, h('span', null, 'Otomatik'), h('span', { class: 'tag' }, '4/5/9 ileri'))))),
     h('nav', { class: 'nav-section' },
       h('a', { class: 'nav-head', href: '#/birlikte', 'data-section': 'birlikte' }, h('span', { class: 'num' }, '3'), 'BİRLİKTE'),
       h('ul', { class: 'nav-list' },
@@ -396,6 +1160,16 @@ function highlightRoute(root, route) {
   });
   root.querySelectorAll('[data-section]').forEach(a => a.classList.toggle('active', a.dataset.section === route.section));
   root.classList.remove('open');
+}
+
+// Kenar çubuğu etiketi: EV, Wankel, hibrit, boxer, sıra, V/W
+function engineTag(e) {
+  if (e.type === 'electric') return 'EV';
+  if (e.type === 'wankel') return `${e.rotors} rotor`;
+  if (e.hybrid) return 'hibrit';
+  if (e.layout === 'boxer') return `B${e.cylinders}`;
+  if (e.layout === 'inline') return `${e.cylinders} sıra`;
+  return `${e.layout}${e.cylinders}`;
 }
 
 };
@@ -513,6 +1287,11 @@ const GLOSSARY = {
   sarjbasinci: ['Şarj (turbo) basıncı', 'Emme manifoldundaki basıncın atmosfer basıncının ne kadar üstünde olduğu (bar).'],
   atmosferik: ['Atmosferik motor', 'Turbo veya kompresörü olmayan motor; havayı sadece pistonun emişiyle alır.'],
   // --- Dizilim ---
+  boxer: ['Boxer motor', 'Silindirlerin karşılıklı yatay (180°) dizildiği motor. Karşılıklı pistonlar boks yapan yumruklar gibi aynı anda içe-dışa gider; titreşimi azdır, ağırlık merkezi alçaktır.'],
+  wankel: ['Wankel (döner) motor', 'Pistonsuz motor: üçgen biçimli rotor oval bir gövdede eksantrik mil etrafında döner. Rotorun her yüzü ayrı bir yanma odasıdır; supap yerine portlar kullanılır.'],
+  epitrokoid: ['Epitrokoid', 'Wankel gövdesinin "şişman 8" benzeri iç şekli. Bir dairenin başka bir daire etrafında yuvarlanırken üzerindeki bir noktanın çizdiği eğridir; rotorun köşeleri hep bu yüzeye değer.'],
+  hibrit: ['Hibrit', 'Hem içten yanmalı motoru hem de elektrik motoru olan araç. Paralel hibritte ikisi aynı mili döndürür; elektrik motoru destek verir ve frenlerken enerji geri kazanır.'],
+  sinirlayici: ['Devir sınırlayıcı', 'Motor kırmızı çizgiye gelince yakıtı/ateşlemeyi azaltarak devrin daha fazla yükselmesini önleyen sistem. Motoru aşırı devirden korur.'],
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],
@@ -678,6 +1457,7 @@ Object.defineProperty(__exports, "shouldIgnoreKey", { enumerable: true, get: () 
 Object.defineProperty(__exports, "ignitionButton", { enumerable: true, get: () => ignitionButton });
 // Tekrar kullanılan arayüz bileşenleri (kaydırıcı, düğme grubu, kart, istatistik satırı...).
 const { h, setText } = __require("src/core/dom.js");
+const { mapColor } = __require("src/core/theme.js");
 const { rich } = __require("data/glossary.js");
 
 function approxNote(text = 'Yaklaşık (temsili) değerler') {
@@ -792,7 +1572,13 @@ function timeControls({ speeds, speed, onSpeed, paused = false, onPause, steps =
 
 // Renk açıklaması: items = [[renk, metin], ...]
 function legend(items) {
-  return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), h('span', { html: rich(t) }))));
+  // Renk kutusu iki temada da okunur: açık tema eşi CSS değişkeniyle verilir
+  return h('div', { class: 'legend' }, items.map(([c, t]) => {
+    const sw = h('i');
+    sw.style.setProperty('--sw-dark', c);
+    sw.style.setProperty('--sw-light', mapColor(c, 'light'));
+    return h('span', null, sw, h('span', { html: rich(t) }));
+  }));
 }
 
 // Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)
@@ -849,23 +1635,24 @@ function createHomePage() {
         crumbs: 'Hoş geldin',
         title: 'Motor & Şanzıman Simülatörü',
         desc: 'Bir otomobilin motorunun ve şanzımanının nasıl çalıştığını, gerçek fizik formülleriyle hesaplanan ' +
-          'canlı bir simülasyonla keşfet. Altı noktalı çizgili kelimelerin ([[tork]] gibi) üzerine gelirsen kısa açıklama görürsün.',
+          'canlı bir simülasyonla keşfet. Altı çizili kelimelerin ([[tork]] gibi) üzerine gelirsen (veya dokunursan) kısa bir açıklama kartı açılır.',
       }));
       const items = [
         ['#/motor/14tsi', '1 · MOTOR', 'Pistonlar, [[biyel]], [[krank]] ve [[supap|supaplar]]; [[dortzaman]] adım adım. ' +
-          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 8 içten yanmalı motor + elektrik motoru.'],
-        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel: [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
-          'Otomatik: [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
+          '[[pv]], tork/güç eğrileri ve [[atesleme]]. 3 silindirden W16’ya, [[boxer]], [[wankel|Wankel]] ve [[hibrit]] dahil 17 içten yanmalı motor + elektrik motoru.'],
+        ['#/sanziman/manuel', '2 · ŞANZIMAN', 'Manuel (5 ileri): [[debriyaj]], dişliler, [[senkromec]], [[diferansiyel]]. ' +
+          'Otomatik (4/5/9 ileri): [[torkkonvertoru]], [[planet]], kavramalar ve hidrolik mantık.'],
         ['#/birlikte', '3 · BİRLİKTE', 'Seçtiğin motor + şanzıman + araç: gaz, fren, debriyaj ve vitesle sür; ' +
-          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör.'],
+          'tork eğrisinin ve vites oranlarının ivmeyi nasıl belirlediğini gör. Yandan veya arkadan (yol) görünüm.'],
       ];
       root.appendChild(h('div', { class: 'home-cards' }, items.map(([href, t, d]) =>
         h('a', { href }, card({ title: t }, h('p', { html: rich(d) }))))));
       root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
         card({ title: 'Nasıl kullanılır?' },
-          infoBox('Soldaki menüden bir bölüm seç. Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
+          infoBox('Soldaki menüden bir bölüm seç. Motorlar kapalı başlar: <b>▶ Motoru çalıştır</b> düğmesi veya <kbd>K</kbd> tuşu. ' +
+            'Her sayfada kaydırıcılarla [[devir]] ve gaz verebilir, ' +
             '<b>⏸ Duraklat</b> ve yavaş çekim düğmeleriyle hareketi inceleyebilirsin. ' +
-            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir.')),
+            'Grafiklerdeki nokta, simülasyonun o anki durumunu gösterir. Sağ üstten motor sesini ve Koyu/Açık temayı değiştirebilirsin.')),
         card({ title: 'Doğruluk hakkında' },
           infoBox('Hesaplar gerçek formüllere dayanır: krank-biyel kinematiği, [[politropik]] sıkıştırma, ' +
             '[[wiebe]] yanma modeli, tork-güç ilişkisi, dişli oranları ve araç dinamiği. Motor ve araç verileri ' +
@@ -909,6 +1696,7 @@ __defs["src/core/canvas.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createCanvas", { enumerable: true, get: () => createCanvas });
 // Canvas yardımcısı: yüksek çözünürlüklü ekranlar (devicePixelRatio) ve boyut değişimi.
 const { h } = __require("src/core/dom.js");
+const { themeContext } = __require("src/core/theme.js");
 
 // Bir kapsayıcı içinde canvas oluşturur. aspect: genişlik/yükseklik oranı (ör. 16/9)
 // veya { height: px } sabit yükseklik. Dönen nesnenin width/height değerleri CSS pikselidir.
@@ -923,7 +1711,7 @@ function createCanvas(parent, { aspect = 16 / 9, height = null, minHeight = 160,
   } else {
     parent.appendChild(wrap);
   }
-  const ctx = canvas.getContext('2d');
+  const ctx = themeContext(canvas.getContext('2d'));
   const view = { canvas, ctx, wrap, width: 300, height: 150, dpr: 1, version: 0 };
 
   const resize = () => {
@@ -1082,6 +1870,7 @@ Object.defineProperty(__exports, "COLORS", { enumerable: true, get: () => COLORS
 // her karede yalnızca hareketli işaretçiler çizilir.
 const { fmt } = __require("src/core/format.js");
 const { fillTextSub } = __require("src/core/subtext.js");
+const { TH, themeContext } = __require("src/core/theme.js");
 
 const COLORS = {
   grid: 'rgba(139,152,165,0.14)',
@@ -1332,11 +2121,11 @@ class Chart {
   // Statik katmanı (key değişince) önbelleğe çizer, sonra dinamik katmanı ekler.
   render(key, drawStatic, drawDynamic) {
     const v = this.view;
-    const fullKey = `${key}|${v.version}`;
+    const fullKey = `${key}|${v.version}|${TH.version}`;
     if (fullKey !== this.cacheKey) {
       this.cache.width = v.canvas.width;
       this.cache.height = v.canvas.height;
-      const c = this.cache.getContext('2d');
+      const c = themeContext(this.cache.getContext('2d'));
       c.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
       c.fillStyle = COLORS.bg;
       c.fillRect(0, 0, v.width, v.height);
@@ -1463,10 +2252,12 @@ function engineGeometry(engine) {
   const vd = area * stroke; // tek silindir süpürme hacmi [m³]
   const vc = vd / (engine.compressionRatio - 1); // yanma odası (ölü) hacim [m³]
   // İleri-geri giden kütle (piston + pim + segman + biyelin ~1/3'ü) — çapın küpüyle ölçeklenen tahmin
-  const mRec = 1.5e-6 * engine.bore ** 3 * (engine.type === 'diesel' ? 1.3 : 1);
+  // Wankel'de ileri-geri giden kütle yoktur (rotor döner)
+  const mRec = engine.type === 'wankel' ? 0 : 1.5e-6 * engine.bore ** 3 * (engine.type === 'diesel' ? 1.3 : 1);
   return {
     bore, stroke, r, l, lambda: r / l, area, vd, vc,
-    vdTotal: vd * engine.cylinders,
+    // vdTotalEq: tork hesabı için 4 zamanlı eşdeğer hacim (Wankel'de 2 × rotor × odacık hacmi)
+    vdTotal: engine.vdTotalEq ? engine.vdTotalEq * 1e-6 : vd * engine.cylinders,
     cylinders: engine.cylinders,
     mRec,
   };
@@ -2619,7 +3410,7 @@ function drawEngineLayout(view, engine, geo, { globalDeg, selected }) {
     ctx.fillStyle = '#e6edf3';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : `${engine.bankAngle}° V`;
+    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : `${engine.bankAngle}° V`;
     ctx.fillText(txt, cx, cy + 14);
   }
   ctx.restore();
@@ -2753,6 +3544,423 @@ function drawBoost(view, state) {
     ctx.fillText(`≈ ${fmt(state.turboRpm, 0)} d/dk`, W - 6, 24);
   }
   ctx.restore();
+}
+
+};
+__defs["src/engine/wankel.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "housingPoint", { enumerable: true, get: () => housingPoint });
+Object.defineProperty(__exports, "shaftAngleFromAlpha", { enumerable: true, get: () => shaftAngleFromAlpha });
+Object.defineProperty(__exports, "faceAlpha", { enumerable: true, get: () => faceAlpha });
+Object.defineProperty(__exports, "rotorState", { enumerable: true, get: () => rotorState });
+Object.defineProperty(__exports, "flankControl", { enumerable: true, get: () => flankControl });
+Object.defineProperty(__exports, "chamberPolygon", { enumerable: true, get: () => chamberPolygon });
+Object.defineProperty(__exports, "polygonArea", { enumerable: true, get: () => polygonArea });
+Object.defineProperty(__exports, "polygonCentroid", { enumerable: true, get: () => polygonCentroid });
+Object.defineProperty(__exports, "WANKEL_K", { enumerable: true, get: () => WANKEL_K });
+Object.defineProperty(__exports, "FLANK_BULGE", { enumerable: true, get: () => FLANK_BULGE });
+// Wankel (döner) motor geometrisi (DOM'suz).
+// Gövde: epitrokoid  x = e·cos3t + R·cos t,  y = e·sin3t + R·sin t
+// Rotor merkezi eksantrik mil açısı φ ile e·(cosφ, sinφ) üzerinde döner; rotorun kendi dönüşü φ/3'tür.
+// Böylece rotorun 3 köşesi (apeks) her an gövde üzerinde kalır.
+// Çevrim açısı α (0–720) ile mil açısı: bir yüz bir 4 zamanlı çevrimi 1080° mil dönüşünde tamamlar → φ = 1,5·α + sabit.
+// Yerleşim (matematik koordinatı): portlar ψ = 270° tarafında (α = 0, bindirme ÜÖN), bujiler ψ = 90° tarafında (α = 360).
+const { wrap, degToRad } = __require("src/core/math.js");
+
+const WANKEL_K = 6.7; // R/e oranı (gerçek motorlarda ≈ 6,5–7)
+
+function housingPoint(t, R = 1, e = R / WANKEL_K) {
+  return [e * Math.cos(3 * t) + R * Math.cos(t), e * Math.sin(3 * t) + R * Math.sin(t)];
+}
+
+// Yüz 0'ın çevrim açısından mil açısı [derece]
+function shaftAngleFromAlpha(alpha0) {
+  return wrap(1.5 * alpha0 + 630, 1080);
+}
+
+// Yüz j'nin çevrim açısı (mil açısı φ, derece)
+function faceAlpha(phiDeg, j) {
+  const psi = phiDeg / 3 + 120 * j + 60;
+  return wrap(2 * psi - 540, 720);
+}
+
+// Rotor merkezi ve apeksler (radyan cinsinden açı)
+function rotorState(phiDeg, R = 1, e = R / WANKEL_K) {
+  const phi = degToRad(phiDeg);
+  const center = [e * Math.cos(phi), e * Math.sin(phi)];
+  const apexes = [0, 1, 2].map(j => {
+    const t = phi / 3 + (2 * Math.PI * j) / 3;
+    return [center[0] + R * Math.cos(t), center[1] + R * Math.sin(t)];
+  });
+  return { center, apexes, rot: phi / 3 };
+}
+
+// Rotor yüzü (kanat) eğrisi: iki apeks arasında dışa doğru şişkin ikinci derece eğri.
+// bulge: kiriş ortasından şişkinlik (R biriminde)
+const FLANK_BULGE = 0.17; // ölü noktada gövdeyle ≈0,03R boşluk; görsel sıkıştırma oranı ≈ 9
+function flankControl(a, b, center, bulge = FLANK_BULGE) {
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  let nx = mx - center[0];
+  let ny = my - center[1];
+  const n = Math.hypot(nx, ny) || 1;
+  nx /= n; ny /= n;
+  // İkinci derece Bezier'in tepesi kontrol noktasının yarısı kadar şişer
+  return [mx + nx * bulge * 2, my + ny * bulge * 2];
+}
+
+// Odacık j: gövde yayı (apeks j → j+1) + rotor kanadı. Çokgen noktaları döner.
+function chamberPolygon(phiDeg, j, R = 1, e = R / WANKEL_K, n = 40) {
+  const phi = degToRad(phiDeg);
+  const t0 = phi / 3 + (2 * Math.PI * j) / 3;
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push(housingPoint(t0 + (i / n) * (2 * Math.PI / 3), R, e));
+  const { center, apexes } = rotorState(phiDeg, R, e);
+  const a = apexes[j];
+  const b = apexes[(j + 1) % 3];
+  const c = flankControl(a, b, center);
+  for (let i = n; i >= 0; i--) {
+    const u = i / n;
+    pts.push([
+      (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * c[0] + u * u * b[0],
+      (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * c[1] + u * u * b[1],
+    ]);
+  }
+  return pts;
+}
+
+function polygonArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    s += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(s) / 2;
+}
+
+function polygonCentroid(pts) {
+  let x = 0;
+  let y = 0;
+  for (const p of pts) { x += p[0]; y += p[1]; }
+  return [x / pts.length, y / pts.length];
+}
+
+};
+__defs["src/render/wankelSection.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "rotorFaces", { enumerable: true, get: () => rotorFaces });
+Object.defineProperty(__exports, "drawWankelSection", { enumerable: true, get: () => drawWankelSection });
+Object.defineProperty(__exports, "drawWankelLayout", { enumerable: true, get: () => drawWankelLayout });
+// Wankel (döner) motor kesiti: epitrokoid gövde, üçgen rotor, eksantrik mil, sabit dişli,
+// emme/egzoz portları ve iki buji. Odacıklar o anki zamanın rengiyle boyanır.
+// Matematik koordinatı (x büyük eksen) ekrana 90° döndürülerek çizilir: büyük eksen dikey,
+// portlar solda, bujiler sağda.
+const { wrap } = __require("src/core/math.js");
+const { fmt } = __require("src/core/format.js");
+const { STROKES, strokeIndex, cylinderOffsets, cycleAngle } = __require("src/engine/firing.js");
+const { housingPoint, shaftAngleFromAlpha, rotorState, flankControl, chamberPolygon, polygonCentroid, WANKEL_K } = __require("src/engine/wankel.js");
+const { intakeLift, exhaustLift } = __require("src/engine/valves.js");
+const { drawCycleDial } = __require("src/render/engineSection.js");
+
+const C = {
+  block: '#3a4656', blockEdge: '#56657a', rotor: '#aeb8c4', rotorEdge: '#7d8a99', gear: '#8794a3',
+  shaft: '#c9d4df', text: '#e6edf3', muted: '#8b98a5', label: '#c9d4df',
+};
+
+// Bir rotorun yüzlerini (odacıkları) ve çevrim açılarını bulur.
+// Dönen: { phi, faces: [{cyl, alpha}] } — faces[j] rotor yüzü j
+function rotorFaces(engine, row, globalDeg) {
+  const offs = cylinderOffsets(engine);
+  const a0 = cycleAngle(globalDeg, offs[row.cyl[0]]);
+  const phi = shaftAngleFromAlpha(a0);
+  const faces = [null, null, null];
+  for (const c of row.cyl) {
+    const a = cycleAngle(globalDeg, offs[c]);
+    const j = Math.round(wrap(a - a0, 720) / 240) % 3;
+    faces[j] = { cyl: c, alpha: a };
+  }
+  return { phi, faces };
+}
+
+// Tek rotor ünitesini (cx, cy) merkezli, R = rPx piksel ölçeğinde çizer.
+// Dönen: odacık merkezleri [{cyl, x, y}] ve etiket bağlantı noktaları
+function drawUnit(ctx, cx, cy, rPx, { phi, faces, selected, running, load, engine, detail = true }) {
+  const e = 1 / WANKEL_K;
+  const P = ([x, y]) => [cx + rPx * y, cy - rPx * x]; // döndürülmüş ekran eşlemesi
+  const anchors = {};
+  // Gövde bloğu
+  const bw = rPx * (1 - e) + rPx * 0.34;
+  const bh = rPx * (1 + e) + rPx * 0.3;
+  ctx.fillStyle = C.block;
+  ctx.strokeStyle = C.blockEdge;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, cx - bw, cy - bh, bw * 2, bh * 2, rPx * 0.22);
+  ctx.fill();
+  ctx.stroke();
+  // Soğutma suyu kanalları (süsleme)
+  if (detail) {
+    ctx.fillStyle = 'rgba(80,150,255,0.12)';
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + sx * bw * 0.78, cy + sy * bh * 0.72, rPx * 0.08, rPx * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Portlar (sol): emme üstte, egzoz altta
+  const portIn = P(housingPoint((290 * Math.PI) / 180, 1, e));
+  const portEx = P(housingPoint((250 * Math.PI) / 180, 1, e));
+  const fIn = faces.find(f => f && strokeIndex(f.alpha) === 0);
+  const fEx = faces.find(f => f && strokeIndex(f.alpha) === 3);
+  const inOpen = fIn ? intakeLift(engine.valves, fIn.alpha) / engine.valves.intakeLift : 0;
+  const exOpen = fEx ? exhaustLift(engine.valves, fEx.alpha) / engine.valves.exhaustLift : 0;
+  const portH = rPx * 0.14;
+  ctx.fillStyle = `rgba(59,139,255,${0.25 + 0.6 * inOpen})`;
+  ctx.fillRect(cx - bw - 2, portIn[1] - portH / 2, portIn[0] - (cx - bw) + 6, portH);
+  ctx.fillStyle = `rgba(154,165,177,${0.25 + 0.6 * exOpen})`;
+  ctx.fillRect(cx - bw - 2, portEx[1] - portH / 2, portEx[0] - (cx - bw) + 6, portH);
+  anchors.emme = [cx - bw + 6, portIn[1]];
+  anchors.egzoz = [cx - bw + 6, portEx[1]];
+
+  // İç yüzey (epitrokoid)
+  ctx.beginPath();
+  for (let i = 0; i <= 180; i++) {
+    const [x, y] = P(housingPoint((i / 180) * Math.PI * 2, 1, e));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#0b0f14';
+  ctx.fill();
+  ctx.strokeStyle = '#9aa7b5';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  anchors.gövde = P(housingPoint(Math.PI * 0.18, 1, e));
+
+  // Odacıklar
+  const centers = [];
+  faces.forEach((f, j) => {
+    if (!f) return;
+    const st = strokeIndex(f.alpha);
+    const poly = chamberPolygon(phi, j, 1, e, 30).map(P);
+    ctx.beginPath();
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    const since = wrap(f.alpha - 360, 720);
+    let col = STROKES[st].color;
+    ctx.globalAlpha = 0.7;
+    if (running && st === 2 && since < 120) { col = '#ff7a3c'; ctx.globalAlpha = 0.9 - 0.4 * (since / 120) * (1 - load * 0.3); }
+    if (!running && st === 2) ctx.globalAlpha = 0.35;
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (f.cyl === selected) { ctx.strokeStyle = '#4fb3ff'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    const [mx, my] = polygonCentroid(poly);
+    centers.push({ cyl: f.cyl, x: mx, y: my });
+  });
+
+  // Bujiler (sağ, ψ = 90° ± 14°)
+  for (const d of [76, 104]) {
+    const [hx, hy] = P(housingPoint((d * Math.PI) / 180, 1, e));
+    ctx.fillStyle = '#d8dee6';
+    ctx.fillRect(hx + 2, hy - rPx * 0.025, rPx * 0.2, rPx * 0.05);
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(hx + rPx * 0.2, hy - rPx * 0.04, rPx * 0.1, rPx * 0.08);
+  }
+  anchors.buji = P(housingPoint((76 * Math.PI) / 180, 1, e)).map((v, i) => (i === 0 ? v + rPx * 0.2 : v));
+  // Kıvılcım
+  const firing = faces.find(f => f && wrap(f.alpha - 345, 720) < 25);
+  if (running && firing && load > 0) {
+    const [hx, hy] = P(housingPoint(Math.PI / 2, 1, e));
+    const g = ctx.createRadialGradient(hx - rPx * 0.05, hy, 0, hx - rPx * 0.05, hy, rPx * 0.28);
+    g.addColorStop(0, 'rgba(255,250,200,0.95)');
+    g.addColorStop(1, 'rgba(255,200,80,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(hx - rPx * 0.05, hy, rPx * 0.28, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Rotor
+  const { center, apexes } = rotorState(phi, 1, e);
+  ctx.beginPath();
+  const A0 = P(apexes[0]);
+  ctx.moveTo(A0[0], A0[1]);
+  for (let j = 0; j < 3; j++) {
+    const a = apexes[j];
+    const b = apexes[(j + 1) % 3];
+    const c = P(flankControl(a, b, center));
+    const B = P(b);
+    ctx.quadraticCurveTo(c[0], c[1], B[0], B[1]);
+  }
+  ctx.closePath();
+  const rc = P(center);
+  const grd = ctx.createRadialGradient(rc[0], rc[1], rPx * 0.1, rc[0], rc[1], rPx);
+  grd.addColorStop(0, '#c4ccd6');
+  grd.addColorStop(1, '#8f9bab');
+  ctx.fillStyle = grd;
+  ctx.fill();
+  ctx.strokeStyle = C.rotorEdge;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Yanma girintileri (her yüzde)
+  for (let j = 0; j < 3; j++) {
+    const a = apexes[j];
+    const b = apexes[(j + 1) % 3];
+    const c = flankControl(a, b, center);
+    const m = [(a[0] + b[0]) / 4 + c[0] / 2, (a[1] + b[1]) / 4 + c[1] / 2];
+    const q = P([center[0] + (m[0] - center[0]) * 0.93, center[1] + (m[1] - center[1]) * 0.93]);
+    ctx.fillStyle = 'rgba(40,48,60,0.55)';
+    ctx.beginPath(); ctx.ellipse(q[0], q[1], rPx * 0.1, rPx * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // Apeks contaları
+  apexes.forEach(a => {
+    const [x, y] = P(a);
+    ctx.fillStyle = '#ffd36b';
+    ctx.beginPath(); ctx.arc(x, y, Math.max(2, rPx * 0.03), 0, Math.PI * 2); ctx.fill();
+  });
+  anchors.apeks = P(apexes[0]);
+  anchors.rotor = P([center[0] + (apexes[1][0] - center[0]) * 0.55, center[1] + (apexes[1][1] - center[1]) * 0.55]);
+  // Rotor iç dişlisi (3e) ve sabit dişli (2e): dişli oranı 3:2
+  ctx.strokeStyle = '#5d6b7c';
+  ctx.lineWidth = Math.max(2, rPx * 0.03);
+  ctx.beginPath(); ctx.arc(rc[0], rc[1], rPx * 3 * e, 0, Math.PI * 2); ctx.stroke();
+  if (detail) gearTeeth(ctx, rc[0], rc[1], rPx * 3 * e, 30, -phi / 3, '#5d6b7c', -1);
+  const o = P([0, 0]);
+  ctx.fillStyle = C.gear;
+  ctx.beginPath(); ctx.arc(o[0], o[1], rPx * 2 * e, 0, Math.PI * 2); ctx.fill();
+  if (detail) gearTeeth(ctx, o[0], o[1], rPx * 2 * e, 20, 0, C.gear, 1);
+  anchors.sabit = [o[0] - rPx * 2 * e * 0.7, o[1] + rPx * 2 * e * 0.7];
+  // Eksantrik mil: ana mil + eksantrik lob
+  ctx.fillStyle = '#56657a';
+  ctx.beginPath(); ctx.arc(rc[0], rc[1], rPx * 1.55 * e, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = C.shaft;
+  ctx.beginPath(); ctx.arc(o[0], o[1], rPx * 0.85 * e, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ff9f43';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(rc[0], rc[1]); ctx.stroke();
+  anchors.mil = [o[0], o[1]];
+  return { centers, anchors };
+}
+
+function gearTeeth(ctx, x, y, r, n, rot, color, dir) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const a = rot * (Math.PI / 180) + (i / n) * Math.PI * 2;
+    const ix = x + Math.cos(a) * r;
+    const iy = y + Math.sin(a) * r;
+    ctx.beginPath();
+    ctx.arc(ix + Math.cos(a) * dir * 1.5, iy + Math.sin(a) * dir * 1.5, Math.max(1, r * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// Ana kesit: seçili odacığın bulunduğu rotor büyük çizilir
+function drawWankelSection(view, engine, { globalDeg, cylNo, cycle, showLabels = true, running = true, load = 1 }) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const row = engine.rows.find(r => r.cyl.includes(cylNo)) || engine.rows[0];
+  const { phi, faces } = rotorFaces(engine, row, globalDeg);
+  const sel = faces.find(f => f && f.cyl === cylNo) || faces[0];
+  const labelSpace = showLabels ? Math.min(240, W * 0.36) : 20;
+  const rPx = Math.min((H - 120) / 2 / 1.45, (W - labelSpace) / 2 / 1.25);
+  const cx = W / 2 + (showLabels ? 10 : 0);
+  const cy = 46 + (H - 46) / 2;
+  const ld = running ? load : 0;
+  const { anchors } = drawUnit(ctx, cx, cy, rPx, { phi, faces, selected: cylNo, running, load: ld, engine });
+
+  if (showLabels) {
+    const items = [
+      ['emme', 'Emme portu', 'L'], ['egzoz', 'Egzoz portu', 'L'], ['mil', 'Eksantrik mil', 'L'], ['sabit', 'Sabit dişli', 'L'],
+      ['gövde', 'Epitrokoid gövde', 'R'], ['buji', 'Bujiler (2)', 'R'], ['rotor', 'Rotor', 'R'], ['apeks', 'Apeks contası', 'R'],
+    ];
+    ctx.font = `${W < 520 ? 10 : 12}px system-ui, sans-serif`;
+    ctx.lineWidth = 1;
+    const placed = { L: [], R: [] };
+    const sorted = items.filter(it => anchors[it[0]]).sort((a, b) => anchors[a[0]][1] - anchors[b[0]][1]);
+    for (const [key, text, side] of sorted) {
+      const [ax, ay] = anchors[key];
+      let ly = Math.max(52, ay);
+      for (const py of placed[side]) if (Math.abs(ly - py) < 17) ly = py + 17;
+      placed[side].push(ly);
+      const tw = ctx.measureText(text).width;
+      const tx = side === 'L' ? 8 : W - 8 - tw;
+      const lx = side === 'L' ? 8 + tw + 4 : W - 8 - tw - 4;
+      ctx.strokeStyle = 'rgba(201,212,223,0.45)';
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ax, ay); ctx.stroke();
+      ctx.fillStyle = 'rgba(201,212,223,0.9)';
+      ctx.beginPath(); ctx.arc(ax, ay, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.label;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, tx, ly);
+    }
+  }
+
+  // Üst bilgi şeridi
+  const st = STROKES[strokeIndex(sel.alpha)];
+  ctx.fillStyle = 'rgba(13,17,23,0.8)';
+  ctx.fillRect(0, 0, W, 38);
+  ctx.fillStyle = st.color;
+  ctx.fillRect(0, 36, W, 2);
+  const narrow = W < 560;
+  ctx.font = `700 ${narrow ? 13 : 15}px system-ui, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  const head = `${row.label || 'Rotor'} · odacık ${cylNo}`;
+  ctx.fillText(head, 10, 19);
+  ctx.fillStyle = st.color;
+  ctx.fillText(st.name.toLocaleUpperCase('tr'), 18 + ctx.measureText(head).width, 19);
+  ctx.font = `${narrow ? 11 : 12}px system-ui, sans-serif`;
+  ctx.fillStyle = C.muted;
+  ctx.textAlign = 'right';
+  const Pbar = cycle ? cycle.P[Math.floor(sel.alpha) % 720] / 1e5 : 1;
+  ctx.fillText(narrow ? `α ${fmt(sel.alpha, 0)}° · ${fmt(Pbar, 1)} bar` : `Çevrim açısı ${fmt(sel.alpha, 0)}° · Mil ${fmt(phi % 360, 0)}° · P = ${fmt(Pbar, 1)} bar`, W - 10, 19);
+  drawCycleDial(ctx, W - 50, H - 50, 38, sel.alpha);
+  ctx.save();
+  ctx.font = '10px system-ui, sans-serif';
+  ctx.fillStyle = C.muted;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('Rotor 1 tur = eksantrik mil 3 tur · her yüz 1 çevrim', 8, H - 6);
+  ctx.restore();
+}
+
+// Dizilim görünümü: iki rotor yan yana. Dönen: tıklama kutuları [{cyl, x, y, w, h}]
+function drawWankelLayout(view, engine, { globalDeg, selected }) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const n = engine.rows.length;
+  const cellW = W / n;
+  const rPx = Math.min((H - 30) / 2 / 1.35, cellW / 2 / 1.3);
+  const boxes = [];
+  engine.rows.forEach((row, i) => {
+    const cx = cellW * (i + 0.5);
+    const cy = H / 2 + 8;
+    const { phi, faces } = rotorFaces(engine, row, globalDeg);
+    const { centers } = drawUnit(ctx, cx, cy, rPx, { phi, faces, selected, running: true, load: 1, engine, detail: false });
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = C.muted;
+    ctx.fillText(`${row.label} — mil ${fmt(phi % 360, 0)}°`, cx, 2);
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    centers.forEach(c => {
+      ctx.fillStyle = c.cyl === selected ? '#4fb3ff' : '#fff';
+      ctx.fillText(String(c.cyl), c.x, c.y);
+      boxes.push({ cyl: c.cyl, x: c.x - rPx * 0.35, y: c.y - rPx * 0.35, w: rPx * 0.7, h: rPx * 0.7 });
+    });
+  });
+  return boxes;
 }
 
 };
@@ -2945,11 +4153,164 @@ function loadForManifoldPressure(engine, rpm, map) {
 }
 
 };
+__defs["src/engine/electric.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "baseSpeedRpm", { enumerable: true, get: () => baseSpeedRpm });
+Object.defineProperty(__exports, "motorTorqueLimit", { enumerable: true, get: () => motorTorqueLimit });
+Object.defineProperty(__exports, "regenTorqueLimit", { enumerable: true, get: () => regenTorqueLimit });
+Object.defineProperty(__exports, "commandedTorque", { enumerable: true, get: () => commandedTorque });
+Object.defineProperty(__exports, "motorLosses", { enumerable: true, get: () => motorLosses });
+Object.defineProperty(__exports, "motorOperatingPoint", { enumerable: true, get: () => motorOperatingPoint });
+Object.defineProperty(__exports, "phaseCurrents", { enumerable: true, get: () => phaseCurrents });
+Object.defineProperty(__exports, "statorFieldVector", { enumerable: true, get: () => statorFieldVector });
+Object.defineProperty(__exports, "K_COPPER", { enumerable: true, get: () => K_COPPER });
+Object.defineProperty(__exports, "K_IRON", { enumerable: true, get: () => K_IRON });
+Object.defineProperty(__exports, "K_FRICTION", { enumerable: true, get: () => K_FRICTION });
+Object.defineProperty(__exports, "TORQUE_CONSTANT", { enumerable: true, get: () => TORQUE_CONSTANT });
+// Elektrik motoru (kalıcı mıknatıslı senkron motor, PMSM) modeli (DOM'suz).
+//  - Temel devir: ω_b = P_maks / T_maks
+//  - Sabit tork bölgesi (ω ≤ ω_b): T_sınır = T_maks  (akım sınırı)
+//  - Sabit güç bölgesi (ω > ω_b): T_sınır = P_maks / ω  (gerilim sınırı, alan zayıflatma)
+//  - Rejeneratif fren: T_rejen = min(T_rejen_maks, P_rejen_maks / ω), çok düşük devirde azalır
+//  - Kayıplar: bakır k_c·T² + demir k_i·ω^1,5 + sürtünme k_f·ω + inverter (%1·|P| + 200 W)
+//  - Elektriksel frekans: f_e = p · n / 60 (p: kutup çifti sayısı)
+//  - 3 faz akım: i_a = I·cos(θ_e), i_b = I·cos(θ_e − 120°), i_c = I·cos(θ_e − 240°)
+const { rpmToRadS, clamp, TAU } = __require("src/core/math.js");
+
+const K_COPPER = 0.052; // W/(Nm)²
+const K_IRON = 0.141; // W/(rad/s)^1,5
+const K_FRICTION = 1.0; // W/(rad/s)
+const TORQUE_CONSTANT = 0.69; // Nm/A (faz akımı tepe değeri başına, temsili)
+
+function baseSpeedRpm(m) {
+  return (m.peakPowerKw * 1000) / rpmToRadS(1) / m.peakTorque;
+}
+
+function motorTorqueLimit(m, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  if (w < 1e-6) return m.peakTorque;
+  return Math.min(m.peakTorque, (m.peakPowerKw * 1000) / w);
+}
+
+function regenTorqueLimit(m, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  const fade = clamp(Math.abs(rpm) / 300, 0, 1); // çok düşük devirde rejenerasyon söner
+  if (w < 1e-6) return 0;
+  return Math.min(m.regenTorque, (m.regenPowerKw * 1000) / w) * fade;
+}
+
+// pedal: −1 (tam rejeneratif fren) … +1 (tam gaz)
+function commandedTorque(m, rpm, pedal) {
+  const u = clamp(pedal, -1, 1);
+  return u >= 0 ? u * motorTorqueLimit(m, rpm) : u * regenTorqueLimit(m, rpm);
+}
+
+function motorLosses(m, torque, rpm) {
+  const w = rpmToRadS(Math.abs(rpm));
+  const copper = K_COPPER * torque * torque;
+  const iron = K_IRON * w ** 1.5;
+  const friction = K_FRICTION * w;
+  const pMech = torque * w;
+  const inverter = Math.abs(torque) > 0.5 || w > 1 ? 0.01 * Math.abs(pMech) + 200 : 0;
+  return { copper, iron, friction, inverter, total: copper + iron + friction + inverter };
+}
+
+// Çalışma noktası: mekanik güç, batarya gücü, verim, akımlar.
+function motorOperatingPoint(m, rpm, pedal) {
+  const torque = commandedTorque(m, rpm, pedal);
+  const w = rpmToRadS(rpm);
+  const pMech = torque * w; // + motor, − jeneratör
+  const loss = motorLosses(m, torque, rpm);
+  const pBattery = pMech + loss.total; // bataryadan çekilen (+) / bataryaya giden (−)
+  let efficiency = 0;
+  if (pMech > 1) efficiency = pMech / pBattery;
+  else if (pMech < -1) efficiency = pBattery < 0 ? -pBattery / -pMech : 0;
+  const base = baseSpeedRpm(m);
+  return {
+    rpm,
+    torque,
+    pMech,
+    pBattery,
+    loss,
+    efficiency,
+    batteryCurrent: pBattery / m.batteryV,
+    phaseCurrent: Math.abs(torque) / TORQUE_CONSTANT,
+    elecFreq: (m.polePairs * Math.abs(rpm)) / 60,
+    region: Math.abs(rpm) <= base ? 'sabittork' : 'sabitguc',
+    regen: pMech < -1,
+  };
+}
+
+// Faz akımları. thetaMech: rotor mekanik açısı [rad]. Motor modunda akım vektörü rotor akısının
+// 90° (elektriksel) önündedir; rejeneratif modda 90° gerisindedir.
+function phaseCurrents(m, thetaMech, current, regen = false) {
+  const thetaE = m.polePairs * thetaMech + (regen ? -Math.PI / 2 : Math.PI / 2);
+  return {
+    thetaE,
+    a: current * Math.cos(thetaE),
+    b: current * Math.cos(thetaE - TAU / 3),
+    c: current * Math.cos(thetaE - (2 * TAU) / 3),
+  };
+}
+
+// Üç bobinin manyetik alan vektörlerinin toplamı (elektriksel açı düzleminde).
+// Bobin eksenleri 0°, 120°, 240°. Sonuç: büyüklük 1,5·I, açı θ_e → dönen alan.
+function statorFieldVector(ia, ib, ic) {
+  const x = ia + ib * Math.cos(TAU / 3) + ic * Math.cos((2 * TAU) / 3);
+  const y = ib * Math.sin(TAU / 3) + ic * Math.sin((2 * TAU) / 3);
+  return { x, y, mag: Math.hypot(x, y), angle: Math.atan2(y, x) };
+}
+
+};
+__defs["src/engine/hybrid.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "assistTorque", { enumerable: true, get: () => assistTorque });
+Object.defineProperty(__exports, "regenTorque", { enumerable: true, get: () => regenTorque });
+Object.defineProperty(__exports, "electricPower", { enumerable: true, get: () => electricPower });
+Object.defineProperty(__exports, "updateSoc", { enumerable: true, get: () => updateSoc });
+Object.defineProperty(__exports, "HYBRID_EFF", { enumerable: true, get: () => HYBRID_EFF });
+Object.defineProperty(__exports, "SOC_MIN", { enumerable: true, get: () => SOC_MIN });
+Object.defineProperty(__exports, "SOC_MAX", { enumerable: true, get: () => SOC_MAX });
+// Paralel hibrit: krank miline bağlı elektrik motoru (DOM'suz).
+//  - Gaz pedalıyla destek torku: T_EM = gaz · T_sınır(n) · f(SOC)   (SOC düşükse destek azalır)
+//  - Yavaşlarken/frende rejeneratif tork: T_rejen = −oran · T_rejen_sınır(n)
+//  - Batarya: dE/dt = −P_elektrik;  motor modunda P_elek = T·ω/η, jeneratör modunda P_elek = T·ω·η
+const { clamp, rpmToRadS } = __require("src/core/math.js");
+const { motorTorqueLimit, regenTorqueLimit } = __require("src/engine/electric.js");
+
+const HYBRID_EFF = 0.9; // motor + inverter + batarya toplam verimi (temsili, tek yön)
+const SOC_MIN = 0.2; // bu doluluk altında destek kademeli kesilir
+const SOC_MAX = 0.9; // bu doluluk üstünde rejenerasyon kesilir
+
+function assistTorque(h, rpm, throttle, soc = 0.6) {
+  if (rpm > h.maxRpm) return 0;
+  const f = clamp((soc - SOC_MIN * 0.5) / (SOC_MIN * 0.5), 0, 1);
+  return clamp(throttle, 0, 1) * motorTorqueLimit(h, rpm) * f;
+}
+
+// demand: 0…1 (motor freni/fren pedalı isteği) → negatif tork
+function regenTorque(h, rpm, demand, soc = 0.6) {
+  const f = clamp((SOC_MAX + 0.05 - soc) / 0.05, 0, 1);
+  return -clamp(demand, 0, 1) * regenTorqueLimit(h, rpm) * f;
+}
+
+// Elektriksel güç [W] (pozitif: bataryadan çekilen)
+function electricPower(torque, rpm) {
+  const pm = torque * rpmToRadS(rpm);
+  return pm >= 0 ? pm / HYBRID_EFF : pm * HYBRID_EFF;
+}
+
+// Yeni doluluk oranı
+function updateSoc(h, soc, torque, rpm, dt) {
+  const eJ = h.batteryKwh * 3.6e6;
+  return clamp(soc - (electricPower(torque, rpm) * dt) / eJ, 0, 1);
+}
+
+};
 __defs["src/ui/pages/enginePage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createEnginePage", { enumerable: true, get: () => createEnginePage });
 // MOTOR sayfası (içten yanmalı motorlar): kesit, silindir dizilimi, ateşleme sırası,
 // göstergeler ve grafikler (P-V, P-α, tork/güç, anlık tork). Motor bir dinamometrede
 // çalışıyormuş gibi düşünülür: devri kullanıcı seçer, gaz pedalı yükü (torku) belirler.
+const { feedSound } = __require("src/ui/soundControl.js");
 const { h, setText } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -2961,11 +4322,13 @@ const { drawGauge } = __require("src/render/gauge.js");
 const { drawEngineSection } = __require("src/render/engineSection.js");
 const { drawEngineLayout } = __require("src/render/engineLayout.js");
 const { drawBoost } = __require("src/render/boost.js");
+const { drawWankelSection, drawWankelLayout } = __require("src/render/wankelSection.js");
 const { geometryOf, engineOperatingPoint, fullLoadTorque, brakeTorque, powerKw, maxManifoldPressure } = __require("src/engine/torqueModel.js");
 const { computeCycle, pressureAt, R_AIR } = __require("src/engine/cycle.js");
 const { gasTorque, inertiaTorque, meanPistonSpeed, cylinderVolume } = __require("src/engine/kinematics.js");
 const { cylinderOffsets, cycleAngle, strokeIndex, firingStatus, firingInterval, STROKES } = __require("src/engine/firing.js");
 const { intakeLift, exhaustLift } = __require("src/engine/valves.js");
+const { assistTorque } = __require("src/engine/hybrid.js");
 
 const SPEEDS = [
   { value: 1, label: '×1', title: 'Gerçek hız' },
@@ -2974,7 +4337,7 @@ const SPEEDS = [
   { value: 0.005, label: '×1/200' },
 ];
 
-const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])' };
+const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])', boxer: '[[boxer|Boxer]] (karşılıklı)', wankel: '[[wankel|Wankel]] (döner, pistonsuz)' };
 const ASP_NAME = {
   turbo: 'Turbo ([[turbo]])', supercharger: 'Mekanik kompresör ([[kompresor]])', na: 'Yok — [[atmosferik]]',
 };
@@ -2982,6 +4345,9 @@ const ASP_NAME = {
 function createEnginePage(engine) {
   const geo = geometryOf(engine);
   const offsets = cylinderOffsets(engine);
+  const isW = engine.type === 'wankel';
+  const csr = engine.cycleShaftRatio || 1; // Wankel: mil açısı = 1,5 × çevrim açısı
+  const unitName = isW ? 'odacık' : 'silindir';
   const S = {
     rpm: Math.max(engine.idleRpm, 1500),
     load: 0.6,
@@ -3015,7 +4381,8 @@ function createEnginePage(engine) {
     const single = new Float64Array(720);
     for (let a = 0; a < 720; a++) {
       const th = degToRad(a);
-      single[a] = gasTorque(geo, th, cycle.P[a]) + (S.inertia ? inertiaTorque(geo, th, omega) : 0);
+      // Wankel: çevrim açısındaki tork × dα/dφ (= 1/1,5) → eksantrik mil torku
+      single[a] = (gasTorque(geo, th, cycle.P[a]) + (S.inertia ? inertiaTorque(geo, th, omega) : 0)) / csr;
     }
     const sum = new Float64Array(720);
     for (let g = 0; g < 720; g++) {
@@ -3067,7 +4434,7 @@ function createEnginePage(engine) {
     ui.ignBtn = h('button', { type: 'button', class: 'btn primary', title: 'Kontak (K)' }, '▶ Motoru çalıştır');
     ui.ignBtn.addEventListener('click', toggleEngine);
     const cylOpts = [...engine.firingOrder].sort((a, b) => a - b).map(c => ({ value: c, label: String(c) }));
-    ui.cylSel = segmented({ options: cylOpts, value: S.cyl, onChange: v => { S.cyl = v; }, label: 'Kesitte gösterilen silindir' });
+    ui.cylSel = segmented({ options: cylOpts, value: S.cyl, onChange: v => { S.cyl = v; }, label: isW ? 'Kesitte gösterilen odacık (rotor yüzü)' : 'Kesitte gösterilen silindir' });
     const toggles = h('div', { class: 'ctrl', style: { flex: '1 1 260px' } },
       h('span', { class: 'lbl' }, 'Görünüm'),
       h('div', { class: 'btn-row' },
@@ -3081,7 +4448,7 @@ function createEnginePage(engine) {
         'İpucu: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım. Motor bir [[dinamometre]] üzerindeymiş gibi: devri sen seçersin, gaz pedalı torku belirler.') })));
 
     // ---------- Kesit + sağ sütun ----------
-    const secCard = card({ title: 'Kesit görünümü', hint: 'Gerçek ölçülerle (çap, strok, biyel)' });
+    const secCard = card({ title: 'Kesit görünümü', hint: isW ? 'Rotor, [[epitrokoid]] gövde içinde döner' : 'Gerçek ölçülerle (çap, strok, biyel)' });
     const sectionView = createCanvas(secCard, { aspect: 0.72, minHeight: 440, maxHeight: 900 });
     secCard.appendChild(legend(STROKES.map(s => [s.color, s.name])));
 
@@ -3118,9 +4485,9 @@ function createEnginePage(engine) {
     ui.fireText = h('p', { style: { margin: '6px 0 0', fontSize: '13px' } });
     fireCard.appendChild(ui.chips);
     fireCard.appendChild(ui.fireText);
-    const layoutView = createCanvas(fireCard, { height: Math.min(330, 70 + engine.rows.length * 85), minWidth: 340 });
+    const layoutView = createCanvas(fireCard, { height: isW ? 220 : Math.min(330, 70 + engine.rows.length * 85), minWidth: 340 });
     layoutView.canvas.style.cursor = 'pointer';
-    layoutView.canvas.title = 'Kesitte göstermek için bir silindire tıkla';
+    layoutView.canvas.title = `Kesitte göstermek için bir ${unitName}a tıkla`;
     layoutView.canvas.addEventListener('click', e => {
       const r = layoutView.canvas.getBoundingClientRect();
       const x = e.clientX - r.left;
@@ -3129,7 +4496,8 @@ function createEnginePage(engine) {
       if (hit) { S.cyl = hit.cyl; ui.cylSel.set(hit.cyl); }
     });
     fireCard.appendChild(h('p', { style: { margin: '6px 0 0', fontSize: '12px', color: 'var(--muted)' } },
-      'Renkler her silindirin o anki zamanını gösterir. Bir silindire tıklayarak kesitte göster.'));
+      isW ? 'Her rotorun 3 yüzü 3 ayrı odacıktır; renkler o anki zamanı gösterir. Bir odacığa tıklayarak kesitte göster.'
+        : 'Renkler her silindirin o anki zamanını gösterir. Bir silindire tıklayarak kesitte göster.'));
 
     root.appendChild(h('div', { class: 'grid grid-main', style: { marginTop: '14px' } },
       secCard,
@@ -3143,16 +4511,31 @@ function createEnginePage(engine) {
     const pvCard = card({ title: '[[pv|P-V diyagramı]]', hint: 'Döngünün alanı = bir çevrimdeki iş' });
     const pvView = createCanvas(pvCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
     pvCard.appendChild(legend([...STROKES.map(s => [s.color, s.name])]));
-    const paCard = card({ title: 'Silindir basıncı – krank açısı', hint: 'Taralı: supap kalkması' });
+    const paCard = card({ title: isW ? 'Odacık basıncı – çevrim açısı' : 'Silindir basıncı – krank açısı', hint: isW ? 'Taralı: port açıklığı' : 'Taralı: supap kalkması' });
     const paView = createCanvas(paCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
-    paCard.appendChild(legend([['#ff8a5c', 'Basınç'], ['#3b8bff', 'Emme supabı'], ['#9aa5b1', 'Egzoz supabı'], ['#fff6a8', engine.type === 'diesel' ? 'Püskürtme' : 'Kıvılcım']]));
+    paCard.appendChild(legend([['#ff8a5c', 'Basınç'], ['#3b8bff', isW ? 'Emme portu açıklığı' : 'Emme supabı'], ['#9aa5b1', isW ? 'Egzoz portu açıklığı' : 'Egzoz supabı'], ['#fff6a8', engine.type === 'diesel' ? 'Püskürtme' : 'Kıvılcım']]));
     const tqCard = card({ title: '[[tork|Tork]] ve [[guc|güç]] eğrisi', hint: 'Düz: tam gaz · kesikli: şu anki gaz' });
     const tqView = createCanvas(tqCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
     tqCard.appendChild(legend([['#4fb3ff', 'Tork (sol eksen)'], ['#ff9f43', 'Güç (sağ eksen)'], ['#ffffff', 'Çalışma noktası']]));
-    const itCard = card({ title: '[[anliktork|Anlık krank torku]]', hint: 'Tüm silindirlerin toplamı' });
+    const itCard = card({ title: isW ? '[[anliktork|Anlık eksantrik mil torku]]' : '[[anliktork|Anlık krank torku]]', hint: isW ? 'Tüm odacıkların toplamı' : 'Tüm silindirlerin toplamı' });
     const itView = createCanvas(itCard, { aspect: 1.45, minHeight: 240, maxHeight: 420 });
     itCard.appendChild(legend([['#7ee0c3', 'Toplam'], ['rgba(255,138,92,0.7)', `Tek silindir (${S.cyl})`], ['#e6edf3', 'Ortalama']]));
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, pvCard, paCard, tqCard, itCard));
+
+    // ---------- Hibrit ----------
+    let hyView = null;
+    if (engine.hybrid) {
+      const hy = engine.hybrid;
+      const hyCard = card({ title: '[[hibrit|Hibrit]]: benzinli motor + elektrik motoru', hint: 'İki tork aynı milde toplanır' });
+      hyView = createCanvas(hyCard, { aspect: 2.4, minHeight: 220, maxHeight: 360 });
+      hyCard.appendChild(legend([['#4fb3ff', 'Benzinli motor (tam gaz)'], ['#7ee0c3', 'Elektrik motoru (en çok)'], ['#ffd36b', 'Toplam'], ['#ffffff', 'Şu anki gazda toplam']]));
+      hyCard.appendChild(h('p', { class: 'info', style: { marginTop: '8px' }, html: rich(
+        `Elektrik motoru (${hy.peakPowerKw} kW, ${hy.peakTorque} Nm) sıfır devirden itibaren tam tork verir; benzinli motorun zayıf olduğu düşük devirde ` +
+        `toplam torku neredeyse ikiye katlar. Frenlerken ve yavaşlarken elektrik motoru jeneratör olur ve en çok ${hy.regenPowerKw} kW ile ` +
+        `${fmt(hy.batteryKwh, 1)} kWh'lik bataryayı şarj eder ([[rejen|rejeneratif fren]]). BİRLİKTE sayfasında bataryanın dolup boşalmasını görebilirsin.`) }));
+      root.appendChild(h('div', { class: 'grid', style: { marginTop: '14px' } }, hyCard));
+      charts.hy = new Chart(hyView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
+    }
 
     // ---------- Bilgi ----------
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
@@ -3163,7 +4546,9 @@ function createEnginePage(engine) {
         '<b>P-V diyagramı:</b> Sıkıştırma ve genleşme [[politropik]] (P·Vⁿ = sabit), yanma [[wiebe]] eğrisiyle hesaplanır. ' +
         'Büyük döngünün alanı iş, altta kalan küçük döngü [[pompalama]] kaybıdır (gazı azaltınca büyür).<br>' +
         '<b>Tork-güç:</b> P = T·ω. Tork eğrisi temsili üretici verisidir; çevrim modeli bu torku verecek şekilde ayarlanır.<br>' +
-        '<b>Anlık tork:</b> Her silindirin gaz kuvveti × dx/dθ toplamı. Silindir sayısı arttıkça dalgalanma azalır.'))));
+        '<b>Anlık tork:</b> Her silindirin gaz kuvveti × dx/dθ toplamı. Silindir sayısı arttıkça dalgalanma azalır.' +
+        (isW ? '<br><b>Wankel modeli:</b> Her rotor yüzü ayrı bir odacıktır (2 rotor × 3 = 6 odacık). Bir odacığın 4 zamanı eksantrik milin 3 turunda (1080°) tamamlanır; ' +
+          'bu yüzden grafikler "çevrim açısı" (0–720°) ile çizilir ve mil torku = odacık torku × 2/3 olur.' : '')))));
 
     // Grafik nesneleri
     charts.pv = new Chart(pvView, { xLabel: 'Hacim V [cm³]', yLabel: 'Basınç P [bar]', yTickFormat: v => fmt(v, v < 1 ? 1 : 0) });
@@ -3173,9 +4558,10 @@ function createEnginePage(engine) {
       y2TickFormat: v => (v <= 12 ? fmt(v, 0) : ''),
     });
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]', y2Label: 'Güç [kW]', y2Min: 0, y2Max: 1 });
-    charts.it = new Chart(itView, { xLabel: 'Krank açısı [°]', yLabel: 'Tork [Nm]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
+    charts.it = new Chart(itView, { xLabel: isW ? 'Çevrim açısı α [°]  (mil açısı = 1,5·α)' : 'Krank açısı [°]', yLabel: 'Tork [Nm]', xMin: 0, xMax: 720, xTicks: [0, 90, 180, 270, 360, 450, 540, 630, 720] });
 
     views = [sectionView, gaugeView, boostView, layoutView, pvView, paView, tqView, itView];
+    if (hyView) views.push(hyView);
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
     keyHandler = e => {
@@ -3201,12 +4587,13 @@ function createEnginePage(engine) {
       if (S.crankT > (engine.type === 'diesel' ? 1.4 : 0.8)) S.eng = 'run';
     } else if (S.eng === 'run') S.rpmNow += (S.rpm - S.rpmNow) * Math.min(1, dt / 0.4);
     else S.rpmNow = Math.max(0, S.rpmNow - dt * Math.max(300, S.rpmNow * 1.5));
+    feedSound(engine, { rpm: S.rpmNow, load: S.eng === 'run' ? S.load : 0, throttle: S.load, state: S.eng, boost: engine.boostBar && op ? op.boostBar / engine.boostBar : 0 });
     if (ui.ignBtn) {
       const t = S.eng === 'run' ? '■ Motoru durdur' : S.eng === 'crank' ? '… Marş çeviriyor' : '▶ Motoru çalıştır';
       if (ui.ignBtn.textContent !== t) { ui.ignBtn.textContent = t; ui.ignBtn.classList.toggle('danger', S.eng === 'run'); ui.ignBtn.classList.toggle('primary', S.eng !== 'run'); }
     }
     if (!S.paused) {
-      S.deg = wrap(S.deg + (S.rpmNow / 60) * 360 * dt * S.speed, 720);
+      S.deg = wrap(S.deg + ((S.rpmNow / 60) * 360 * dt * S.speed) / csr, 720);
       const boostFrac = engine.aspiration === 'na' ? 0 : clamp(op.boostBar / engine.boostBar, 0, 1);
       const spin = S.eng !== 'run' ? S.rpmNow * 2.5 : engine.aspiration === 'supercharger' ? S.rpmNow * 2.5 : 30000 + 170000 * Math.sqrt(boostFrac);
       S.turboAngle += (spin / 60) * Math.PI * 2 * dt * S.speed * (engine.aspiration === 'supercharger' || S.eng !== 'run' ? 1 : 0.05);
@@ -3216,8 +4603,13 @@ function createEnginePage(engine) {
   function draw() {
     if (!cycle) return;
     const alpha = selAlpha();
-    drawEngineSection(ui.views.sectionView, engine, geo, { alpha, cycle, load: S.load, showLabels: S.labels, cylNo: S.cyl, running: S.eng === 'run' });
-    layoutBoxes = drawEngineLayout(ui.views.layoutView, engine, geo, { globalDeg: S.deg, selected: S.cyl });
+    if (isW) {
+      drawWankelSection(ui.views.sectionView, engine, { globalDeg: S.deg, cylNo: S.cyl, cycle, load: S.load, showLabels: S.labels, running: S.eng === 'run' });
+      layoutBoxes = drawWankelLayout(ui.views.layoutView, engine, { globalDeg: S.deg, selected: S.cyl });
+    } else {
+      drawEngineSection(ui.views.sectionView, engine, geo, { alpha, cycle, load: S.load, showLabels: S.labels, cylNo: S.cyl, running: S.eng === 'run' });
+      layoutBoxes = drawEngineLayout(ui.views.layoutView, engine, geo, { globalDeg: S.deg, selected: S.cyl });
+    }
     drawGauges(alpha);
     drawBoostPanel();
     updateTexts(alpha);
@@ -3225,6 +4617,29 @@ function createEnginePage(engine) {
     drawPA(alpha);
     drawTorque();
     drawInstant();
+    if (charts.hy) drawHybrid();
+  }
+
+  function drawHybrid() {
+    const ch = charts.hy;
+    const hy = engine.hybrid;
+    const rpms = [];
+    for (let n = 0; n <= engine.maxRpm; n += 50) rpms.push(n);
+    const ice = rpms.map(n => (n < engine.idleRpm ? NaN : fullLoadTorque(engine, n)));
+    const em = rpms.map(n => assistTorque(hy, n, 1));
+    const tot = rpms.map((n, i) => (Number.isNaN(ice[i]) ? em[i] : ice[i] + em[i]));
+    const now = rpms.map(n => (n < engine.idleRpm ? assistTorque(hy, n, S.load) : brakeTorque(engine, n, S.load) + assistTorque(hy, n, S.load)));
+    ch.set({ xMin: 0, xMax: engine.maxRpm, yMin: Math.min(0, ...now) * 1.1, yMax: Math.max(...tot) * 1.15 });
+    ch.render(`${S.load}`, ctx => {
+      ch.hline(ctx, 0, { color: 'rgba(139,152,165,0.5)', dash: [] });
+      ch.line(ctx, rpms, em, { color: '#7ee0c3', width: 2, fill: 'rgba(126,224,195,0.12)' });
+      ch.line(ctx, rpms.filter((n, i) => !Number.isNaN(ice[i])), ice.filter(v => !Number.isNaN(v)), { color: '#4fb3ff', width: 2 });
+      ch.line(ctx, rpms, tot, { color: '#ffd36b', width: 2.4 });
+      ch.line(ctx, rpms, now, { color: '#ffffff', width: 1.4, dash: [6, 4] });
+    }, ctx => {
+      const t = brakeTorque(engine, S.rpm, S.load) + assistTorque(hy, S.rpm, S.load);
+      ch.marker(ctx, S.rpm, t, { color: '#ffd36b', label: `${fmt(t, 0)} Nm (EM ${fmt(assistTorque(hy, S.rpm, S.load), 0)})` });
+    });
   }
 
   function drawGauges() {
@@ -3271,23 +4686,24 @@ function createEnginePage(engine) {
     ui.stats.set('eta', fmt(cycle.efficiency * 100, 1));
     ui.stats.set('lam', Number.isFinite(cycle.lambda) && cycle.lambda < 20 ? fmt(cycle.lambda, 2) : '∞ (yakıt kesik)');
     ui.stats.set('fuel', fmt(cycle.fuelMass * 1e6, 1));
-    ui.stats.set('sp', fmt(meanPistonSpeed(geo, S.rpm), 1));
+    ui.stats.set('sp', isW ? '—' : fmt(meanPistonSpeed(geo, S.rpm), 1));
 
     const fs = firingStatus(engine, S.deg);
     for (const [c, el] of Object.entries(ui.chipEls)) {
       el.classList.toggle('fire', Number(c) === fs.firing);
       el.classList.toggle('next', Number(c) === fs.next);
     }
-    setText(ui.fireText, `Şu an iş yapan (en son ateşlenen) silindir: ${fs.firing} · sıradaki: ${fs.next}. ` +
-      `Ateşleme aralığı: 720° / ${engine.cylinders} = ${fmt(firingInterval(engine), 0)}° krank açısı.`);
+    setText(ui.fireText, `Şu an iş yapan (en son ateşlenen) ${unitName}: ${fs.firing} · sıradaki: ${fs.next}. ` +
+      (isW ? `Ateşleme aralığı: 720° / ${engine.cylinders} = ${fmt(firingInterval(engine), 0)}° çevrim açısı = ${fmt(firingInterval(engine) * csr, 0)}° eksantrik mil açısı (mil her turda 2 ateşleme).`
+        : `Ateşleme aralığı: 720° / ${engine.cylinders} = ${fmt(firingInterval(engine), 0)}° krank açısı.`));
 
     const st = strokeIndex(alpha);
     const key = `${st}|${S.cyl}|${Math.round(op.map / 2e3)}|${Math.round(cycle.pMax / 1e5)}|${S.eng}`;
     if (ui.whatKey !== key) {
       ui.whatKey = key;
       const pre = S.eng === 'off' ? '<b>Motor kapalı:</b> "Motoru çalıştır" düğmesine (veya <kbd>K</kbd>) bas. Aşağıdaki grafikler motor çalışınca seçilen devir ve gazda olacak durumu gösterir.<br>'
-        : S.eng === 'crank' ? `<b>Marş:</b> Elektrikli marş motoru volanı yaklaşık 200 d/dk ile çeviriyor; ${engine.type === 'diesel' ? 'dizelde sıkıştırma sıcaklığı yakıtı tutuşturacak kadar artınca' : 'buji ateşlemeye başlayınca'} motor kendi kendine çalışır.<br>` : '';
-      ui.whatBox.innerHTML = rich(pre + strokeText(engine, st, S.cyl, op, cycle));
+        : S.eng === 'crank' ? `<b>Marş:</b> Elektrikli marş motoru ${isW ? 'eksantrik mili' : 'volanı'} yaklaşık 200 d/dk ile çeviriyor; ${engine.type === 'diesel' ? 'dizelde sıkıştırma sıcaklığı yakıtı tutuşturacak kadar artınca' : 'buji ateşlemeye başlayınca'} motor kendi kendine çalışır.<br>` : '';
+      ui.whatBox.innerHTML = rich(pre + (isW ? wankelStrokeText(engine, st, S.cyl, op, cycle) : strokeText(engine, st, S.cyl, op, cycle)));
       ui.whatBox.style.borderLeftColor = STROKES[st].color;
     }
   }
@@ -3413,8 +4829,10 @@ function checkbox(label, value, onChange, title = '') {
 }
 
 function specTable(engine, geo) {
+  if (engine.type === 'wankel') return wankelSpecTable(engine);
   const rows = [
     ['Silindir dizilimi', LAYOUT_NAME[engine.layout] + (engine.bankAngle ? ` — ${engine.bankAngle}°` : '')],
+    ...(engine.hybrid ? [['[[hibrit|Hibrit]] elektrik motoru', `${fmt(engine.hybrid.peakPowerKw, 0)} kW / ${fmt(engine.hybrid.peakTorque, 0)} Nm, batarya ${fmt(engine.hybrid.batteryKwh, 1)} kWh (${engine.hybrid.batteryV} V)`]] : []),
     ['Silindir sayısı', String(engine.cylinders)],
     ['[[hacim|Motor hacmi]]', `${fmt(geo.vdTotal * 1e6, 0)} cm³`],
     ['[[cap|Çap]] × [[strok|strok]]', `${fmt(engine.bore, 1)} × ${fmt(engine.stroke, 1)} mm ${engine.bore > engine.stroke ? '(kısa strok)' : engine.bore < engine.stroke ? '(uzun strok)' : '(kare)'}`],
@@ -3464,112 +4882,43 @@ function strokeText(engine, st, cyl, op, cycle) {
     ' ÜÖN civarında emme ve egzoz supabı kısa bir süre birlikte açıktır (supap bindirmesi).';
 }
 
-};
-__defs["src/engine/electric.js"] = function (__exports, __require) {
-Object.defineProperty(__exports, "baseSpeedRpm", { enumerable: true, get: () => baseSpeedRpm });
-Object.defineProperty(__exports, "motorTorqueLimit", { enumerable: true, get: () => motorTorqueLimit });
-Object.defineProperty(__exports, "regenTorqueLimit", { enumerable: true, get: () => regenTorqueLimit });
-Object.defineProperty(__exports, "commandedTorque", { enumerable: true, get: () => commandedTorque });
-Object.defineProperty(__exports, "motorLosses", { enumerable: true, get: () => motorLosses });
-Object.defineProperty(__exports, "motorOperatingPoint", { enumerable: true, get: () => motorOperatingPoint });
-Object.defineProperty(__exports, "phaseCurrents", { enumerable: true, get: () => phaseCurrents });
-Object.defineProperty(__exports, "statorFieldVector", { enumerable: true, get: () => statorFieldVector });
-Object.defineProperty(__exports, "K_COPPER", { enumerable: true, get: () => K_COPPER });
-Object.defineProperty(__exports, "K_IRON", { enumerable: true, get: () => K_IRON });
-Object.defineProperty(__exports, "K_FRICTION", { enumerable: true, get: () => K_FRICTION });
-Object.defineProperty(__exports, "TORQUE_CONSTANT", { enumerable: true, get: () => TORQUE_CONSTANT });
-// Elektrik motoru (kalıcı mıknatıslı senkron motor, PMSM) modeli (DOM'suz).
-//  - Temel devir: ω_b = P_maks / T_maks
-//  - Sabit tork bölgesi (ω ≤ ω_b): T_sınır = T_maks  (akım sınırı)
-//  - Sabit güç bölgesi (ω > ω_b): T_sınır = P_maks / ω  (gerilim sınırı, alan zayıflatma)
-//  - Rejeneratif fren: T_rejen = min(T_rejen_maks, P_rejen_maks / ω), çok düşük devirde azalır
-//  - Kayıplar: bakır k_c·T² + demir k_i·ω^1,5 + sürtünme k_f·ω + inverter (%1·|P| + 200 W)
-//  - Elektriksel frekans: f_e = p · n / 60 (p: kutup çifti sayısı)
-//  - 3 faz akım: i_a = I·cos(θ_e), i_b = I·cos(θ_e − 120°), i_c = I·cos(θ_e − 240°)
-const { rpmToRadS, clamp, TAU } = __require("src/core/math.js");
-
-const K_COPPER = 0.052; // W/(Nm)²
-const K_IRON = 0.141; // W/(rad/s)^1,5
-const K_FRICTION = 1.0; // W/(rad/s)
-const TORQUE_CONSTANT = 0.69; // Nm/A (faz akımı tepe değeri başına, temsili)
-
-function baseSpeedRpm(m) {
-  return (m.peakPowerKw * 1000) / rpmToRadS(1) / m.peakTorque;
+function wankelSpecTable(engine) {
+  const rows = [
+    ['Motor tipi', LAYOUT_NAME.wankel],
+    ['Rotor sayısı', `${engine.rotors} (her rotorda 3 yüz = 3 odacık)`],
+    ['[[hacim|Motor hacmi]]', `${fmt(engine.rotors * engine.chamberCc, 0)} cm³ (odacık başına ${engine.chamberCc} cm³; 4 zamanlı eşdeğeri ≈ ${fmt(engine.vdTotalEq / 1000, 1)} L)`],
+    ['[[sikistirma|Sıkıştırma oranı]]', `${fmt(engine.compressionRatio, 1)} : 1`],
+    ['Ateşleme', `Her rotor eksantrik milin her turunda 1 kez ateşler; iki rotor 180° faz farklı (odacık sırası ${engine.firingOrder.join('-')})`],
+    ['Gaz yolları', 'Supap yok — gövdedeki emme/egzoz portları rotor köşeleri geçtikçe açılır/kapanır'],
+    ['Yakıt sistemi', engine.injection],
+    ['Dişli oranı', 'Rotor iç dişlisi : sabit dişli = 3 : 2 → rotor 1 tur döner, eksantrik mil 3 tur'],
+    ['En yüksek tork', `${fmt(engine.ratedTorque.nm, 0)} Nm @ ${engine.ratedTorque.rpm} d/dk`],
+    ['En yüksek güç', `${fmt(engine.ratedPower.kw, 0)} kW (${fmt(engine.ratedPower.kw * 1.35962, 0)} PS) @ ${engine.ratedPower.rpm} d/dk`],
+    ['[[rolanti|Rölanti]] / [[redline|kırmızı çizgi]]', `${fmt(engine.idleRpm, 0)} / ${fmt(engine.redline, 0)} d/dk`],
+    ['Model notu', 'Odacık hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır (sinüs biçimli hacim eğrisi).'],
+  ];
+  const t = h('table', { class: 'spec' });
+  rows.forEach(([k, v]) => t.appendChild(h('tr', null, h('td', { html: rich(k) }), h('td', { html: rich(v) }))));
+  return h('div', null, t, h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--warn)' } },
+    '≈ Değerler gerçeğe yakın, temsili değerlerdir; belirli bir motorun resmi verisi değildir.'));
 }
 
-function motorTorqueLimit(m, rpm) {
-  const w = rpmToRadS(Math.abs(rpm));
-  if (w < 1e-6) return m.peakTorque;
-  return Math.min(m.peakTorque, (m.peakPowerKw * 1000) / w);
-}
-
-function regenTorqueLimit(m, rpm) {
-  const w = rpmToRadS(Math.abs(rpm));
-  const fade = clamp(Math.abs(rpm) / 300, 0, 1); // çok düşük devirde rejenerasyon söner
-  if (w < 1e-6) return 0;
-  return Math.min(m.regenTorque, (m.regenPowerKw * 1000) / w) * fade;
-}
-
-// pedal: −1 (tam rejeneratif fren) … +1 (tam gaz)
-function commandedTorque(m, rpm, pedal) {
-  const u = clamp(pedal, -1, 1);
-  return u >= 0 ? u * motorTorqueLimit(m, rpm) : u * regenTorqueLimit(m, rpm);
-}
-
-function motorLosses(m, torque, rpm) {
-  const w = rpmToRadS(Math.abs(rpm));
-  const copper = K_COPPER * torque * torque;
-  const iron = K_IRON * w ** 1.5;
-  const friction = K_FRICTION * w;
-  const pMech = torque * w;
-  const inverter = Math.abs(torque) > 0.5 || w > 1 ? 0.01 * Math.abs(pMech) + 200 : 0;
-  return { copper, iron, friction, inverter, total: copper + iron + friction + inverter };
-}
-
-// Çalışma noktası: mekanik güç, batarya gücü, verim, akımlar.
-function motorOperatingPoint(m, rpm, pedal) {
-  const torque = commandedTorque(m, rpm, pedal);
-  const w = rpmToRadS(rpm);
-  const pMech = torque * w; // + motor, − jeneratör
-  const loss = motorLosses(m, torque, rpm);
-  const pBattery = pMech + loss.total; // bataryadan çekilen (+) / bataryaya giden (−)
-  let efficiency = 0;
-  if (pMech > 1) efficiency = pMech / pBattery;
-  else if (pMech < -1) efficiency = pBattery < 0 ? -pBattery / -pMech : 0;
-  const base = baseSpeedRpm(m);
-  return {
-    rpm,
-    torque,
-    pMech,
-    pBattery,
-    loss,
-    efficiency,
-    batteryCurrent: pBattery / m.batteryV,
-    phaseCurrent: Math.abs(torque) / TORQUE_CONSTANT,
-    elecFreq: (m.polePairs * Math.abs(rpm)) / 60,
-    region: Math.abs(rpm) <= base ? 'sabittork' : 'sabitguc',
-    regen: pMech < -1,
-  };
-}
-
-// Faz akımları. thetaMech: rotor mekanik açısı [rad]. Motor modunda akım vektörü rotor akısının
-// 90° (elektriksel) önündedir; rejeneratif modda 90° gerisindedir.
-function phaseCurrents(m, thetaMech, current, regen = false) {
-  const thetaE = m.polePairs * thetaMech + (regen ? -Math.PI / 2 : Math.PI / 2);
-  return {
-    thetaE,
-    a: current * Math.cos(thetaE),
-    b: current * Math.cos(thetaE - TAU / 3),
-    c: current * Math.cos(thetaE - (2 * TAU) / 3),
-  };
-}
-
-// Üç bobinin manyetik alan vektörlerinin toplamı (elektriksel açı düzleminde).
-// Bobin eksenleri 0°, 120°, 240°. Sonuç: büyüklük 1,5·I, açı θ_e → dönen alan.
-function statorFieldVector(ia, ib, ic) {
-  const x = ia + ib * Math.cos(TAU / 3) + ic * Math.cos((2 * TAU) / 3);
-  const y = ib * Math.sin(TAU / 3) + ic * Math.sin((2 * TAU) / 3);
-  return { x, y, mag: Math.hypot(x, y), angle: Math.atan2(y, x) };
+function wankelStrokeText(engine, st, cyl, op, cycle) {
+  const head = `<b>Odacık ${cyl} — ${STROKES[st].name}:</b> `;
+  if (st === 0) {
+    return head + 'Rotor dönerken bu yüzün önündeki odacık büyüyor ve <b>emme portu</b> önünden geçiyor; taze hava-yakıt karışımı dolar ' +
+      `(emme basıncı ${fmt(op.map / 1e5, 2)} bar). Supap yoktur: portu rotorun köşesi (apeks) açıp kapatır.`;
+  }
+  if (st === 1) {
+    return head + `Odacık gövdenin dar bölgesine (bujiler tarafına) taşınırken küçülüyor: karışım yaklaşık ${fmt(engine.compressionRatio, 1)} kat sıkışır. ` +
+      `Ölü noktadan ${fmt(engine.combustion.sparkAdvance, 0)}° (çevrim açısı) önce iki [[buji]] sırayla çakar.`;
+  }
+  if (st === 2) {
+    return head + `Yanan gazın basıncı (en çok ≈${fmt(cycle.pMax / 1e5, 0)} bar) rotor yüzünü iter. Rotor merkezi milin dışında (eksantrik) olduğu için ` +
+      'bu kuvvet eksantrik mil üzerinde [[tork]] oluşturur. Diğer iki yüz aynı anda emme ve egzoz yapar — bu yüzden Wankel çok düzgün çalışır.';
+  }
+  return head + 'Odacık tekrar küçülürken <b>egzoz portu</b> açık; yanmış gazlar dışarı itilir. Ardından aynı yüz yeniden emme yapar. ' +
+    'Rotor bir tam tur attığında her yüzü 1 çevrim tamamlar; eksantrik mil ise 3 tur döner.';
 }
 
 };
@@ -3855,6 +5204,7 @@ __defs["src/ui/pages/electricPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createElectricPage", { enumerable: true, get: () => createElectricPage });
 // MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
 // sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
+const { feedSound } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -3964,6 +5314,7 @@ function createElectricPage(motor) {
     // Hazır değilken inverter akım vermez ve dinamometre de motoru döndürmez
     S.rpmNow += ((S.ready ? S.rpm : 0) - S.rpmNow) * Math.min(1, dt / 0.5);
     op = motorOperatingPoint(motor, S.rpmNow, S.ready ? S.pedal : 0);
+    feedSound(motor, { rpm: S.rpmNow, load: Math.abs(S.ready ? S.pedal : 0), state: S.ready ? 'run' : 'off' });
     if (!S.paused) {
       S.theta = wrap(S.theta + rpmToRadS(S.rpmNow) * dt * S.speed, TAU);
       S.t += dt;
@@ -4107,6 +5458,9 @@ __defs["data/gearboxes.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "MANUAL_5", { enumerable: true, get: () => MANUAL_5 });
 Object.defineProperty(__exports, "AUTO_4", { enumerable: true, get: () => AUTO_4 });
 Object.defineProperty(__exports, "EV_REDUCTION", { enumerable: true, get: () => EV_REDUCTION });
+Object.defineProperty(__exports, "AUTO_5", { enumerable: true, get: () => AUTO_5 });
+Object.defineProperty(__exports, "AUTO_9", { enumerable: true, get: () => AUTO_9 });
+Object.defineProperty(__exports, "AUTOMATICS", { enumerable: true, get: () => AUTOMATICS });
 // Şanzıman verileri — gerçeğe yakın TEMSİLİ değerler.
 // Oranlar diş sayılarından hesaplanır: oran = sürülen diş / süren diş.
 
@@ -4134,11 +5488,33 @@ const MANUAL_5 = {
 // 4 ileri otomatik — Ravigneaux planet seti (VW 01M benzeri)
 // Elemanlar: K1 (giriş → küçük güneş), K2 (giriş → büyük güneş), K3 (giriş → taşıyıcı),
 // B1 (taşıyıcı freni), B2 (büyük güneş freni), F (taşıyıcı tek yönlü kavrama). Çıkış: çember dişli.
+// Ön Ravigneaux setinin eleman tanımları (4, 5 ve 9 ileri ortak)
+const RAVIGNEAUX_SETS = [
+  { type: 'simple', s: 'S1', c: 'C', r: 'R', zs: 36, zr: 76, name: 'Ravigneaux: büyük güneş – uzun planet – çember' },
+  { type: 'double', s: 'S2', c: 'C', r: 'R', zs: 28, zr: 76, name: 'Ravigneaux: küçük güneş – kısa + uzun planet – çember' },
+];
+const RAVIGNEAUX_ELEMENTS = {
+  K1: { type: 'clutch', a: 'IN', b: 'S2', desc: 'Giriş → küçük güneş' },
+  K2: { type: 'clutch', a: 'IN', b: 'S1', desc: 'Giriş → büyük güneş' },
+  K3: { type: 'clutch', a: 'IN', b: 'C', desc: 'Giriş → taşıyıcı' },
+  B1: { type: 'brake', m: 'C', desc: 'Taşıyıcı freni' },
+  B2: { type: 'brake', m: 'S1', desc: 'Büyük güneş freni' },
+  F: { type: 'brake', m: 'C', oneWay: true, desc: 'Tek yönlü kavrama (taşıyıcı)' },
+};
+
 const AUTO_4 = {
   id: 'otomatik4',
   type: 'automatic',
+  speeds: 4,
   name: '4 ileri otomatik (tork konvertörlü, Ravigneaux planet setli)',
   teeth: { sunSmall: 28, sunLarge: 36, ring: 76, pinionShort: 16, pinionLong: 20 },
+  gearset: {
+    members: ['IN', 'S1', 'S2', 'C', 'R'],
+    sets: RAVIGNEAUX_SETS,
+    links: [],
+    elements: RAVIGNEAUX_ELEMENTS,
+    input: 'IN', output: 'R',
+  },
   // Her vites için devrede olan elemanlar
   shiftTable: {
     P: [], R: ['K2', 'B1'], N: [],
@@ -4164,6 +5540,79 @@ const EV_REDUCTION = {
   efficiency: 0.97,
 };
 
+// 5 ileri: Ravigneaux 4 ileri + arkada basit planet seti (azaltma 1,4 veya direkt 1:1)
+// Arka set: çember ön setin çemberine bağlı (giriş), taşıyıcı çıkış; B3 güneşi tutar (azaltma),
+// K4 güneşi taşıyıcıya kilitler (direkt).
+const AUTO_5 = {
+  ...AUTO_4,
+  id: 'otomatik5',
+  speeds: 5,
+  name: '5 ileri otomatik (Ravigneaux + arka planet seti)',
+  gearset: {
+    members: ['IN', 'S1', 'S2', 'C', 'R', 'S3', 'C3', 'R3'],
+    sets: [...RAVIGNEAUX_SETS, { type: 'simple', s: 'S3', c: 'C3', r: 'R3', zs: 28, zr: 70, zp: 21, name: 'Arka set: güneş 28 – planet 21 – çember 70' }],
+    links: [['R', 'R3']],
+    elements: {
+      ...RAVIGNEAUX_ELEMENTS,
+      B3: { type: 'brake', m: 'S3', desc: 'Arka güneş freni (azaltma)' },
+      K4: { type: 'clutch', a: 'S3', b: 'C3', desc: 'Arka seti kilitler (1:1)' },
+    },
+    input: 'IN', output: 'C3',
+  },
+  rearSets: [{ name: 'Arka set', s: 'S3', c: 'C3', r: 'R3', brake: 'B3', lock: 'K4', zs: 28, zr: 70, zp: 21 }],
+  shiftTable: {
+    P: [], R: ['K2', 'B1', 'B3'], N: [],
+    1: ['K1', 'F', 'B3'], 2: ['K1', 'B2', 'B3'], 3: ['K1', 'K3', 'B3'], 4: ['K1', 'K3', 'K4'], 5: ['K3', 'B2', 'K4'],
+  },
+  forwardGears: [1, 2, 3, 4, 5],
+  finalDrive: { z1: 17, z2: 62 },
+  converter: { ...AUTO_4.converter, lockupFromGear: 3 },
+  shiftTime: 0.4,
+};
+
+// 9 ileri (yakın oranlı spor/yarış tipi): Ravigneaux + iki arka basit planet seti seri bağlı.
+// Arka set C: azaltma 1,25 (güneş 18 / çember 72) veya 1:1; arka set D: azaltma 1,6 (33 / 55) veya 1:1.
+// Toplam oran = ön oran × C × D → 9 ileri vites seçilmiştir. Temsili tasarımdır.
+const AUTO_9 = {
+  ...AUTO_4,
+  id: 'otomatik9',
+  speeds: 9,
+  name: '9 ileri spor otomatik (üç planet grubu, yakın oranlı)',
+  gearset: {
+    members: ['IN', 'S1', 'S2', 'C', 'R', 'S3', 'C3', 'R3', 'S4', 'C4', 'R4'],
+    sets: [
+      ...RAVIGNEAUX_SETS,
+      { type: 'simple', s: 'S3', c: 'C3', r: 'R3', zs: 18, zr: 72, zp: 27, name: 'Arka set C: güneş 18 – planet 27 – çember 72' },
+      { type: 'simple', s: 'S4', c: 'C4', r: 'R4', zs: 33, zr: 55, zp: 11, name: 'Arka set D: güneş 33 – planet 11 – çember 55' },
+    ],
+    links: [['R', 'R3'], ['C3', 'R4']],
+    elements: {
+      ...RAVIGNEAUX_ELEMENTS,
+      B3: { type: 'brake', m: 'S3', desc: 'Set C güneş freni (×1,25)' },
+      K4: { type: 'clutch', a: 'S3', b: 'C3', desc: 'Set C kilit (1:1)' },
+      B4: { type: 'brake', m: 'S4', desc: 'Set D güneş freni (×1,6)' },
+      K5: { type: 'clutch', a: 'S4', b: 'C4', desc: 'Set D kilit (1:1)' },
+    },
+    input: 'IN', output: 'C4',
+  },
+  rearSets: [
+    { name: 'Arka set C', s: 'S3', c: 'C3', r: 'R3', brake: 'B3', lock: 'K4', zs: 18, zr: 72, zp: 27 },
+    { name: 'Arka set D', s: 'S4', c: 'C4', r: 'R4', brake: 'B4', lock: 'K5', zs: 33, zr: 55, zp: 11 },
+  ],
+  shiftTable: {
+    P: [], R: ['K2', 'B1', 'K4', 'B4'], N: [],
+    1: ['K1', 'F', 'K4', 'B4'], 2: ['K1', 'B2', 'B3', 'B4'], 3: ['K1', 'B2', 'K4', 'B4'],
+    4: ['K1', 'K3', 'B3', 'B4'], 5: ['K1', 'K3', 'K4', 'B4'], 6: ['K1', 'K3', 'B3', 'K5'],
+    7: ['K1', 'K3', 'K4', 'K5'], 8: ['K3', 'B2', 'B3', 'K5'], 9: ['K3', 'B2', 'K4', 'K5'],
+  },
+  forwardGears: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  finalDrive: { z1: 16, z2: 51 },
+  converter: { ...AUTO_4.converter, lockupFromGear: 4, lockupMinKmh: 50 },
+  shiftTime: 0.3,
+};
+
+const AUTOMATICS = { 4: AUTO_4, 5: AUTO_5, 9: AUTO_9 };
+
 };
 __defs["data/vehicles.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "getVehicle", { enumerable: true, get: () => getVehicle });
@@ -4180,6 +5629,7 @@ const VEHICLES = [
   { id: 'spor', name: 'Süper spor (dört çeker)', mass: 1650, cd: 0.33, area: 1.95, crr: 0.012, tire: [285, 30, 20], wheelbase: 2.70, cgHeight: 0.45, weightFront: 0.43, drive: 'AWD', wheelInertia: 1.3 },
   { id: 'hiper', name: 'Hiper otomobil (dört çeker)', mass: 1990, cd: 0.36, area: 2.07, crr: 0.012, tire: [365, 31, 20], wheelbase: 2.71, cgHeight: 0.45, weightFront: 0.43, drive: 'AWD', wheelInertia: 1.8 },
   { id: 'elektrikli', name: 'Elektrikli kompakt (arkadan itiş)', mass: 1850, cd: 0.27, area: 2.36, crr: 0.010, tire: [215, 55, 18], wheelbase: 2.77, cgHeight: 0.52, weightFront: 0.47, drive: 'RWD', wheelInertia: 1.1 },
+  { id: 'coupe', name: 'Hafif spor coupe (arkadan itiş)', mass: 1400, cd: 0.31, area: 1.95, crr: 0.011, tire: [255, 35, 19], wheelbase: 2.45, cgHeight: 0.47, weightFront: 0.45, drive: 'RWD', wheelInertia: 1.1 },
 ];
 
 const SURFACES = [
@@ -4980,6 +6430,9 @@ Object.defineProperty(__exports, "simplePlanetSpin", { enumerable: true, get: ()
 Object.defineProperty(__exports, "solveRavigneaux", { enumerable: true, get: () => solveRavigneaux });
 Object.defineProperty(__exports, "ravigneauxRatio", { enumerable: true, get: () => ravigneauxRatio });
 Object.defineProperty(__exports, "ravigneauxPlanetSpins", { enumerable: true, get: () => ravigneauxPlanetSpins });
+Object.defineProperty(__exports, "solveGearset", { enumerable: true, get: () => solveGearset });
+Object.defineProperty(__exports, "gearsetRatio", { enumerable: true, get: () => gearsetRatio });
+Object.defineProperty(__exports, "gearsetDof", { enumerable: true, get: () => gearsetDof });
 Object.defineProperty(__exports, "ELEMENTS", { enumerable: true, get: () => ELEMENTS });
 // Planet dişli setleri (DOM'suz).
 // Basit planet seti için Willis denklemi:   Zs·ωs + Zr·ωr − (Zs + Zr)·ωc = 0
@@ -5065,26 +6518,87 @@ function ravigneauxPlanetSpins(teeth, sp) {
   return { long: wLong, short: wShort };
 }
 
+// ---------- Genel planet dişli takımı çözücüsü ----------
+// def = {
+//   members: ['IN', 'S1', ...],                       // dönen elemanlar (bilinmeyen hızlar)
+//   sets: [{ type: 'simple'|'double', s, c, r, zs, zr, zp?, name }],  // her set bir Willis denklemi
+//   links: [['R', 'R3'], ...],                        // kalıcı mil bağlantıları (eşit hız)
+//   elements: { K1: { type: 'clutch', a, b }, B1: { type: 'brake', m }, F: { type: 'brake', m, oneWay: true } },
+//   input: 'IN', output: 'R',
+// }
+//  simple (tek planetli):  Zs·ωs + Zr·ωr − (Zs + Zr)·ωc = 0
+//  double (çift planetli): Zs·ωs − Zr·ωr − (Zs − Zr)·ωc = 0
+function solveGearset(def, engaged, known) {
+  const idx = Object.fromEntries(def.members.map((m, i) => [m, i]));
+  const n = def.members.length;
+  const rows = [];
+  const rhs = [];
+  const add = (coef, b = 0) => {
+    const r = new Array(n).fill(0);
+    for (const [m, v] of Object.entries(coef)) r[idx[m]] += v;
+    rows.push(r);
+    rhs.push(b);
+  };
+  for (const st of def.sets) {
+    if (st.type === 'double') add({ [st.s]: st.zs, [st.r]: -st.zr, [st.c]: -(st.zs - st.zr) });
+    else add({ [st.s]: st.zs, [st.r]: st.zr, [st.c]: -(st.zs + st.zr) });
+  }
+  for (const [a, b] of def.links || []) add({ [a]: 1, [b]: -1 });
+  const seen = new Set();
+  for (const name of engaged) {
+    const el = def.elements[name];
+    if (!el) continue;
+    const key = el.type === 'brake' ? `b:${el.m}` : `c:${[el.a, el.b].sort().join('-')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (el.type === 'brake') add({ [el.m]: 1 });
+    else add({ [el.a]: 1, [el.b]: -1 });
+  }
+  add({ [known.member]: 1 }, known.value);
+  if (rows.length !== n) return null;
+  const x = solveLinear(rows, rhs);
+  if (!x) return null;
+  return Object.fromEntries(def.members.map((m, i) => [m, x[i]]));
+}
+
+// Toplam oran = ω_giriş / ω_çıkış
+function gearsetRatio(def, engaged) {
+  const sol = solveGearset(def, engaged, { member: def.output, value: 1 });
+  return sol ? sol[def.input] : null;
+}
+
+// Kontrol: belirli bir eleman listesiyle sistem tam belirli mi?
+function gearsetDof(def) {
+  return def.members.length - def.sets.length - (def.links || []).length;
+}
+
 };
 __defs["src/gearbox/automatic.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "elementNames", { enumerable: true, get: () => elementNames });
 Object.defineProperty(__exports, "autoGearRatios", { enumerable: true, get: () => autoGearRatios });
 Object.defineProperty(__exports, "autoFinalDrive", { enumerable: true, get: () => autoFinalDrive });
 Object.defineProperty(__exports, "upshiftRpm", { enumerable: true, get: () => upshiftRpm });
 Object.defineProperty(__exports, "downshiftRpmInLower", { enumerable: true, get: () => downshiftRpmInLower });
 Object.defineProperty(__exports, "shiftSpeedKmh", { enumerable: true, get: () => shiftSpeedKmh });
+Object.defineProperty(__exports, "topGear", { enumerable: true, get: () => topGear });
 Object.defineProperty(__exports, "AutomaticController", { enumerable: true, get: () => AutomaticController });
 Object.defineProperty(__exports, "ELEMENT_NAMES", { enumerable: true, get: () => ELEMENT_NAMES });
 Object.defineProperty(__exports, "SOLENOIDS", { enumerable: true, get: () => SOLENOIDS });
 // Otomatik şanzıman kontrol mantığı (DOM'suz): vites seçici (P R N D M), vites geçiş haritası,
 // geçiş evreleri (doldurma → tork fazı → atalet fazı), kilitleme kavraması ve sadeleştirilmiş hidrolik.
 const { clamp, lerp } = __require("src/core/math.js");
-const { ravigneauxRatio, solveRavigneaux } = __require("src/gearbox/planetary.js");
+const { gearsetRatio, solveGearset } = __require("src/gearbox/planetary.js");
 
 const ELEMENT_NAMES = ['K1', 'K2', 'K3', 'B1', 'B2', 'F'];
 
+// Şanzımandaki tüm kavrama/fren adları (4 ileride ELEMENT_NAMES ile aynı)
+function elementNames(gb) {
+  return Object.keys(gb.gearset.elements);
+}
+
 function autoGearRatios(gb) {
   const out = {};
-  for (const g of [...gb.forwardGears, 'R']) out[g] = ravigneauxRatio(gb.teeth, gb.shiftTable[g]);
+  for (const g of [...gb.forwardGears, 'R']) out[g] = gearsetRatio(gb.gearset, gb.shiftTable[g]);
   return out;
 }
 
@@ -5111,6 +6625,10 @@ function shiftSpeedKmh(rpm, ratio, fd, wheelRadius) {
 
 // Solenoid tablosu (TCU'nun açıp kapattığı vites solenoidleri) — temsili
 const SOLENOIDS = { 1: [1, 0], 2: [1, 1], 3: [0, 1], 4: [0, 0], R: [0, 0], P: [0, 0], N: [0, 0] };
+
+function topGear(gb) {
+  return gb.forwardGears[gb.forwardGears.length - 1];
+}
 
 class AutomaticController {
   constructor(gb) {
@@ -5155,7 +6673,7 @@ class AutomaticController {
   // Mevcut hızda uygun vites (D'ye alınırken)
   bestGear(turbineRpmInFirst) {
     let g = 1;
-    while (g < 4 && turbineRpmInFirst * (this.ratios[g] / this.ratios[1]) > (this.engine ? upshiftRpm(this.gb, this.engine, this.thrFilt) : 2500)) g++;
+    while (g < topGear(this.gb) && turbineRpmInFirst * (this.ratios[g] / this.ratios[1]) > (this.engine ? upshiftRpm(this.gb, this.engine, this.thrFilt) : 2500)) g++;
     return g;
   }
 
@@ -5163,7 +6681,7 @@ class AutomaticController {
   manualShift(dir, rpmNow, redline = 6000) {
     if (this.selector !== 'M' || this.shift) return { ok: false };
     const to = this.gear + dir;
-    if (to < 1 || to > 4) return { ok: false };
+    if (to < 1 || to > topGear(this.gb)) return { ok: false };
     if (dir < 0 && rpmNow * (this.ratios[to] / this.ratios[this.gear]) > redline) {
       return { ok: false, message: 'Küçültme reddedildi: motor aşırı devre çıkardı.' };
     }
@@ -5192,7 +6710,7 @@ class AutomaticController {
       const nT = Math.abs(s.rpmTurbine);
       const nUp = upshiftRpm(this.gb, this.engine, thr);
       const nLower = this.gear > 1 ? nT * (this.ratios[this.gear - 1] / this.ratios[this.gear]) : Infinity;
-      if (this.gear < 4 && nT > nUp) this.startShift(this.gear + 1);
+      if (this.gear < topGear(this.gb) && nT > nUp) this.startShift(this.gear + 1);
       else if (this.gear > 1 && nLower < downshiftRpmInLower(this.gb, this.engine, thr)) this.startShift(this.gear - 1);
     } else if (this.selector === 'M' && !this.shift) {
       // Manuel modda: kırmızı çizgide otomatik büyütme yok; çok düşük devirde otomatik küçültme
@@ -5243,7 +6761,7 @@ class AutomaticController {
   elementPressures() {
     const table = this.gb.shiftTable;
     const p = {};
-    ELEMENT_NAMES.forEach(e => { p[e] = 0; });
+    elementNames(this.gb).forEach(e => { p[e] = 0; });
     const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
     if (!this.shift) {
       (table[key] || []).forEach(e => { p[e] = 1; });
@@ -5254,7 +6772,7 @@ class AutomaticController {
     const f = this.shift.t / this.shift.dur;
     const onRamp = clamp(f / 0.5, 0, 1); // dolum + tork fazında yükselir
     const offRamp = 1 - clamp((f - 0.3) / 0.25, 0, 1);
-    ELEMENT_NAMES.forEach(e => {
+    elementNames(this.gb).forEach(e => {
       const inF = from.includes(e);
       const inT = to.includes(e);
       if (inF && inT) p[e] = 1;
@@ -5270,18 +6788,30 @@ class AutomaticController {
     return 5 + 11 * clamp(throttle, 0, 1) + (this.selector === 'R' ? 3 : 0);
   }
 
+  // Solenoid durumları: 4 ileride iki vites solenoidi (ikili kod tablosu); 5/9 ileride
+  // her kavrama/fren için doğrudan basınç kontrol solenoidi (modern şanzımanlarda olduğu gibi).
   solenoids() {
-    const k = this.selector === 'D' || this.selector === 'M' ? (this.shift ? this.shift.to : this.gear) : this.selector;
-    return SOLENOIDS[k] || [0, 0];
+    if (this.gb.speeds === 4 || !this.gb.speeds) {
+      const k = this.selector === 'D' || this.selector === 'M' ? (this.shift ? this.shift.to : this.gear) : this.selector;
+      const v = SOLENOIDS[k] || [0, 0];
+      return [{ name: 'S1', on: !!v[0] }, { name: 'S2', on: !!v[1] }];
+    }
+    const p = this.elementPressures();
+    return elementNames(this.gb).filter(e => e !== 'F').map(e => ({ name: e, on: p[e] > 0.5 }));
   }
 
   // Planet elemanlarının hızları (giriş = türbin devri)
   memberSpeeds(turbineRpm, outputRpm) {
     const key = this.selector === 'D' || this.selector === 'M' ? this.gear : this.selector;
     const els = this.gb.shiftTable[key] || [];
-    if (els.length === 2) return solveRavigneaux(this.gb.teeth, els, { member: 'R', value: outputRpm });
-    // Boşta: çember çıkışla döner, giriş türbinle; diğerleri belirsiz → taşıyıcıyı 0 kabul et (gösterim)
-    return solveRavigneaux(this.gb.teeth, ['B1'], { member: 'R', value: outputRpm }) || { IN: turbineRpm, S1: 0, S2: 0, C: 0, R: outputRpm };
+    const def = this.gb.gearset;
+    const sol = els.length ? solveGearset(def, els, { member: def.output, value: outputRpm }) : null;
+    if (sol) return sol;
+    // Boşta: elemanlar serbest; gösterim için giriş türbinle, çıkış araçla döner, diğerleri 0 kabul edilir
+    const z = Object.fromEntries(def.members.map(m => [m, 0]));
+    z[def.input] = turbineRpm;
+    z[def.output] = outputRpm;
+    return z;
   }
 }
 
@@ -5445,6 +6975,7 @@ const { G, clamp, rpmToRadS, radSToRpm, approach } = __require("src/core/math.js
 const { brakeTorque, minTorque, peakTorque, powerKw } = __require("src/engine/torqueModel.js");
 const { TurboState } = __require("src/engine/turbo.js");
 const { commandedTorque, regenTorqueLimit, motorLosses } = __require("src/engine/electric.js");
+const { assistTorque, regenTorque, electricPower, updateSoc } = __require("src/engine/hybrid.js");
 const { selectedRatio, finalDriveRatio } = __require("src/gearbox/manual.js");
 const { AutomaticController } = __require("src/gearbox/automatic.js");
 const { makeConverter, converterTorques } = __require("src/gearbox/torqueConverter.js");
@@ -5527,7 +7058,8 @@ class Powertrain {
     this.timer = { state: 'idle', t0: 0, result: null };
     this.out = {};
     this.energyWh = 0;
-    this.soc = 0.8;
+    this.soc = this.engine.hybrid ? 0.6 : 0.8;
+    this.emTorque = 0;
     this.overRev = false;
     this.tcsFactor = 1;
     this.tcsActive = false;
@@ -5648,6 +7180,7 @@ class Powertrain {
   engineTorque(we, aMax) {
     const e = this.engine;
     const n = radSToRpm(we);
+    this.emTorque = 0;
     if (!this.running) {
       const fr = Math.abs(we) < 1 ? 0 : Math.sign(we) * -Math.abs(minTorque(e, Math.max(100, Math.abs(n))));
       if (this.crank) {
@@ -5668,6 +7201,17 @@ class Powertrain {
     const a = Math.max(thr, aIdle) * fLim;
     this.limiting = fLim < 0.97 && thr > 0.05;
     this.loadCmd = a;
+    // Paralel hibrit: krank milindeki elektrik motoru gazla destek verir, gaz kesilince/frende şarj eder
+    const hy = e.hybrid;
+    if (hy) {
+      let Tem = 0;
+      if (thr > 0.02) Tem = assistTorque(hy, n, thr * fLim, this.soc);
+      else if (n > e.idleRpm + 500) Tem = regenTorque(hy, n, 0.25 + 0.75 * this.brake, this.soc) * clamp((n - e.idleRpm - 500) / 500, 0, 1);
+      this.emTorque = Tem;
+      this.pBattery = electricPower(Tem, n);
+      this.soc = updateSoc(hy, this.soc, Tem, n, H);
+      return brakeTorque(e, Math.max(n, 300), a) + Tem;
+    }
     return brakeTorque(e, Math.max(n, 300), a);
   }
 
@@ -6054,6 +7598,8 @@ class Powertrain {
       messages: this.messages,
       pBattery: this.pBattery || 0,
       soc: this.soc,
+      emTorque: this.emTorque || 0,
+      hybrid: !!this.engine.hybrid,
       tcsActive: this.tcsActive,
       engineState: this.engineState,
       turbineRpm: this.isAuto ? radSToRpm(this.wt) : 0,
@@ -6088,6 +7634,7 @@ __defs["src/ui/pages/manualPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createManualPage", { enumerable: true, get: () => createManualPage });
 // ŞANZIMAN → Manuel: debriyaj, giriş/çıkış milleri, dişliler, senkromeç, vites kolu, diferansiyel.
 // Altta gerçek zamanlı güç aktarma simülasyonu çalışır (motor + debriyaj + şanzıman + araç).
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
@@ -6259,6 +7806,7 @@ function createManualPage() {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (pt.gear !== 'N') S.lastGear = pt.gear;
     // Görsel dönüş açıları (yavaşlatılmış)
     const k = dt * S.speed * VIS;
@@ -6437,6 +7985,7 @@ Object.defineProperty(__exports, "drawAutoElements", { enumerable: true, get: ()
 Object.defineProperty(__exports, "drawRavigneaux", { enumerable: true, get: () => drawRavigneaux });
 Object.defineProperty(__exports, "drawHydraulics", { enumerable: true, get: () => drawHydraulics });
 Object.defineProperty(__exports, "drawSimplePlanet", { enumerable: true, get: () => drawSimplePlanet });
+Object.defineProperty(__exports, "drawRearSets", { enumerable: true, get: () => drawRearSets });
 Object.defineProperty(__exports, "MEMBER_COLORS", { enumerable: true, get: () => MEMBER_COLORS });
 // Otomatik şanzıman çizimleri: tork konvertörü kesiti, eleman (kavrama/fren) blok şeması,
 // Ravigneaux planet seti (önden, iki katman), sadeleştirilmiş hidrolik şema ve basit planet laboratuvarı.
@@ -6540,9 +8089,11 @@ function drawTorqueConverter(view, s) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5aa9ff';
   ctx.fillText('Türbin', cx - rt * 0.6, cy - rt * 1.12);
-  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillStyle = '#ff9f43';
   ctx.fillText('Pompa (çark)', cx + rt * 0.7, cy - rt * 1.12);
+  // Devirler renkli çarkların üstünde: iki temada da açık renk yazı
+  ctx.fillStyle = '#f4f8fc';
+  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillText(`${fmt(s.pumpRpm, 0)} d/dk`, cx + rt * 0.6, cy + 4);
   ctx.fillStyle = statorLocked ? '#7ee0c3' : '#8b98a5';
   ctx.fillText(statorLocked ? 'Stator: kilitli (tork artırıyor)' : 'Stator: serbest dönüyor', cx, axisY + 2 - 16);
@@ -6564,7 +8115,9 @@ function drawTorqueConverter(view, s) {
 function drawAutoElements(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
-  const H = view.height;
+  const rear = s.rear || [];
+  const rowH = 74;
+  const H = view.height - rear.length * rowH; // ön (Ravigneaux) bölümün yüksekliği
   const xIn = 14;
   const xCl = W * 0.27;
   const xM = W * 0.55;
@@ -6659,7 +8212,58 @@ function drawAutoElements(view, s) {
   ctx.fillStyle = '#e0a458';
   ctx.textAlign = 'right';
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('→ son tahrik', W - 14, rows.R - 8);
+  ctx.fillText(rear.length ? '→ arka sete' : '→ son tahrik', W - 14, rows.R - 8);
+  // Arka basit planet setleri: çember giriş, taşıyıcı çıkış; fren güneşi tutar (azaltma), kavrama seti kilitler (1:1)
+  rear.forEach((rs, k) => {
+    const y0 = H + k * rowH;
+    const yc = y0 + rowH / 2 - 2;
+    ctx.strokeStyle = '#2a3544';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(10, y0 + 2); ctx.lineTo(W - 10, y0 + 2); ctx.stroke();
+    ctx.setLineDash([]);
+    const sp = s.speeds || {};
+    const box = (x, label, val, col) => {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.roundRect(x - 58, yc - 15, 116, 30, 8); ctx.fill();
+      ctx.fillStyle = '#0d1117';
+      ctx.textAlign = 'center';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.fillText(label, x, yc - 3);
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(Math.abs(val) < 1 ? 'duruyor' : `${fmt(val, 0)} d/dk`, x, yc + 10);
+    };
+    const xR = W * 0.2;
+    const xS = W * 0.5;
+    const xC = W * 0.8;
+    ctx.fillStyle = '#c9d4df';
+    ctx.textAlign = 'left';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText(`${rs.name} (çember ${rs.zr} · güneş ${rs.zs})`, 12, y0 + 14);
+    box(xR, 'Çember (giriş)', sp[rs.r] || 0, MEMBER_COLORS.R);
+    box(xS, 'Güneş', sp[rs.s] || 0, MEMBER_COLORS.S1);
+    box(xC, k === rear.length - 1 ? 'Taşıyıcı → ÇIKIŞ' : 'Taşıyıcı → sonraki', sp[rs.c] || 0, MEMBER_COLORS.C);
+    const pB = clamp(s.pressures[rs.brake] || 0, 0, 1);
+    const pK = clamp(s.pressures[rs.lock] || 0, 0, 1);
+    ctx.font = '700 11px system-ui, sans-serif';
+    // Fren (güneşi gövdeye tutar)
+    ctx.fillStyle = pB > 0.95 ? '#ff6b6b' : pB > 0.02 ? '#f5b041' : '#3a4656';
+    ctx.fillRect(xS - 22, yc + 19, 44, 14);
+    ctx.fillStyle = '#e6edf3';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${rs.brake} fren`, xS, yc + 30);
+    // Kilit kavraması (güneş ↔ taşıyıcı)
+    ctx.strokeStyle = pK > 0.95 ? '#ffb347' : 'rgba(139,152,165,0.4)';
+    ctx.lineWidth = pK > 0.95 ? 3 : 1.5;
+    ctx.beginPath(); ctx.moveTo(xS + 58, yc); ctx.lineTo(xC - 58, yc); ctx.stroke();
+    ctx.fillStyle = pK > 0.95 ? '#ffd166' : pK > 0.02 ? '#f5b041' : '#8b98a5';
+    ctx.fillText(`${rs.lock} kilit`, (xS + xC) / 2, yc - 8);
+    ctx.fillStyle = pK > 0.5 ? '#ffd166' : pB > 0.5 ? '#ff8a8a' : '#8b98a5';
+    ctx.font = '600 11px system-ui, sans-serif';
+    const mode = pK > 0.5 ? 'şu an: 1:1 (direkt)' : pB > 0.5 ? `şu an: azaltma ×${fmt(1 + rs.zs / rs.zr, 2)}` : 'şu an: serbest';
+    ctx.textAlign = 'right';
+    ctx.fillText(mode, W - 12, y0 + 14);
+  });
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e6edf3';
   ctx.font = '600 13px system-ui, sans-serif';
@@ -6777,7 +8381,7 @@ function drawRavigneaux(view, s) {
 }
 
 // ---------- Hidrolik şema ----------
-// s: { selector, linePressure, pressures, solenoids:[s1,s2], tcc, throttle, kmh, flowAnim }
+// s: { selector, linePressure, pressures, elements:[...], solenoids:[{name,on}], tcc, throttle, kmh, flowAnim }
 function drawHydraulics(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
@@ -6843,20 +8447,26 @@ function drawHydraulics(view, s) {
   const xV = xMv;
   box(xV, yS - bh / 2, bw, bh, 'Vites\nvalfleri', '', true);
   pipe([[xMv + bw / 2, y0 + bh], [xV + bw / 2, yS - bh / 2]], s.selector === 'P' || s.selector === 'N' ? 0 : 1);
-  sol(W * 0.68, 'S1', s.solenoids[0]);
-  sol(W * 0.76, 'S2', s.solenoids[1]);
-  sol(W * 0.84, 'TCC', s.tcc);
+  // Solenoidler: [{ name, on }] — 4 ileride iki vites solenoidi (ikili kod), diğerlerinde eleman başına bir solenoid
+  const sols = [...(s.solenoids || []), { name: 'TCC', on: s.tcc }];
+  const sx0 = W * 0.64;
+  const sx1 = W * 0.93;
+  const solX = sols.map((_, k) => (sols.length === 1 ? sx0 : sx0 + ((sx1 - sx0) * k) / (sols.length - 1)));
+  sols.forEach((so, k) => sol(solX[k], so.name, so.on));
+  const xTcc = solX[solX.length - 1];
   ctx.strokeStyle = 'rgba(126,224,195,0.35)';
   ctx.setLineDash([2, 3]);
-  ctx.beginPath(); ctx.moveTo(W * 0.68 - 9, yS); ctx.lineTo(xV + bw, yS); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(solX[0] - 9, yS); ctx.lineTo(xV + bw, yS); ctx.stroke();
   ctx.setLineDash([]);
   const bwOld = bw;
   // Elemanlar
-  const els = ['K1', 'K2', 'K3', 'B1', 'B2'];
+  const els = s.elements || ['K1', 'K2', 'K3', 'B1', 'B2'];
+  const nBox = els.length + 1;
   const yE = H - 52;
-  const ew = Math.min(70, (W - 40) / 6.5);
+  const ew = Math.min(70, (W - 40) / (nBox * 1.08));
+  const gapE = (W - 40 - ew * nBox) / (nBox - 1);
   els.forEach((e, k) => {
-    const x = 20 + k * (ew + (W - 40 - ew * 6) / 5);
+    const x = 20 + k * (ew + gapE);
     const p = clamp(s.pressures[e] || 0, 0, 1);
     pipe([[xV + bwOld * 0.5, yS + bh / 2], [xV + bwOld * 0.5, yE - 24], [x + ew / 2, yE - 24], [x + ew / 2, yE]], p);
     ctx.fillStyle = '#1c2430';
@@ -6868,15 +8478,16 @@ function drawHydraulics(view, s) {
     ctx.fillStyle = '#e6edf3';
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
+    ctx.font = `700 ${ew < 50 ? 11 : 12}px system-ui, sans-serif`;
     ctx.fillText(e, x + ew / 2 + 4, yE + 18);
-    ctx.font = '10px system-ui, sans-serif';
+    ctx.font = `${ew < 52 ? 9 : 10}px system-ui, sans-serif`;
     ctx.fillStyle = '#8b98a5';
-    ctx.fillText(`${fmt(p * s.linePressure, 1)} bar`, x + ew / 2 + 4, yE + 32);
+    ctx.fillText(ew < 52 ? fmt(p * s.linePressure, 1) : `${fmt(p * s.linePressure, 1)} bar`, x + ew / 2 + 4, yE + 32);
   });
   // TCC elemanı
-  const xc = 20 + 5 * (ew + (W - 40 - ew * 6) / 5);
+  const xc = 20 + els.length * (ew + gapE);
   const pt = s.tcc ? 1 : 0;
-  pipe([[W * 0.84, yS + 9], [W * 0.84, yE - 10], [xc + ew / 2, yE - 10], [xc + ew / 2, yE]], pt, '#ffd166');
+  pipe([[xTcc, yS + 9], [xTcc, yE - 10], [xc + ew / 2, yE - 10], [xc + ew / 2, yE]], pt, '#ffd166');
   ctx.fillStyle = '#1c2430';
   ctx.strokeStyle = pt ? '#ffd166' : '#2a3544';
   ctx.beginPath(); ctx.roundRect(xc, yE, ew, 40, 6); ctx.fill(); ctx.stroke();
@@ -6968,34 +8579,104 @@ function drawSimplePlanet(view, s) {
   ctx.restore();
 }
 
+// ---------- Arka basit planet setleri (önden) ----------
+// s: { sets: gb.rearSets, angles: { [üye]: açı, ['p:'+üye]: planet açısı }, speeds, pressures }
+function drawRearSets(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const n = s.sets.length;
+  const cw = W / n;
+  ctx.save();
+  s.sets.forEach((rs, k) => {
+    const cx = cw * (k + 0.5);
+    const cy = H * 0.52;
+    const R = Math.min(cw * 0.36, H * 0.36);
+    const m = (2 * R) / (rs.zr + 6);
+    const rS = (rs.zs * m) / 2;
+    const rP = (rs.zp * m) / 2;
+    const rR = (rs.zr * m) / 2;
+    const d = rS + rP;
+    const ang = s.angles || {};
+    // Çember
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang[rs.r] || 0);
+    ctx.fillStyle = MEMBER_COLORS.R;
+    ctx.beginPath(); ctx.arc(0, 0, rR + m * 3, 0, TAU); ctx.arc(0, 0, rR + m * 0.6, 0, TAU, true); ctx.fill();
+    ctx.strokeStyle = MEMBER_COLORS.R;
+    ctx.lineWidth = Math.max(1.2, m * 0.9);
+    for (let j = 0; j < rs.zr; j++) {
+      const a = (j / rs.zr) * TAU;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * (rR + m * 0.7), Math.sin(a) * (rR + m * 0.7)); ctx.lineTo(Math.cos(a) * (rR - m * 0.7), Math.sin(a) * (rR - m * 0.7)); ctx.stroke();
+    }
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(rR + m, 0); ctx.lineTo(rR + m * 2.8, 0); ctx.stroke();
+    ctx.restore();
+    // Taşıyıcı + planetler
+    const pos = [0, 1, 2].map(j => [cx + Math.cos((ang[rs.c] || 0) + (j * TAU) / 3) * d, cy + Math.sin((ang[rs.c] || 0) + (j * TAU) / 3) * d]);
+    ctx.strokeStyle = MEMBER_COLORS.C;
+    ctx.lineWidth = Math.max(3, m * 1.6);
+    ctx.beginPath(); pos.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
+    drawGear(ctx, cx, cy, rS, rs.zs, ang[rs.s] || 0, { fill: MEMBER_COLORS.S1, edge: '#6d4fb3' });
+    pos.forEach(([x, y]) => drawGear(ctx, x, y, rP, rs.zp, ang[`p:${rs.c}`] || 0, { fill: '#9aa7b5', edge: '#56657a' }));
+    const pB = (s.pressures || {})[rs.brake] || 0;
+    const pK = (s.pressures || {})[rs.lock] || 0;
+    const tag = pK > 0.5 ? ['KİLİTLİ 1:1', '#ffd166'] : pB > 0.5 ? ['GÜNEŞ SABİT', '#ff6b6b'] : ['serbest', '#8b98a5'];
+    ctx.font = '700 10px system-ui, sans-serif';
+    const tw = ctx.measureText(tag[0]).width + 8;
+    ctx.fillStyle = tag[1];
+    ctx.fillRect(cx - tw / 2, cy - 7, tw, 14);
+    ctx.fillStyle = '#0d1117';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag[0], cx, cy);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#c9d4df';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillText(`${rs.name}`, cx, 16);
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillStyle = '#8b98a5';
+    ctx.fillText(`diş ${rs.zs}/${rs.zp}/${rs.zr} · ×${fmt(1 + rs.zs / rs.zr, 2)} veya 1:1`, cx, 30);
+    const sp = s.speeds || {};
+    ctx.fillText(`çember ${fmt(sp[rs.r] || 0, 0)} → taşıyıcı ${fmt(sp[rs.c] || 0, 0)} d/dk`, cx, H - 8);
+  });
+  ctx.restore();
+}
+
 };
 __defs["src/ui/pages/automaticPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createAutomaticPage", { enumerable: true, get: () => createAutomaticPage });
 // ŞANZIMAN → Otomatik: tork konvertörü, Ravigneaux planet seti, kavramalar/frenler, hidrolik mantık,
 // vites geçiş haritası ve evreleri; ayrıca tek planet seti laboratuvarı.
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
 const { rpmToRadS } = __require("src/core/math.js");
 const { rich } = __require("data/glossary.js");
 const { ENGINES, getEngine } = __require("data/engines.js");
-const { AUTO_4 } = __require("data/gearboxes.js");
+const { AUTO_4, AUTOMATICS } = __require("data/gearboxes.js");
 const { getVehicle } = __require("data/vehicles.js");
 const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } = __require("src/ui/components.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
-const { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, MEMBER_COLORS } = __require("src/render/autoDetails.js");
+const { drawTorqueConverter, drawAutoElements, drawRavigneaux, drawHydraulics, drawSimplePlanet, drawRearSets, MEMBER_COLORS } = __require("src/render/autoDetails.js");
 const { Powertrain } = __require("src/vehicle/powertrain.js");
-const { ELEMENT_NAMES, upshiftRpm, downshiftRpmInLower, shiftSpeedKmh } = __require("src/gearbox/automatic.js");
+const { elementNames, upshiftRpm, downshiftRpmInLower, shiftSpeedKmh, topGear } = __require("src/gearbox/automatic.js");
+const { navigate } = __require("src/core/router.js");
 const { ravigneauxPlanetSpins, simplePlanetRatio, simplePlanetSpin } = __require("src/gearbox/planetary.js");
+
+const MAP_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa'];
 const { torqueRatio } = __require("src/gearbox/torqueConverter.js");
 
 const VIS = 1 / 40;
 const LAB = { zs: 30, zp: 21, zr: 72 };
 const LAB_NAMES = { s: 'güneş', c: 'taşıyıcı', r: 'çember' };
 
-function createAutomaticPage() {
-  const gb = AUTO_4;
+function createAutomaticPage(speeds = 4) {
+  const gb = AUTOMATICS[speeds] || AUTO_4;
   const veh = getVehicle('kompakt');
   const S = {
     engineId: '20tdi', speed: 1, paused: false, throttle: 0, brake: 0, gasKey: false, brakeKey: false, anim: 0,
@@ -7020,7 +8701,7 @@ function createAutomaticPage() {
 
   function mount(root) {
     root.appendChild(pageHeader({
-      crumbs: 'Şanzıman', title: 'Otomatik şanzıman (4 ileri, tork konvertörlü)',
+      crumbs: 'Şanzıman', title: `Otomatik şanzıman (${gb.speeds} ileri, tork konvertörlü)`,
       desc: 'Debriyaj yerine yağla çalışan bir [[torkkonvertoru|tork konvertörü]], dişliler yerine bir [[ravigneaux|Ravigneaux planet seti]] ' +
         've hangi parçanın döneceğine/duracağına karar veren [[kavramaok|kavramalar]] ile [[fren|frenler]]. ' +
         'Vitesleri [[tcu]] ve [[valfgovdesi|hidrolik valf gövdesi]] değiştirir.',
@@ -7038,8 +8719,12 @@ function createAutomaticPage() {
     engSel.addEventListener('change', () => { S.engineId = engSel.value; pt = makePt(); charts.map.cacheKey = null; charts.conv.cacheKey = null; });
     ui.speedSeg = segmented({ label: 'Zaman', value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }, { value: 0.05, label: '×1/20' }] });
     ui.msg = h('div', { class: 'msg-bar' });
+    const variant = segmented({
+      label: 'Şanzıman tipi', value: gb.speeds, onChange: v => navigate(`sanziman/otomatik/${v}`),
+      options: [{ value: 4, label: '4 ileri' }, { value: 5, label: '5 ileri' }, { value: 9, label: '9 ileri (spor)' }],
+    });
     root.appendChild(card({},
-      h('div', { class: 'controls' }, thrSl.el, brSl.el,
+      h('div', { class: 'controls' }, variant.el, thrSl.el, brSl.el,
         h('div', { class: 'ctrl', style: { flex: '0 1 auto' } }, h('span', { class: 'lbl' }, 'Vites kolu (P R N D M)'),
           h('div', { class: 'btn-row' }, ui.sel.el, minus, plus))),
       h('div', { class: 'btn-row', style: { marginTop: '10px' } }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => pt.reset()),
@@ -7072,10 +8757,18 @@ function createAutomaticPage() {
 
     // Elemanlar + planet seti
     const elCard = card({ title: 'Kavramalar ve frenler', hint: 'Hangi eleman neyi bağlıyor/tutuyor?' });
-    const elView = createCanvas(elCard, { aspect: 1.45, minHeight: 300, maxHeight: 440, minWidth: 480 });
+    const nRear = (gb.rearSets || []).length;
+    const elView = createCanvas(elCard, { height: 320 + nRear * 74, minWidth: 480 });
     const rvCard = card({ title: '[[ravigneaux|Ravigneaux planet seti]] (önden)', hint: 'Dönüş görseli yavaşlatıldı' });
     const rvView = createCanvas(rvCard, { aspect: 1.9, minHeight: 260, maxHeight: 400, minWidth: 460 });
     rvCard.appendChild(legend([[MEMBER_COLORS.S1, 'Büyük güneş S1'], [MEMBER_COLORS.S2, 'Küçük güneş S2'], [MEMBER_COLORS.C, 'Taşıyıcı C'], [MEMBER_COLORS.R, 'Çember R (çıkış)'], ['#5aa9ff', 'GİRİŞ'], ['#ff6b6b', 'SABİT']]));
+    let rsView = null;
+    if (nRear) {
+      const rsCard = card({ title: 'Arka planet setleri (önden)', hint: 'Seri bağlı: önceki setin çıkışı → sonraki setin çemberi' });
+      rsView = createCanvas(rsCard, { aspect: nRear > 1 ? 2.4 : 1.6, minHeight: 220, maxHeight: 340, minWidth: 420 });
+      rsCard.appendChild(legend([[MEMBER_COLORS.R, 'Çember (giriş)'], [MEMBER_COLORS.S1, 'Güneş'], [MEMBER_COLORS.C, 'Taşıyıcı (çıkış)']]));
+      rvCard.appendChild(h('div', { style: { marginTop: '10px' } }, rsCard));
+    }
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, elCard, rvCard));
 
     // Hidrolik + tablo
@@ -7116,7 +8809,8 @@ function createAutomaticPage() {
     charts.map = new Chart(mapView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Gaz pedalı [%]', yMin: 0, yMax: 100 });
     charts.conv = new Chart(cvView, { xLabel: 'Hız oranı SR = n_türbin / n_pompa', yLabel: 'TR ve η', xMin: 0, xMax: 1.02, yMin: 0, yMax: 2.2, yTickFormat: v => fmt(v, 1), xTickFormat: v => fmt(v, 1) });
     views = [tcView, gaugeView, elView, rvView, hyView, mapView, cvView, labView];
-    Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView });
+    Object.assign(ui, { tcView, gaugeView, elView, rvView, hyView, labView, rsView });
+    if (rsView) views.push(rsView);
 
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
@@ -7142,12 +8836,17 @@ function createAutomaticPage() {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     S.anim += dt * S.speed;
     // Planet elemanlarının görsel açıları
     const sp = pt.auto.memberSpeeds(snap.turbineRpm, snap.outputRpm);
     S.speeds = sp;
     const k = dt * S.speed * VIS;
     for (const m of ['S1', 'S2', 'C', 'R']) S.ang[m] += rpmToRadS(sp[m] || 0) * k;
+    for (const rs of gb.rearSets || []) {
+      for (const m of [rs.s, rs.c, rs.r]) S.ang[m] = (S.ang[m] || 0) + rpmToRadS(sp[m] || 0) * k;
+      S.ang[`p:${rs.c}`] = (S.ang[`p:${rs.c}`] || 0) + rpmToRadS(simplePlanetSpin(rs.zs, rs.zp, sp[rs.s] || 0, sp[rs.c] || 0)) * k;
+    }
     const spins = ravigneauxPlanetSpins(gb.teeth, sp);
     S.ang.long += rpmToRadS(spins.long) * k;
     S.ang.short += rpmToRadS(spins.short) * k;
@@ -7198,7 +8897,8 @@ function createAutomaticPage() {
     const pressures = a.elementPressures();
     // F yalnız 1. viteste ve çekişteyken kilitli (motor freni yaparken serbest kalır)
     if (pressures.F > 0 && s.engineTorque < 0) pressures.F = 0.3;
-    drawAutoElements(ui.elView, { pressures, speeds: S.speeds, gearLabel: a.currentGearLabel() });
+    drawAutoElements(ui.elView, { pressures, speeds: S.speeds, gearLabel: a.currentGearLabel(), rear: gb.rearSets });
+    if (ui.rsView) drawRearSets(ui.rsView, { sets: gb.rearSets, angles: S.ang, speeds: S.speeds, pressures });
     const key = a.selector === 'D' || a.selector === 'M' ? a.gear : a.selector;
     const els = gb.shiftTable[key] || [];
     const held = [];
@@ -7213,6 +8913,7 @@ function createAutomaticPage() {
     drawRavigneaux(ui.rvView, { teeth: gb.teeth, angles: S.ang, held, inputs, speeds: S.speeds });
     drawHydraulics(ui.hyView, {
       selector: a.selector, linePressure: a.linePressure(pt.throttle), pressures, solenoids: a.solenoids(), tcc: a.tccCmd,
+      elements: elementNames(gb).filter(e => e !== 'F'),
       throttle: pt.throttle, kmh: Math.abs(s.kmh), flowAnim: S.anim,
     });
     renderTable();
@@ -7242,15 +8943,16 @@ function createAutomaticPage() {
     const key = `${cur}|${to}|${a.shiftPhase().name}`;
     if (key === ui.tableKey) return;
     ui.tableKey = key;
-    const rowsDef = ['P', 'R', 'N', '1', '2', '3', '4'];
+    const rowsDef = ['P', 'R', 'N', ...gb.forwardGears.map(String)];
+    const ELS = elementNames(gb);
     const t = h('table', { class: 'gears' },
-      h('tr', null, h('th', null, 'Konum'), ...ELEMENT_NAMES.map(e => h('th', null, e)), h('th', null, 'Oran')),
+      h('tr', null, h('th', null, 'Konum'), ...ELS.map(e => h('th', null, e)), h('th', null, 'Oran')),
       ...rowsDef.map(rw => {
         const els = gb.shiftTable[rw] || [];
         const ratio = a.ratios[rw];
         const cls = rw === cur ? 'on' : rw === to ? 'on' : '';
         return h('tr', { class: cls },
-          h('td', null, rw), ...ELEMENT_NAMES.map(e => h('td', { style: { textAlign: 'center' } }, els.includes(e) ? '●' : '')),
+          h('td', null, rw), ...ELS.map(e => h('td', { style: { textAlign: 'center' } }, els.includes(e) ? '●' : '')),
           h('td', null, ratio ? fmt(Math.abs(ratio), 3) + (ratio < 0 ? ' (ters)' : '') : '—'));
       }));
     ui.table.innerHTML = '';
@@ -7262,7 +8964,7 @@ function createAutomaticPage() {
       const tto = gb.shiftTable[a.shift.to];
       const on = tto.filter(e => !from.includes(e)).join(', ');
       const off = from.filter(e => !tto.includes(e)).join(', ');
-      const step = (n, txt) => `<span style="color:${ph === n ? '#ffd166' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
+      const step = (n, txt) => `<span style="color:${ph === n ? 'var(--hi)' : 'var(--muted)'}">${ph === n ? '▶ ' : ''}${txt}</span>`;
       html = `<b>Vites geçişi ${a.shift.from} → ${a.shift.to}:</b> ${on} uygulanıyor, ${off} bırakılıyor.<br>` +
         step('doldurma', `1) Doldurma: ${on} kavramasının pistonuna yağ doluyor.`) + '<br>' +
         step('tork', `2) Tork fazı: tork ${off}'den ${on}'e aktarılıyor.`) + '<br>' +
@@ -7270,7 +8972,8 @@ function createAutomaticPage() {
     } else {
       const els = gb.shiftTable[cur] || [];
       html = els.length
-        ? `<b>${cur}. vites:</b> ${els.map(e => `${e}`).join(' + ')} devrede. ${cur === '3' ? 'Giriş iki elemana birden bağlı → set kilitli, oran 1:1 (direkt).' : cur === '4' ? 'Taşıyıcı giriş, büyük güneş sabit → çember daha hızlı döner (overdrive).' : cur === '1' ? 'Küçük güneş giriş, taşıyıcı tek yönlü kavramayla tutuluyor.' : cur === '2' ? 'Küçük güneş giriş, büyük güneş frenle tutuluyor.' : 'Büyük güneş giriş, taşıyıcı tutuluyor → çember ters döner.'}`
+        ? gb.speeds !== 4 ? `<b>${cur}. vites:</b> ${els.map(e => `${e} (${gb.gearset.elements[e].desc})`).join(' + ')} devrede. Toplam oran ${fmt(a.ratios[cur], 3)} = ön set × arka set(ler).`
+        : `<b>${cur}. vites:</b> ${els.map(e => `${e}`).join(' + ')} devrede. ${cur === '3' ? 'Giriş iki elemana birden bağlı → set kilitli, oran 1:1 (direkt).' : cur === '4' ? 'Taşıyıcı giriş, büyük güneş sabit → çember daha hızlı döner (overdrive).' : cur === '1' ? 'Küçük güneş giriş, taşıyıcı tek yönlü kavramayla tutuluyor.' : cur === '2' ? 'Küçük güneş giriş, büyük güneş frenle tutuluyor.' : 'Büyük güneş giriş, taşıyıcı tutuluyor → çember ters döner.'}`
         : `<b>${cur}:</b> Hiçbir kavrama devrede değil, güç iletilmiyor.${cur === 'P' ? ' Park mandalı çıkış milini mekanik olarak kilitler.' : ''}`;
     }
     ui.phase.innerHTML = rich(html);
@@ -7281,18 +8984,17 @@ function createAutomaticPage() {
     const eng = pt.engine;
     const a = pt.auto;
     const r = pt.rw;
-    const vMax = Math.ceil(shiftSpeedKmh(eng.redline, a.ratios[4], a.fd, r) / 20) * 20;
+    const vMax = Math.ceil(shiftSpeedKmh(eng.redline, a.ratios[topGear(gb)], a.fd, r) / 20) * 20;
     ch.set({ xMin: 0, xMax: Math.min(vMax, 300) });
     ch.render(S.engineId, ctx => {
       const thr = [];
       for (let t = 0; t <= 1.0001; t += 0.05) thr.push(t);
-      const cols = ['#ff6b6b', '#ffd43b', '#69db7c'];
-      for (let g = 1; g <= 3; g++) {
+      for (let g = 1; g < topGear(gb); g++) {
         const up = thr.map(t => shiftSpeedKmh(upshiftRpm(gb, eng, t), a.ratios[g], a.fd, r));
         const dn = thr.map(t => shiftSpeedKmh(downshiftRpmInLower(gb, eng, t), a.ratios[g], a.fd, r));
-        ch.line(ctx, up, thr.map(t => t * 100), { color: cols[g - 1], width: 2.2 });
-        ch.line(ctx, dn, thr.map(t => t * 100), { color: cols[g - 1], width: 1.5, dash: [5, 4] });
-        ch.text(ctx, `${g}→${g + 1}`, ch.tx(up[up.length - 1]) + 2, ch.ty(100) + 2, { color: cols[g - 1], font: '700 11px system-ui, sans-serif' });
+        ch.line(ctx, up, thr.map(t => t * 100), { color: MAP_COLORS[(g - 1) % 8], width: 2.2 });
+        ch.line(ctx, dn, thr.map(t => t * 100), { color: MAP_COLORS[(g - 1) % 8], width: 1.5, dash: [5, 4] });
+        ch.text(ctx, `${g}→${g + 1}`, ch.tx(up[up.length - 1]) + 2, ch.ty(100) + 2, { color: MAP_COLORS[(g - 1) % 8], font: '700 11px system-ui, sans-serif' });
       }
     }, ctx => {
       ch.marker(ctx, Math.abs(snap.kmh), pt.throttle * 100, { color: '#fff', label: `${a.currentGearLabel()}. vites` });
@@ -7338,12 +9040,285 @@ function createAutomaticPage() {
 }
 
 };
+__defs["src/render/sportsCar.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawSportWheel", { enumerable: true, get: () => drawSportWheel });
+Object.defineProperty(__exports, "drawCoupeSide", { enumerable: true, get: () => drawCoupeSide });
+Object.defineProperty(__exports, "drawCoupeRear", { enumerable: true, get: () => drawCoupeRear });
+Object.defineProperty(__exports, "COUPE", { enumerable: true, get: () => COUPE });
+// Kırmızı spor coupe çizimi (kendi tasarımımız; marka logosu, amblem veya yazı yoktur).
+// Ölçüler metre cinsindendir ve ppm (metre başına piksel) ile ölçeklenir.
+// Yan görünüm: orijin = aracın ortası, yer seviyesi (y=0); yukarı negatif (canvas).
+const { TAU } = __require("src/core/math.js");
+
+const COUPE = {
+  length: 4.55, height: 1.22, width: 1.96, wheelbase: 2.65,
+  rearAxle: -1.38, frontAxle: 1.27, wheelR: 0.335, trackRear: 1.64,
+};
+
+const RED = '#d4141c';
+const RED_DARK = '#7d080d';
+const RED_LIGHT = '#ff5a52';
+
+// Bir jant + lastik. angle: tekerlek dönüş açısı; edge: tahrik vurgusu rengi (veya null)
+function drawSportWheel(ctx, x, y, r, angle, edge = null) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#131519';
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+  if (edge) {
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(1.5, r * 0.08);
+    ctx.stroke();
+  }
+  // Jant
+  const rr = r * 0.68;
+  const g = ctx.createRadialGradient(-rr * 0.3, -rr * 0.3, rr * 0.1, 0, 0, rr);
+  g.addColorStop(0, '#dadfe5');
+  g.addColorStop(1, '#6d7681');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.fill();
+  // Fren kaliperi (dönmez)
+  ctx.fillStyle = '#e8b400';
+  ctx.beginPath(); ctx.arc(0, 0, rr * 0.86, -2.4, -1.5); ctx.arc(0, 0, rr * 0.55, -1.5, -2.4, true); ctx.closePath(); ctx.fill();
+  // 5 kollu jant (döner)
+  ctx.rotate(angle);
+  ctx.fillStyle = '#2b3036';
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(-rr * 0.09, -rr * 0.18);
+    ctx.lineTo(-rr * 0.15, -rr * 0.95);
+    ctx.lineTo(rr * 0.15, -rr * 0.95);
+    ctx.lineTo(rr * 0.09, -rr * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#c3c9d1';
+  ctx.beginPath(); ctx.arc(0, 0, rr * 0.2, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// Yan görünüm gövdesi (tekerlekler hariç). Araç sağa (ileri) bakar.
+// opts: { ppm, brake, reverse, pitch }
+function drawCoupeSide(ctx, opts) {
+  const { ppm, brake = false, reverse = false } = opts;
+  const P = (x, h) => [x * ppm, -h * ppm];
+  const m = (x, h) => ctx.moveTo(...P(x, h));
+  const l = (x, h) => ctx.lineTo(...P(x, h));
+  const q = (cx, ch, x, h) => ctx.quadraticCurveTo(...P(cx, ch), ...P(x, h));
+  const c = (a, b, cc, d, x, h) => ctx.bezierCurveTo(...P(a, b), ...P(cc, d), ...P(x, h));
+  const { rearAxle: xr, frontAxle: xf } = COUPE;
+  const archR = 0.43;
+  const archY = 0.34;
+
+  ctx.save();
+  // Gölge
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 2.35 * ppm, 0.12 * ppm, 0, 0, TAU);
+  ctx.fill();
+
+  // Ana gövde
+  const body = () => {
+    ctx.beginPath();
+    m(-2.2, 0.2);
+    l(-2.27, 0.5);
+    q(-2.3, 0.8, -2.18, 0.9);
+    l(-2.3, 0.97); // ördek kuyruğu spoyler
+    q(-1.95, 0.98, -1.55, 1.04);
+    c(-1.1, 1.13, -0.75, 1.23, -0.3, 1.23);
+    q(0.1, 1.22, 0.3, 1.16);
+    l(0.98, 0.92);
+    c(1.4, 0.88, 1.8, 0.84, 2.05, 0.76);
+    q(2.3, 0.68, 2.29, 0.5);
+    l(2.27, 0.27);
+    q(2.24, 0.17, 2.1, 0.16);
+    l(xf + archR, 0.16);
+    ctx.arc(...P(xf, archY), archR * ppm, 0, Math.PI, true);
+    l(xr + archR, 0.17);
+    ctx.arc(...P(xr, archY), archR * ppm, 0, Math.PI, true);
+    l(-2.12, 0.18);
+    ctx.closePath();
+  };
+  const grd = ctx.createLinearGradient(0, -1.25 * ppm, 0, 0);
+  grd.addColorStop(0, RED_LIGHT);
+  grd.addColorStop(0.35, RED);
+  grd.addColorStop(1, RED_DARK);
+  body();
+  ctx.fillStyle = grd;
+  ctx.fill();
+  ctx.strokeStyle = '#3a0306';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.save();
+  body();
+  ctx.clip();
+  // Omuz parlaması
+  ctx.strokeStyle = 'rgba(255,190,180,0.55)';
+  ctx.lineWidth = Math.max(1, 0.025 * ppm);
+  ctx.beginPath(); m(-2.1, 0.78); c(-1.2, 0.86, 0.4, 0.84, 2.1, 0.7); ctx.stroke();
+  // Alt marşpiyel (siyah)
+  ctx.fillStyle = '#1a1c20';
+  ctx.beginPath(); m(-1.0, 0.16); l(0.85, 0.16); l(0.82, 0.27); l(-0.95, 0.29); ctx.closePath(); ctx.fill();
+  // Yan hava girişi
+  ctx.fillStyle = '#16181c';
+  ctx.beginPath(); m(-0.95, 0.45); q(-0.6, 0.72, -0.45, 0.74); l(-0.55, 0.47); ctx.closePath(); ctx.fill();
+  // Kapı çizgisi
+  ctx.strokeStyle = 'rgba(40,0,3,0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); m(0.78, 0.92); l(0.72, 0.3); m(-0.42, 1.0); l(-0.5, 0.33); ctx.stroke();
+  // Ön difüzör / splitter
+  ctx.fillStyle = '#131519';
+  ctx.beginPath(); m(1.75, 0.16); l(2.28, 0.16); l(2.3, 0.22); l(1.8, 0.24); ctx.closePath(); ctx.fill();
+  // Arka difüzör
+  ctx.beginPath(); m(-2.25, 0.18); l(-1.85, 0.18); l(-1.85, 0.3); l(-2.25, 0.36); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  // Camlar
+  ctx.beginPath();
+  m(-1.25, 1.0);
+  c(-0.95, 1.1, -0.6, 1.17, -0.3, 1.17);
+  q(0.05, 1.16, 0.22, 1.11);
+  l(0.83, 0.93);
+  l(-1.1, 0.9);
+  ctx.closePath();
+  const wg = ctx.createLinearGradient(0, -1.18 * ppm, 0, -0.9 * ppm);
+  wg.addColorStop(0, '#2b3a4b');
+  wg.addColorStop(1, '#0d131a');
+  ctx.fillStyle = wg;
+  ctx.fill();
+  ctx.strokeStyle = '#0a0c0f';
+  ctx.lineWidth = Math.max(1.5, 0.02 * ppm);
+  ctx.stroke();
+  // B direği
+  ctx.beginPath(); m(-0.42, 1.17); l(-0.38, 0.91); ctx.stroke();
+  // Cam yansıması
+  ctx.strokeStyle = 'rgba(200,225,255,0.25)';
+  ctx.lineWidth = Math.max(1, 0.03 * ppm);
+  ctx.beginPath(); m(-0.15, 1.12); l(0.3, 0.98); ctx.stroke();
+  // Ayna
+  ctx.fillStyle = RED_DARK;
+  ctx.beginPath(); m(0.62, 0.98); q(0.75, 1.06, 0.82, 0.98); l(0.7, 0.95); ctx.closePath(); ctx.fill();
+  // Far (ince)
+  ctx.fillStyle = '#f4f7fb';
+  ctx.beginPath(); m(1.95, 0.74); q(2.18, 0.7, 2.25, 0.6); l(2.12, 0.62); q(2.02, 0.68, 1.92, 0.7); ctx.closePath(); ctx.fill();
+  // Stop lambası
+  ctx.fillStyle = brake ? '#ff2b2b' : '#8e0b0b';
+  if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 12; }
+  ctx.beginPath(); ctx.ellipse(...P(-2.24, 0.78), 0.035 * ppm, 0.06 * ppm, 0, 0, TAU); ctx.fill();
+  ctx.shadowBlur = 0;
+  if (reverse) {
+    ctx.fillStyle = '#fffef8';
+    ctx.beginPath(); ctx.ellipse(...P(-2.25, 0.62), 0.03 * ppm, 0.04 * ppm, 0, 0, TAU); ctx.fill();
+  }
+  // Egzoz ucu
+  ctx.fillStyle = '#9aa3ad';
+  ctx.beginPath(); ctx.ellipse(...P(-2.23, 0.26), 0.03 * ppm, 0.05 * ppm, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// Arkadan görünüş. (cx, groundY) yerdeki merkez; ppm ölçek. opts: { brake, reverse, wheelSpin, steerLean }
+function drawCoupeRear(ctx, cx, groundY, ppm, opts = {}) {
+  const { brake = false, reverse = false, roll = 0 } = opts;
+  const w = COUPE.width / 2;
+  const P = (x, h) => [cx + x * ppm, groundY - h * ppm];
+  ctx.save();
+  ctx.translate(cx, groundY);
+  ctx.rotate(roll);
+  ctx.translate(-cx, -groundY);
+  // Gölge
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(cx, groundY + 2, (w + 0.15) * ppm, 0.1 * ppm, 0, 0, TAU); ctx.fill();
+  // Lastikler
+  ctx.fillStyle = '#131519';
+  for (const s of [-1, 1]) {
+    const [x, y] = P(s * (COUPE.trackRear / 2), 0.33);
+    ctx.beginPath(); ctx.roundRect(x - 0.15 * ppm, y - 0.33 * ppm, 0.3 * ppm, 0.66 * ppm, 0.06 * ppm); ctx.fill();
+  }
+  // Gövde
+  const body = () => {
+    ctx.beginPath();
+    ctx.moveTo(...P(-w + 0.05, 0.2));
+    ctx.lineTo(...P(-w, 0.55));
+    ctx.quadraticCurveTo(...P(-w - 0.02, 0.86), ...P(-w + 0.18, 0.92));
+    ctx.lineTo(...P(-0.55, 0.98));
+    ctx.quadraticCurveTo(...P(-0.5, 1.2), ...P(-0.25, 1.23));
+    ctx.lineTo(...P(0.25, 1.23));
+    ctx.quadraticCurveTo(...P(0.5, 1.2), ...P(0.55, 0.98));
+    ctx.lineTo(...P(w - 0.18, 0.92));
+    ctx.quadraticCurveTo(...P(w + 0.02, 0.86), ...P(w, 0.55));
+    ctx.lineTo(...P(w - 0.05, 0.2));
+    ctx.closePath();
+  };
+  const grd = ctx.createLinearGradient(0, groundY - 1.25 * ppm, 0, groundY);
+  grd.addColorStop(0, RED_LIGHT);
+  grd.addColorStop(0.4, RED);
+  grd.addColorStop(1, RED_DARK);
+  body();
+  ctx.fillStyle = grd;
+  ctx.fill();
+  ctx.strokeStyle = '#3a0306';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  // Arka cam
+  ctx.fillStyle = '#121a24';
+  ctx.beginPath();
+  ctx.moveTo(...P(-0.47, 1.0));
+  ctx.quadraticCurveTo(...P(-0.42, 1.17), ...P(-0.22, 1.19));
+  ctx.lineTo(...P(0.22, 1.19));
+  ctx.quadraticCurveTo(...P(0.42, 1.17), ...P(0.47, 1.0));
+  ctx.closePath();
+  ctx.fill();
+  // Spoyler çizgisi
+  ctx.strokeStyle = '#4a0408';
+  ctx.lineWidth = Math.max(1.5, 0.025 * ppm);
+  ctx.beginPath(); ctx.moveTo(...P(-w + 0.2, 0.93)); ctx.lineTo(...P(w - 0.2, 0.93)); ctx.stroke();
+  // Yuvarlak çift stop lambaları
+  for (const s of [-1, 1]) {
+    for (const k of [0, 1]) {
+      const [x, y] = P(s * (w - 0.2 - k * 0.2), 0.75);
+      ctx.fillStyle = '#2a0204';
+      ctx.beginPath(); ctx.arc(x, y, 0.085 * ppm, 0, TAU); ctx.fill();
+      ctx.fillStyle = brake ? '#ff2b2b' : '#a00d0d';
+      if (brake) { ctx.shadowColor = '#ff2b2b'; ctx.shadowBlur = 16; }
+      ctx.beginPath(); ctx.arc(x, y, 0.065 * ppm, 0, TAU); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  if (reverse) {
+    ctx.fillStyle = '#fffef8';
+    const [x, y] = P(0, 0.55);
+    ctx.fillRect(x - 0.12 * ppm, y - 0.02 * ppm, 0.24 * ppm, 0.04 * ppm);
+  }
+  // Difüzör ve egzozlar
+  ctx.fillStyle = '#16181c';
+  ctx.beginPath();
+  ctx.moveTo(...P(-w + 0.1, 0.2)); ctx.lineTo(...P(w - 0.1, 0.2)); ctx.lineTo(...P(w - 0.2, 0.4)); ctx.lineTo(...P(-w + 0.2, 0.4));
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#9aa3ad';
+  for (const x of [-0.42, -0.28, 0.28, 0.42]) {
+    const [px, py] = P(x, 0.3);
+    ctx.beginPath(); ctx.arc(px, py, 0.05 * ppm, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#2a2d31';
+    ctx.beginPath(); ctx.arc(px, py, 0.032 * ppm, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#9aa3ad';
+  }
+  ctx.restore();
+}
+
+};
 __defs["src/render/roadScene.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "drawRoadScene", { enumerable: true, get: () => drawRoadScene });
 // Yol sahnesi: aracın yandan görünüşü, dönen tekerlekler, patinaj dumanı, eğim ve
 // araca etki eden kuvvet okları (çekiş, aerodinamik, yuvarlanma, eğim, fren).
 const { fmt } = __require("src/core/format.js");
 const { clamp, TAU } = __require("src/core/math.js");
+const { COUPE, drawCoupeSide, drawSportWheel } = __require("src/render/sportsCar.js");
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 
@@ -7353,7 +9328,7 @@ function drawRoadScene(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
   const H = view.height;
-  const ppm = Math.max(14, Math.min(W / 24, H / 4.2)); // metre başına piksel
+  const ppm = Math.max(14, Math.min(W / 22, H / 3.7)); // metre başına piksel
   const carX = W * 0.36;
   const groundY = H * 0.78;
   ctx.save();
@@ -7384,7 +9359,7 @@ function drawRoadScene(view, s) {
   ctx.fillRect(-W * 1.5, 0, W * 3, 4);
   // Şerit çizgileri ve mesafe direkleri
   const off = (s.distance * ppm) % (ppm * 6);
-  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#d9dee4';
+  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
   for (let x = -W * 1.5 - off; x < W * 1.5; x += ppm * 6) ctx.fillRect(x, 14, ppm * 3, 3);
   const postStep = 25;
   const first = Math.floor((s.distance - 40) / postStep) * postStep;
@@ -7398,12 +9373,11 @@ function drawRoadScene(view, s) {
     ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
     ctx.fillText(`${fmt(d, 0)} m`, x, -44);
   }
-  // Araç
-  const L = 4.3 * ppm;
-  const wheelR = Math.max(9, 0.32 * ppm);
-  const wb = 2.65 * ppm;
-  const xR = -wb / 2 - L * 0.02;
-  const xF = wb / 2 - L * 0.02;
+  // Araç: kırmızı spor coupe (görünüm sabit; araç seçimi yalnızca fiziği değiştirir)
+  const L = COUPE.length * ppm;
+  const wheelR = Math.max(9, COUPE.wheelR * ppm);
+  const xR = COUPE.rearAxle * ppm;
+  const xF = COUPE.frontAxle * ppm;
   const pitch = clamp(-s.accel * 0.007, -0.06, 0.06);
   // Duman (patinaj)
   if (s.smoke) {
@@ -7415,62 +9389,14 @@ function drawRoadScene(view, s) {
   ctx.save();
   ctx.translate(0, -wheelR);
   ctx.rotate(pitch);
-  // Gövde
-  ctx.fillStyle = '#2f6fbf';
-  ctx.strokeStyle = '#8ab8f0';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-L / 2, -wheelR * 0.2);
-  ctx.lineTo(-L / 2, -wheelR * 1.6);
-  ctx.quadraticCurveTo(-L * 0.44, -wheelR * 2.9, -L * 0.25, -wheelR * 3.1);
-  ctx.lineTo(L * 0.05, -wheelR * 3.15);
-  ctx.quadraticCurveTo(L * 0.2, -wheelR * 3.05, L * 0.3, -wheelR * 2.1);
-  ctx.lineTo(L * 0.48, -wheelR * 1.75);
-  ctx.quadraticCurveTo(L * 0.52, -wheelR * 1.2, L * 0.5, -wheelR * 0.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // Camlar
-  ctx.fillStyle = 'rgba(160,200,240,0.55)';
-  ctx.beginPath();
-  ctx.moveTo(-L * 0.4, -wheelR * 1.85);
-  ctx.quadraticCurveTo(-L * 0.36, -wheelR * 2.75, -L * 0.24, -wheelR * 2.85);
-  ctx.lineTo(L * 0.04, -wheelR * 2.9);
-  ctx.quadraticCurveTo(L * 0.16, -wheelR * 2.8, L * 0.24, -wheelR * 2.0);
-  ctx.closePath();
-  ctx.fill();
-  // Far / stop
-  ctx.fillStyle = '#ffe9a8';
-  ctx.fillRect(L * 0.46, -wheelR * 1.55, 6, 5);
-  ctx.fillStyle = s.brakeOn ? '#ff3b3b' : '#7a2020';
-  ctx.fillRect(-L / 2 - 1, -wheelR * 1.5, 5, 8);
-  if (s.reverse) { ctx.fillStyle = '#ffffff'; ctx.fillRect(-L / 2 - 1, -wheelR * 1.15, 5, 4); }
+  ctx.translate(0, wheelR);
+  drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
   ctx.restore();
-  // Tekerlekler
-  const wheel = (x, angle, drive) => {
-    ctx.save();
-    ctx.translate(x, -wheelR);
-    ctx.fillStyle = '#15191e';
-    ctx.beginPath(); ctx.arc(0, 0, wheelR, 0, TAU); ctx.fill();
-    const spin = drive && s.slip > 0.15;
-    ctx.strokeStyle = spin ? '#ff8a3c' : drive ? '#f5b041' : '#3a4656';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.rotate(angle);
-    ctx.fillStyle = '#8f9bab';
-    ctx.beginPath(); ctx.arc(0, 0, wheelR * 0.6, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#3a4656';
-    ctx.lineWidth = 2;
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * wheelR * 0.58, Math.sin(a) * wheelR * 0.58); ctx.stroke();
-    }
-    ctx.restore();
-  };
   const frontDrive = s.drive === 'FWD' || s.drive === 'AWD';
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
-  wheel(xR, rearDrive ? s.wheelAngleDrive : s.wheelAngleFree, rearDrive);
-  wheel(xF, frontDrive ? s.wheelAngleDrive : s.wheelAngleFree, frontDrive);
+  const edge = drive => (drive ? (s.slip > 0.15 ? '#ff8a3c' : '#f5b041') : null);
+  drawSportWheel(ctx, xR, -wheelR, wheelR, rearDrive ? s.wheelAngleDrive : s.wheelAngleFree, edge(rearDrive));
+  drawSportWheel(ctx, xF, -wheelR, wheelR, frontDrive ? s.wheelAngleDrive : s.wheelAngleFree, edge(frontDrive));
   // Kuvvet okları (1 kN ≈ 9 px, en çok ~ W/3)
   const k = Math.min(10, (W * 0.3) / 12000);
   const arrow = (x, y, F, color, label) => {
@@ -7489,7 +9415,7 @@ function drawRoadScene(view, s) {
   const f = s.forces;
   const dir = s.kmh < -0.5 ? -1 : 1;
   arrow(frontDrive ? xF : xR, 10, f.traction, '#3fcf6e', `Çekiş ${fmt(f.traction / 1000, 2)} kN`);
-  arrow(L * 0.5, -wheelR * 2.2, -dir * f.aero, '#6fb6ff', `Hava ${fmt(f.aero, 0)} N`);
+  arrow(L * 0.5, -wheelR * 2.4, -dir * f.aero, '#6fb6ff', `Hava ${fmt(f.aero, 0)} N`);
   arrow(-L * 0.5, -wheelR * 0.9, -dir * f.rolling, '#9aa5b1', `Yuvarlanma ${fmt(Math.abs(f.rolling), 0)} N`);
   if (Math.abs(f.grade) > 20) arrow(-L * 0.1, -wheelR * 4.0, -f.grade, '#b48cff', `Eğim ${fmt(f.grade, 0)} N`);
   ctx.restore();
@@ -7517,6 +9443,196 @@ function drawRoadScene(view, s) {
     ctx.textAlign = 'left';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillText(`PATİNAJ! kayma %${fmt(s.slip * 100, 0)}`, 12, 22);
+  }
+  ctx.restore();
+}
+
+};
+__defs["src/render/roadRearScene.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawRoadRearScene", { enumerable: true, get: () => drawRoadRearScene });
+// Yol görünümü (arkadan): 3 şeritli yol perspektifte, araç arkadan görünür.
+// Perspektif izdüşüm: kamera yüksekliği h_k, odak f → yerdeki (X, z) noktası ekranda
+//   x = x₀ + f·X / z ,  y = y_ufuk + f·h_k / z
+// Şerit çizgileri ve mesafe direkleri aracın aldığı yola göre kayar. Kuvvetler oklarla gösterilir:
+// ileri (ekranda yukarı) çekiş, geri (aşağı) dirençler.
+const { fmt } = __require("src/core/format.js");
+const { clamp, TAU } = __require("src/core/math.js");
+const { COUPE, drawCoupeRear } = __require("src/render/sportsCar.js");
+
+const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
+const LANE_W = 3.5; // m
+const CAM_H = 1.9; // m (araç arkasından ve biraz yukarıdan)
+const CAR_Z = 7.5; // kameradan aracın arka tamponuna uzaklık [m]
+
+// s: drawRoadScene ile aynı veri
+function drawRoadRearScene(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  // Eğim: yokuş yukarıda ufuk aşağı iner (yol önümüzde yükselir)
+  const horizon = H * 0.36 + clamp(Math.tan(s.gradeRad || 0) * H * 1.2, -H * 0.12, H * 0.16);
+  const f = Math.min(W * 1.3, H * 2.4);
+  const narrow = W < 560;
+  const x0 = W / 2;
+  const proj = (X, z) => [x0 + (f * X) / z, horizon + (f * CAM_H) / z];
+  ctx.save();
+  // Gökyüzü ve tepeler (tema eşleştirmesiyle açık temada gündüz)
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, '#0d1520');
+  sky.addColorStop(1, '#1a2533');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, horizon + 1);
+  ctx.fillStyle = '#18222e';
+  const par = (s.distance * 0.4) % 260;
+  ctx.beginPath();
+  ctx.moveTo(0, horizon);
+  for (let x = -par - 260; x < W + 260; x += 130) ctx.quadraticCurveTo(x + 65, horizon - 26 - (Math.abs(x) % 3) * 6, x + 130, horizon);
+  ctx.lineTo(W, horizon);
+  ctx.fill();
+  // Yol kenarı (çim/toprak)
+  ctx.fillStyle = s.surface === 'kar' ? '#dfe7ef' : '#26302a';
+  ctx.fillRect(0, horizon, W, H - horizon);
+  // Yol (3 şerit, ortadaki şeritte gidiyoruz)
+  const half = (LANE_W * 3) / 2 + 0.5;
+  const zNear = 1.2;
+  const zFar = 400;
+  const [lnx, lny] = proj(-half, zNear);
+  const [rnx] = proj(half, zNear);
+  const [lfx, lfy] = proj(-half, zFar);
+  const [rfx] = proj(half, zFar);
+  ctx.fillStyle = SURF_COL[s.surface] || SURF_COL.kuru;
+  ctx.beginPath(); ctx.moveTo(lnx, lny); ctx.lineTo(rnx, lny); ctx.lineTo(rfx, lfy); ctx.lineTo(lfx, lfy); ctx.closePath(); ctx.fill();
+  // Kenar çizgileri (sürekli) ve şerit çizgileri (kesikli, kayan)
+  const lineCol = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
+  ctx.fillStyle = lineCol;
+  const strip = (X, z1, z2, w) => {
+    const [a1, b1] = proj(X - w / 2, z1);
+    const [a2] = proj(X + w / 2, z1);
+    const [c1, d1] = proj(X - w / 2, z2);
+    const [c2] = proj(X + w / 2, z2);
+    ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b1); ctx.lineTo(c2, d1); ctx.lineTo(c1, d1); ctx.closePath(); ctx.fill();
+  };
+  strip(-half + 0.25, zNear, zFar, 0.15);
+  strip(half - 0.25, zNear, zFar, 0.15);
+  const dash = 12; // m (3 m çizgi + 9 m boşluk)
+  const off = ((s.distance % dash) + dash) % dash;
+  for (const X of [-LANE_W / 2, LANE_W / 2]) {
+    for (let z = zNear - off + dash; z < 160; z += dash) {
+      const z1 = Math.max(zNear, z);
+      const z2 = z + 3;
+      if (z2 > zNear) strip(X, z1, z2, 0.13);
+    }
+  }
+  // Mesafe direkleri (25 m'de bir, sağ kenarda)
+  const postStep = 25;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const camDist = s.distance - CAR_Z; // kameranın yoldaki konumu
+  for (let d = Math.ceil((camDist + 2) / postStep) * postStep; d < camDist + 220; d += postStep) {
+    const z = d - camDist;
+    const [px, py] = proj(half + 1.2, z);
+    const hp = (f * 1.2) / z;
+    ctx.fillStyle = '#56657a';
+    ctx.fillRect(px - Math.max(1, hp * 0.05), py - hp, Math.max(2, hp * 0.1), hp);
+    if (z < 70) {
+      ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
+      ctx.fillText(`${fmt(d, 0)} m`, px, py - hp - 4);
+    }
+  }
+  // Araç (ortadaki şerit). Hızlanırken burnu kalkar → arka hafifçe çöker
+  const ppm = f / CAR_Z;
+  const [cx, gy] = proj(0, CAR_Z);
+  const squat = clamp(s.accel * 0.004, -0.05, 0.05) * ppm;
+  // Patinaj dumanı (arka tekerlekler)
+  const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
+  if (rearDrive && s.slip > 0.15) {
+    for (let i = 0; i < 6; i++) {
+      for (const side of [-1, 1]) {
+        const ph = (s.distance * 3 + i * 0.7) % 4;
+        ctx.fillStyle = `rgba(200,205,210,${0.35 * (1 - ph / 4)})`;
+        ctx.beginPath();
+        ctx.arc(cx + side * (COUPE.trackRear / 2) * ppm + side * ph * 8, gy - ph * 6, (0.2 + ph * 0.25) * ppm, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.save();
+  ctx.translate(0, squat);
+  drawCoupeRear(ctx, cx, gy, ppm, { brake: s.brakeOn, reverse: s.reverse, roll: 0 });
+  ctx.restore();
+
+  // Kuvvet okları: yukarı = ileri (çekiş), aşağı = geri (dirençler)
+  // Ok uzunluğu √F ile ölçeklenir: küçük dirençler de görünür (10 kN ≈ tuvalin %30'u)
+  const k = Math.min(H * 0.3, 150) / 100;
+  const vArrow = (x, y, F, color, label, align) => {
+    const len = clamp(Math.sign(F) * Math.sqrt(Math.abs(F)) * k, -H * 0.34, H * 0.34);
+    if (Math.abs(len) < 3) return;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - len); ctx.stroke();
+    const d = Math.sign(len);
+    ctx.beginPath(); ctx.moveTo(x, y - len - d * 9); ctx.lineTo(x - 7, y - len + d * 2); ctx.lineTo(x + 7, y - len + d * 2); ctx.closePath(); ctx.fill();
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + (align === 'left' ? 10 : -10), y - len / 2);
+  };
+  const F = s.forces;
+  const dir = s.kmh < -0.5 ? -1 : 1;
+  const top = gy - 1.25 * ppm + squat;
+  const wX = (COUPE.width / 2) * ppm;
+  vArrow(cx, top - 4, F.traction, '#3fcf6e', `Çekiş ${fmt(F.traction / 1000, 2)} kN`, 'left');
+  vArrow(cx - wX - 22, gy - 0.6 * ppm, -dir * F.aero, '#6fb6ff', `Hava ${fmt(F.aero, 0)} N`, 'right');
+  vArrow(cx + wX + 22, gy - 0.6 * ppm, -dir * Math.abs(F.rolling), '#9aa5b1', `${narrow ? 'Yuv.' : 'Yuvarlanma'} ${fmt(Math.abs(F.rolling), 0)} N`, 'left');
+  if (Math.abs(F.grade) > 20) vArrow(cx - wX - 90, gy - 0.6 * ppm, -F.grade, '#b48cff', `Eğim ${fmt(F.grade, 0)} N`, 'right');
+  ctx.restore();
+
+  // Sol üst: kuvvet dengesi çubuğu (net kuvvet → ivme)
+  // Net kuvvet (ileri yön pozitif): çekiş − hava − yuvarlanma − eğim
+  const resist = Math.abs(F.aero) + Math.abs(F.rolling) + Math.max(0, F.grade * dir);
+  const net = F.traction - dir * (Math.abs(F.aero) + Math.abs(F.rolling)) - F.grade;
+  ctx.save();
+  ctx.fillStyle = 'rgba(13,17,23,0.75)';
+  const fw = narrow ? 150 : 196;
+  ctx.fillRect(8, 8, fw, 62);
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#c9d4df';
+  ctx.fillText('Kuvvet dengesi', 16, 20);
+  const maxF = Math.max(2000, Math.abs(F.traction), resist);
+  const bw = fw - 16;
+  ctx.fillStyle = '#3fcf6e';
+  ctx.fillRect(16, 30, (bw * Math.max(0, F.traction * dir)) / maxF, 9);
+  ctx.fillStyle = '#ff6b6b';
+  ctx.fillRect(16, 42, (bw * resist) / maxF, 9);
+  ctx.fillStyle = '#8b98a5';
+  ctx.font = '11px system-ui, sans-serif';
+  const verdict = Math.abs(net) < 50 ? 'sabit hız' : net * dir > 0 ? 'hızlanır' : 'yavaşlar';
+  ctx.fillText(`net ${fmt(net / 1000, 2)} kN → ${verdict}`, 16, 61);
+  ctx.restore();
+
+  // Sağ üst: hız ve 0–100
+  ctx.save();
+  ctx.fillStyle = 'rgba(13,17,23,0.75)';
+  const sw = narrow ? 128 : 200;
+  ctx.fillRect(W - sw - 10, 8, sw, 74);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#e6edf3';
+  ctx.font = `700 ${narrow ? 20 : 28}px system-ui, sans-serif`;
+  ctx.fillText(`${fmt(Math.abs(s.kmh), 0)} km/h`, W - 18, narrow ? 32 : 40);
+  ctx.font = `${narrow ? 10 : 12}px system-ui, sans-serif`;
+  ctx.fillStyle = '#8b98a5';
+  const t = s.timer;
+  const tTxt = t.state === 'run' ? `0–100: ${fmt(t.now, 1)} s…` : t.result ? `0–100: ${fmt(t.result, 2)} s` : narrow ? '0–100: tam gaz ver' : '0–100: dururken tam gaz ver';
+  ctx.fillText(tTxt, W - 18, 58);
+  ctx.fillText(narrow ? `${fmt(s.distance, 0)} m · eğim %${fmt(Math.tan(s.gradeRad) * 100, 0)}` : `Yol: ${fmt(s.distance, 0)} m · eğim %${fmt(Math.tan(s.gradeRad) * 100, 0)}`, W - 18, 74);
+  if (s.tcs || s.slip > 0.15) {
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = s.tcs ? '#f5b041' : '#ff8a3c';
+    ctx.fillText(s.tcs ? 'ASR (çekiş kontrolü) devrede' : `PATİNAJ! kayma %${fmt(s.slip * 100, 0)}`, W / 2, narrow ? 92 : 20);
   }
   ctx.restore();
 }
@@ -7566,7 +9682,9 @@ function tractionCurves(engine, gb, veh, r) {
     const pts = [];
     for (let n = engine.idleRpm; n <= engine.redline + 1; n += 100) {
       const v = ((n / ratio) * TAU * r * 3.6) / 60;
-      pts.push([v, (fullLoadTorque(engine, n) * ratio * eta) / r]);
+      // Hibritte elektrik motorunun tam desteği de eklenir
+      const t = fullLoadTorque(engine, n) + (engine.hybrid && n <= engine.hybrid.maxRpm ? motorTorqueLimit(engine.hybrid, n) : 0);
+      pts.push([v, (t * ratio * eta) / r]);
     }
     out.push({ name, ratio, points: pts });
   }
@@ -7607,33 +9725,37 @@ __defs["src/ui/pages/combinedPage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createCombinedPage", { enumerable: true, get: () => createCombinedPage });
 // BİRLİKTE: seçilen motor + şanzıman + araç tek ekranda. Gaz, fren, debriyaj ve vitesle sür;
 // tork eğrisi × vites oranlarının çekiş kuvvetini ve ivmeyi nasıl belirlediğini canlı izle.
+const { feedPowertrain } = __require("src/ui/soundControl.js");
 const { h } = __require("src/core/dom.js");
 const { createCanvas } = __require("src/core/canvas.js");
 const { fmt } = __require("src/core/format.js");
 const { G, clamp } = __require("src/core/math.js");
 const { rich } = __require("data/glossary.js");
 const { ENGINES, getEngine } = __require("data/engines.js");
-const { MANUAL_5, AUTO_4, EV_REDUCTION } = __require("data/gearboxes.js");
+const { MANUAL_5, AUTOMATICS, EV_REDUCTION } = __require("data/gearboxes.js");
 const { VEHICLES, SURFACES, getVehicle } = __require("data/vehicles.js");
 const { pageHeader, card, slider, segmented, statRow, infoBox, button, legend, shouldIgnoreKey, ignitionButton } = __require("src/ui/components.js");
 const { hShifter } = __require("src/ui/shifter.js");
 const { Chart } = __require("src/render/chart.js");
 const { drawGauge } = __require("src/render/gauge.js");
 const { drawRoadScene } = __require("src/render/roadScene.js");
+const { drawRoadRearScene } = __require("src/render/roadRearScene.js");
 const { Powertrain, clutchEngagement } = __require("src/vehicle/powertrain.js");
 const { tractionCurves, roadLoadCurve, estimatedTopSpeed, equivalentMass } = __require("src/vehicle/traction.js");
 const { axleLoads } = __require("src/vehicle/vehicle.js");
 const { fullLoadTorque, brakeTorque } = __require("src/engine/torqueModel.js");
 const { motorTorqueLimit, regenTorqueLimit } = __require("src/engine/electric.js");
 
-const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli' };
-const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#b197fc'];
+const SUGGESTED_VEHICLE = { '14tsi': 'kompakt', '16tdi': 'kompakt', '20tdi': 'sedan', '20tsi': 'kompakt', v6: 'sedan', v8: 'suv', v12: 'spor', w16: 'hiper', ev: 'elektrikli',
+  '10tsi': 'kompakt', '25tfsi': 'sedan', '30i6': 'sedan', b4: 'coupe', b6: 'coupe', v10: 'spor', v6tdi: 'suv', wankel: 'coupe', hibrit: 'sedan',
+};
+const GEAR_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#a9e34b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#e599f7'];
 
 function createCombinedPage() {
   const S = {
     engineId: '14tsi', gbId: 'manuel', vehId: 'kompakt', surface: 'kuru', grade: 0, tcs: true,
     throttle: 0, brake: 0, clutchRest: 0, clutchHold: false, clutchRamp: 0, gasKey: false, brakeKey: false, gasRamp: 0, brakeRamp: 0,
-    speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
+    view: 'side', speed: 1, wheelA: 0, freeA: 0, smoke: [], hist: [], histT: 0, textT: 0,
   };
   let pt = null;
   let snap = null;
@@ -7645,7 +9767,8 @@ function createCombinedPage() {
 
   function gearbox() {
     if (getEngine(S.engineId).type === 'electric') return EV_REDUCTION;
-    return S.gbId === 'otomatik' ? AUTO_4 : MANUAL_5;
+    if (S.gbId.startsWith('otomatik')) return AUTOMATICS[Number(S.gbId.slice(8)) || 4];
+    return MANUAL_5;
   }
 
   function rebuild() {
@@ -7658,6 +9781,7 @@ function createCombinedPage() {
     S.curves = tractionCurves(pt.engine, pt.gb, pt.veh, pt.rw);
     S.vTop = estimatedTopSpeed(S.curves, pt.veh);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (ui.shiftBox) buildShifter();
     for (const c of Object.values(charts)) c.cacheKey = null;
   }
@@ -7702,7 +9826,7 @@ function createCombinedPage() {
       ui.gbSel.querySelector('select').disabled = getEngine(v).type === 'electric';
       rebuild();
     }, 'Motor');
-    ui.gbSel = sel([['manuel', 'Manuel 5 ileri'], ['otomatik', 'Otomatik 4 ileri']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
+    ui.gbSel = sel([['manuel', 'Manuel 5 ileri'], ['otomatik4', 'Otomatik 4 ileri'], ['otomatik5', 'Otomatik 5 ileri'], ['otomatik9', 'Otomatik 9 ileri (spor)']], S.gbId, v => { S.gbId = v; rebuild(); }, 'Şanzıman');
     ui.vehSel = sel(VEHICLES.map(v => [v.id, v.name]), S.vehId, v => { S.vehId = v; rebuild(); }, 'Araç');
     const surfSel = sel(SURFACES.map(x => [x.id, `${x.name} (μ ≈ ${fmt(x.mu, 1)})`]), S.surface, v => { S.surface = v; pt.mu = SURFACES.find(x => x.id === v).mu; charts.tr.cacheKey = null; }, 'Yol yüzeyi');
     const gradeSl = slider({ label: 'Yol eğimi', min: -10, max: 20, step: 1, value: 0, format: v => `%${fmt(v, 0)}`, onInput: v => { S.grade = v; pt.grade = Math.atan(v / 100); charts.tr.cacheKey = null; } });
@@ -7727,13 +9851,22 @@ function createCombinedPage() {
           h('div', { class: 'btn-row' }, (ui.ign = ignitionButton(() => pt)).el, button('↺ Sıfırla', () => rebuild()),
             segmented({ value: 1, onChange: v => { S.speed = v; }, options: [{ value: 1, label: '×1' }, { value: 0.25, label: '×1/4' }] }).el))),
       h('p', { style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' }, html: rich(
-        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
+        'Klavye: <kbd>K</kbd> motoru çalıştır/durdur, <kbd>V</kbd> yandan/arkadan görünüm, <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut), <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), ' +
         '<kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu).') }),
       ui.msg));
 
     // ---------- Sahne ----------
-    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler' });
+    const scCard = card({ title: 'Yol', hint: 'Oklar: araca etki eden kuvvetler (arkadan görünümde uzunluk √F) · <kbd>V</kbd> görünüm' });
+    ui.viewSeg = segmented({
+      value: S.view, label: 'Görünüm',
+      options: [{ value: 'side', label: 'Yandan' }, { value: 'rear', label: 'Arkadan (yol)' }],
+      onChange: v => setView(v),
+    });
+    scCard.appendChild(h('div', { class: 'btn-row', style: { marginBottom: '8px' } }, ui.viewSeg.el));
     const sceneView = createCanvas(scCard, { aspect: 4.4, minHeight: 220, maxHeight: 300 });
+    // Arkadan yol görünümü: perspektif için daha yüksek tuval
+    const rearView = createCanvas(scCard, { aspect: 2.3, minHeight: 280, maxHeight: 460 });
+    rearView.wrap.style.display = 'none';
     root.appendChild(h('div', { style: { marginTop: '14px' } }, scCard));
 
     // ---------- Gösterge + tork zinciri ----------
@@ -7781,14 +9914,15 @@ function createCombinedPage() {
     charts.tr = new Chart(trView, { xLabel: 'Araç hızı [km/h]', yLabel: 'Çekiş kuvveti [kN]', yTickFormat: v => fmt(v, 0) });
     charts.tq = new Chart(tqView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
     charts.hi = new Chart(histView, { xLabel: 'Zaman [s]', yLabel: 'Hız [km/h]', y2Label: 'Devir [d/dk]', xMin: -30, xMax: 0, y2Min: 0, y2Max: 8000, xTickFormat: v => fmt(v, 0) });
-    views = [sceneView, gaugeView, trView, tqView, histView];
-    Object.assign(ui, { sceneView, gaugeView });
+    views = [sceneView, rearView, gaugeView, trView, tqView, histView];
+    Object.assign(ui, { sceneView, rearView, gaugeView });
     rebuild();
 
     keyDown = e => {
       if (shouldIgnoreKey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'k') { pt.toggleEngine(); return; }
+      if (k === 'v') { setView(S.view === 'side' ? 'rear' : 'side'); return; }
       if (k === 'w' || e.key === 'ArrowUp') { S.gasKey = true; e.preventDefault(); return; }
       if (k === 's' || e.key === 'ArrowDown') { S.brakeKey = true; e.preventDefault(); return; }
       if (k === 'c') { hold(true); return; }
@@ -7843,12 +9977,20 @@ function createCombinedPage() {
     }
   }
 
+  function setView(v) {
+    S.view = v;
+    ui.sceneView.wrap.style.display = v === 'side' ? '' : 'none';
+    ui.rearView.wrap.style.display = v === 'rear' ? '' : 'none';
+    (v === 'side' ? ui.sceneView : ui.rearView).resize();
+    if (ui.viewSeg) ui.viewSeg.set(v);
+  }
+
   function draw() {
     if (ui.ign) ui.ign.update();
     const s = snap;
     const veh = pt.veh;
     const timer = { ...s.timer, now: s.timer.state === 'run' ? s.time - s.timer.t0 : 0 };
-    drawRoadScene(ui.sceneView, {
+    (S.view === 'rear' ? drawRoadRearScene : drawRoadScene)(S.view === 'rear' ? ui.rearView : ui.sceneView, {
       distance: s.distance, kmh: s.kmh, accel: s.accel, gradeRad: pt.grade, wheelAngleDrive: S.wheelA, wheelAngleFree: S.freeA,
       slip: s.slip, drive: veh.drive, surface: S.surface, timer, tcs: s.tcsActive, brakeOn: pt.brake > 0.02, reverse: s.gear === 'R',
       forces: { traction: s.tractionForce, aero: s.aero, rolling: s.rolling, grade: s.gradeF }, smoke: S.smoke,
@@ -7909,6 +10051,7 @@ function createCombinedPage() {
     ui.stats.set('slip', fmt(s.slip * 100, 0));
     ui.stats.set('acc', fmt(s.accel / G, 2));
     if (pt.isEV) ui.stats.set('extra', `${fmt(s.pBattery / 1000, 0)} kW · %${fmt(s.soc * 100, 0)}`);
+    else if (e.hybrid) ui.stats.set('extra', `EM ${fmt(s.emTorque, 0)} Nm · %${fmt(s.soc * 100, 0)}`);
     else if (e.aspiration === 'turbo') ui.stats.set('extra', `${fmt(s.boostBar, 2)} / ${fmt(s.boostTargetBar, 2)} bar`);
     else ui.stats.set('extra', e.aspiration === 'supercharger' ? 'kompresör' : 'atmosferik');
     const ce = clutchEngagement(pt.clutch);
@@ -7965,9 +10108,9 @@ function createCombinedPage() {
     ch.set({ xMin: 0, xMax, yMin: 0, yMax });
     ch.render(`${S.engineId}|${S.gbId}|${S.vehId}|${S.surface}|${S.grade}`, ctx => {
       curves.forEach((c, k) => {
-        ch.line(ctx, c.points.map(p => p[0]), c.points.map(p => p[1] / 1000), { color: GEAR_COLORS[k % 6], width: 2.2 });
+        ch.line(ctx, c.points.map(p => p[0]), c.points.map(p => p[1] / 1000), { color: GEAR_COLORS[k % 9], width: 2.2 });
         const last = c.points[Math.min(c.points.length - 1, Math.floor(c.points.length * 0.15))];
-        ch.text(ctx, c.name, ch.tx(last[0]) + 3, ch.ty(last[1] / 1000) - 14, { color: GEAR_COLORS[k % 6], font: '700 12px system-ui, sans-serif' });
+        ch.text(ctx, c.name, ch.tx(last[0]) + 3, ch.ty(last[1] / 1000) - 14, { color: GEAR_COLORS[k % 9], font: '700 12px system-ui, sans-serif' });
       });
       const rl = roadLoadCurve(v, xMax, pt.grade);
       ch.line(ctx, rl.map(p => p[0]), rl.map(p => Math.max(0, p[1]) / 1000), { color: '#e6edf3', width: 1.8, dash: [6, 4] });
@@ -8138,6 +10281,22 @@ const SECTIONS = [
       ['ΔN = m·a·h / L', '[[agirliktransferi|Ağırlık transferi]]: hızlanırken yük arka aksa kayar.'],
     ],
   },
+  {
+    title: '7. Wankel ve hibrit',
+    items: [
+      ['x = e·cos 3t + R·cos t,  y = e·sin 3t + R·sin t', '[[wankel|Wankel]] gövdesinin [[epitrokoid]] biçimi. Rotorun üç köşesi her an bu eğri üzerindedir.'],
+      ['α = φ / 1,5,   T_mil = T_α · 2/3', 'Her rotor yüzü bir odacıktır; 4 zaman eksantrik milin 3 turunda (1080°) tamamlanır.'],
+      ['T_toplam = T_motor + gaz·min(T_maks, P_maks/ω)', 'Paralel [[hibrit]]: elektrik motoru aynı mile tork ekler; frende [[rejen|rejeneratif]] şarj eder.'],
+    ],
+  },
+  {
+    title: '8. Ses ve devir sınırlayıcı',
+    items: [
+      ['f_0 = (n / 60) · (z / 2)', 'Motor sesinin temel frekansı: her silindir 2 turda bir ateşler. 4 silindir 3000 d/dk → 100 Hz.'],
+      ['f_V8 = f_0 / 2', 'V8 gurultusu: düzlemsiz krank milinde egzoz darbeleri eşit dağılmaz, yarım frekansta alt ses duyulur.'],
+      ['T_istek · k(n),  k: 1 → 0 (kırmızı çizgi − 120 … + 20 d/dk)', 'Yumuşak [[sinirlayici|devir sınırlayıcı]]: aç-kapa yerine sürekli azaltma, ibre titremez.'],
+    ],
+  },
 ];
 
 const ASSUMPTIONS = [
@@ -8145,6 +10304,8 @@ const ASSUMPTIONS = [
   'Tork eğrileri temsili üretici verisidir; termodinamik çevrim bu torku verecek şekilde ayarlanır (kalibrasyon).',
   'Çevrim tek bölgelidir: alev cephesi, vuruntu, artık gaz ve supap bindirmesi akışı ayrıntılı modellenmez.',
   'Tüm silindirler aynı çevrimi yaşar; ateşleme aralıkları eşittir (720°/silindir sayısı).',
+  'Wankel odacığının hacmi, aynı hacim değişimini veren sanal bir pistonla hesaplanır.',
+  'Motor sesi gerçek kayıt değil, ateşleme frekansı ve harmoniklerinden üretilen temsili bir sentezdir.',
   'Otomatik şanzımanda vites geçişi sırasında planet elemanlarının ataletleri ihmal edilir.',
   'Araç yalnızca boyuna (ileri-geri) hareket eder; viraj dinamiği yoktur. Tahriksiz aks kaymasız kabul edilir.',
   'Sayısal çözüm 1 ms adımlıdır; frenler ve kavramalar sürtünmeli (yapışma/kayma) modellenir.',
@@ -8177,7 +10338,9 @@ function createFormulasPage() {
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
-const { clear } = __require("src/core/dom.js");
+const { clear, h } = __require("src/core/dom.js");
+const { initTheme, toggleTheme, onThemeChange, TH } = __require("src/core/theme.js");
+const { initSound, soundControls, silenceSound } = __require("src/ui/soundControl.js");
 const { onRouteChange } = __require("src/core/router.js");
 const { setActivePage } = __require("src/core/loop.js");
 const { buildSidebar, highlightRoute } = __require("src/ui/sidebar.js");
@@ -8205,7 +10368,7 @@ function pageFor(route) {
     }
     case 'sanziman':
       return route.sub === 'otomatik'
-        ? createAutomaticPage()
+        ? createAutomaticPage(Number(route.parts[2]) || 4)
         : createManualPage();
     case 'birlikte':
       return createCombinedPage();
@@ -8220,6 +10383,7 @@ function pageFor(route) {
 
 function show(route) {
   if (current && current.unmount) current.unmount();
+  silenceSound();
   clear(pageRoot);
   current = pageFor(route);
   current.mount(pageRoot);
@@ -8230,6 +10394,23 @@ function show(route) {
   window.__sim = { page: current }; // test ve hata ayıklama için
 }
 
+// Üst araç çubuğu: ses + tema (sağ üst)
+function buildTopbar() {
+  const themeBtn = h('button', { type: 'button', class: 'btn', id: 'theme-btn' });
+  const label = () => {
+    themeBtn.textContent = TH.name === 'dark' ? '☀️ Açık tema' : '🌙 Koyu tema';
+    themeBtn.title = `Şu an: ${TH.name === 'dark' ? 'Koyu' : 'Açık'} tema. Değiştirmek için tıkla.`;
+  };
+  themeBtn.addEventListener('click', () => toggleTheme());
+  onThemeChange(label);
+  label();
+  const bar = h('div', { class: 'topbar' }, soundControls(), themeBtn);
+  pageRoot.parentNode.insertBefore(bar, pageRoot);
+}
+
+initTheme();
+buildTopbar();
+initSound();
 buildSidebar(sidebar);
 initTooltips();
 onRouteChange(show);

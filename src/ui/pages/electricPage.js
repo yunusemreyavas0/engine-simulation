@@ -1,5 +1,6 @@
 // MOTOR → Elektrik motoru sayfası: rotor/stator, dönen manyetik alan, 3 faz akımlar,
 // sabit tork / sabit güç bölgeleri, rejeneratif frenleme ve verim haritası.
+import { feedSound } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -111,6 +112,7 @@ export function createElectricPage(motor) {
     // Hazır değilken inverter akım vermez ve dinamometre de motoru döndürmez
     S.rpmNow += ((S.ready ? S.rpm : 0) - S.rpmNow) * Math.min(1, dt / 0.5);
     op = motorOperatingPoint(motor, S.rpmNow, S.ready ? S.pedal : 0);
+    feedSound(motor, { rpm: S.rpmNow, load: Math.abs(S.ready ? S.pedal : 0), state: S.ready ? 'run' : 'off' });
     if (!S.paused) {
       S.theta = wrap(S.theta + rpmToRadS(S.rpmNow) * dt * S.speed, TAU);
       S.t += dt;

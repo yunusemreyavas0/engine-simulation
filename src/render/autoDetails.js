@@ -100,9 +100,11 @@ export function drawTorqueConverter(view, s) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5aa9ff';
   ctx.fillText('Türbin', cx - rt * 0.6, cy - rt * 1.12);
-  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillStyle = '#ff9f43';
   ctx.fillText('Pompa (çark)', cx + rt * 0.7, cy - rt * 1.12);
+  // Devirler renkli çarkların üstünde: iki temada da açık renk yazı
+  ctx.fillStyle = '#f4f8fc';
+  ctx.fillText(`${fmt(s.turbineRpm, 0)} d/dk`, cx - rt * 0.6, cy + 4);
   ctx.fillText(`${fmt(s.pumpRpm, 0)} d/dk`, cx + rt * 0.6, cy + 4);
   ctx.fillStyle = statorLocked ? '#7ee0c3' : '#8b98a5';
   ctx.fillText(statorLocked ? 'Stator: kilitli (tork artırıyor)' : 'Stator: serbest dönüyor', cx, axisY + 2 - 16);
@@ -124,7 +126,9 @@ export function drawTorqueConverter(view, s) {
 export function drawAutoElements(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
-  const H = view.height;
+  const rear = s.rear || [];
+  const rowH = 74;
+  const H = view.height - rear.length * rowH; // ön (Ravigneaux) bölümün yüksekliği
   const xIn = 14;
   const xCl = W * 0.27;
   const xM = W * 0.55;
@@ -219,7 +223,58 @@ export function drawAutoElements(view, s) {
   ctx.fillStyle = '#e0a458';
   ctx.textAlign = 'right';
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('→ son tahrik', W - 14, rows.R - 8);
+  ctx.fillText(rear.length ? '→ arka sete' : '→ son tahrik', W - 14, rows.R - 8);
+  // Arka basit planet setleri: çember giriş, taşıyıcı çıkış; fren güneşi tutar (azaltma), kavrama seti kilitler (1:1)
+  rear.forEach((rs, k) => {
+    const y0 = H + k * rowH;
+    const yc = y0 + rowH / 2 - 2;
+    ctx.strokeStyle = '#2a3544';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(10, y0 + 2); ctx.lineTo(W - 10, y0 + 2); ctx.stroke();
+    ctx.setLineDash([]);
+    const sp = s.speeds || {};
+    const box = (x, label, val, col) => {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.roundRect(x - 58, yc - 15, 116, 30, 8); ctx.fill();
+      ctx.fillStyle = '#0d1117';
+      ctx.textAlign = 'center';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.fillText(label, x, yc - 3);
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(Math.abs(val) < 1 ? 'duruyor' : `${fmt(val, 0)} d/dk`, x, yc + 10);
+    };
+    const xR = W * 0.2;
+    const xS = W * 0.5;
+    const xC = W * 0.8;
+    ctx.fillStyle = '#c9d4df';
+    ctx.textAlign = 'left';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText(`${rs.name} (çember ${rs.zr} · güneş ${rs.zs})`, 12, y0 + 14);
+    box(xR, 'Çember (giriş)', sp[rs.r] || 0, MEMBER_COLORS.R);
+    box(xS, 'Güneş', sp[rs.s] || 0, MEMBER_COLORS.S1);
+    box(xC, k === rear.length - 1 ? 'Taşıyıcı → ÇIKIŞ' : 'Taşıyıcı → sonraki', sp[rs.c] || 0, MEMBER_COLORS.C);
+    const pB = clamp(s.pressures[rs.brake] || 0, 0, 1);
+    const pK = clamp(s.pressures[rs.lock] || 0, 0, 1);
+    ctx.font = '700 11px system-ui, sans-serif';
+    // Fren (güneşi gövdeye tutar)
+    ctx.fillStyle = pB > 0.95 ? '#ff6b6b' : pB > 0.02 ? '#f5b041' : '#3a4656';
+    ctx.fillRect(xS - 22, yc + 19, 44, 14);
+    ctx.fillStyle = '#e6edf3';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${rs.brake} fren`, xS, yc + 30);
+    // Kilit kavraması (güneş ↔ taşıyıcı)
+    ctx.strokeStyle = pK > 0.95 ? '#ffb347' : 'rgba(139,152,165,0.4)';
+    ctx.lineWidth = pK > 0.95 ? 3 : 1.5;
+    ctx.beginPath(); ctx.moveTo(xS + 58, yc); ctx.lineTo(xC - 58, yc); ctx.stroke();
+    ctx.fillStyle = pK > 0.95 ? '#ffd166' : pK > 0.02 ? '#f5b041' : '#8b98a5';
+    ctx.fillText(`${rs.lock} kilit`, (xS + xC) / 2, yc - 8);
+    ctx.fillStyle = pK > 0.5 ? '#ffd166' : pB > 0.5 ? '#ff8a8a' : '#8b98a5';
+    ctx.font = '600 11px system-ui, sans-serif';
+    const mode = pK > 0.5 ? 'şu an: 1:1 (direkt)' : pB > 0.5 ? `şu an: azaltma ×${fmt(1 + rs.zs / rs.zr, 2)}` : 'şu an: serbest';
+    ctx.textAlign = 'right';
+    ctx.fillText(mode, W - 12, y0 + 14);
+  });
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e6edf3';
   ctx.font = '600 13px system-ui, sans-serif';
@@ -337,7 +392,7 @@ export function drawRavigneaux(view, s) {
 }
 
 // ---------- Hidrolik şema ----------
-// s: { selector, linePressure, pressures, solenoids:[s1,s2], tcc, throttle, kmh, flowAnim }
+// s: { selector, linePressure, pressures, elements:[...], solenoids:[{name,on}], tcc, throttle, kmh, flowAnim }
 export function drawHydraulics(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
@@ -403,20 +458,26 @@ export function drawHydraulics(view, s) {
   const xV = xMv;
   box(xV, yS - bh / 2, bw, bh, 'Vites\nvalfleri', '', true);
   pipe([[xMv + bw / 2, y0 + bh], [xV + bw / 2, yS - bh / 2]], s.selector === 'P' || s.selector === 'N' ? 0 : 1);
-  sol(W * 0.68, 'S1', s.solenoids[0]);
-  sol(W * 0.76, 'S2', s.solenoids[1]);
-  sol(W * 0.84, 'TCC', s.tcc);
+  // Solenoidler: [{ name, on }] — 4 ileride iki vites solenoidi (ikili kod), diğerlerinde eleman başına bir solenoid
+  const sols = [...(s.solenoids || []), { name: 'TCC', on: s.tcc }];
+  const sx0 = W * 0.64;
+  const sx1 = W * 0.93;
+  const solX = sols.map((_, k) => (sols.length === 1 ? sx0 : sx0 + ((sx1 - sx0) * k) / (sols.length - 1)));
+  sols.forEach((so, k) => sol(solX[k], so.name, so.on));
+  const xTcc = solX[solX.length - 1];
   ctx.strokeStyle = 'rgba(126,224,195,0.35)';
   ctx.setLineDash([2, 3]);
-  ctx.beginPath(); ctx.moveTo(W * 0.68 - 9, yS); ctx.lineTo(xV + bw, yS); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(solX[0] - 9, yS); ctx.lineTo(xV + bw, yS); ctx.stroke();
   ctx.setLineDash([]);
   const bwOld = bw;
   // Elemanlar
-  const els = ['K1', 'K2', 'K3', 'B1', 'B2'];
+  const els = s.elements || ['K1', 'K2', 'K3', 'B1', 'B2'];
+  const nBox = els.length + 1;
   const yE = H - 52;
-  const ew = Math.min(70, (W - 40) / 6.5);
+  const ew = Math.min(70, (W - 40) / (nBox * 1.08));
+  const gapE = (W - 40 - ew * nBox) / (nBox - 1);
   els.forEach((e, k) => {
-    const x = 20 + k * (ew + (W - 40 - ew * 6) / 5);
+    const x = 20 + k * (ew + gapE);
     const p = clamp(s.pressures[e] || 0, 0, 1);
     pipe([[xV + bwOld * 0.5, yS + bh / 2], [xV + bwOld * 0.5, yE - 24], [x + ew / 2, yE - 24], [x + ew / 2, yE]], p);
     ctx.fillStyle = '#1c2430';
@@ -428,15 +489,16 @@ export function drawHydraulics(view, s) {
     ctx.fillStyle = '#e6edf3';
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
+    ctx.font = `700 ${ew < 50 ? 11 : 12}px system-ui, sans-serif`;
     ctx.fillText(e, x + ew / 2 + 4, yE + 18);
-    ctx.font = '10px system-ui, sans-serif';
+    ctx.font = `${ew < 52 ? 9 : 10}px system-ui, sans-serif`;
     ctx.fillStyle = '#8b98a5';
-    ctx.fillText(`${fmt(p * s.linePressure, 1)} bar`, x + ew / 2 + 4, yE + 32);
+    ctx.fillText(ew < 52 ? fmt(p * s.linePressure, 1) : `${fmt(p * s.linePressure, 1)} bar`, x + ew / 2 + 4, yE + 32);
   });
   // TCC elemanı
-  const xc = 20 + 5 * (ew + (W - 40 - ew * 6) / 5);
+  const xc = 20 + els.length * (ew + gapE);
   const pt = s.tcc ? 1 : 0;
-  pipe([[W * 0.84, yS + 9], [W * 0.84, yE - 10], [xc + ew / 2, yE - 10], [xc + ew / 2, yE]], pt, '#ffd166');
+  pipe([[xTcc, yS + 9], [xTcc, yE - 10], [xc + ew / 2, yE - 10], [xc + ew / 2, yE]], pt, '#ffd166');
   ctx.fillStyle = '#1c2430';
   ctx.strokeStyle = pt ? '#ffd166' : '#2a3544';
   ctx.beginPath(); ctx.roundRect(xc, yE, ew, 40, 6); ctx.fill(); ctx.stroke();
@@ -525,5 +587,71 @@ export function drawSimplePlanet(view, s) {
     ctx.fillStyle = '#ff8a8a';
     ctx.fillText('Giriş ve sabit eleman farklı olmalı', legendX, ry);
   }
+  ctx.restore();
+}
+
+// ---------- Arka basit planet setleri (önden) ----------
+// s: { sets: gb.rearSets, angles: { [üye]: açı, ['p:'+üye]: planet açısı }, speeds, pressures }
+export function drawRearSets(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const n = s.sets.length;
+  const cw = W / n;
+  ctx.save();
+  s.sets.forEach((rs, k) => {
+    const cx = cw * (k + 0.5);
+    const cy = H * 0.52;
+    const R = Math.min(cw * 0.36, H * 0.36);
+    const m = (2 * R) / (rs.zr + 6);
+    const rS = (rs.zs * m) / 2;
+    const rP = (rs.zp * m) / 2;
+    const rR = (rs.zr * m) / 2;
+    const d = rS + rP;
+    const ang = s.angles || {};
+    // Çember
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang[rs.r] || 0);
+    ctx.fillStyle = MEMBER_COLORS.R;
+    ctx.beginPath(); ctx.arc(0, 0, rR + m * 3, 0, TAU); ctx.arc(0, 0, rR + m * 0.6, 0, TAU, true); ctx.fill();
+    ctx.strokeStyle = MEMBER_COLORS.R;
+    ctx.lineWidth = Math.max(1.2, m * 0.9);
+    for (let j = 0; j < rs.zr; j++) {
+      const a = (j / rs.zr) * TAU;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * (rR + m * 0.7), Math.sin(a) * (rR + m * 0.7)); ctx.lineTo(Math.cos(a) * (rR - m * 0.7), Math.sin(a) * (rR - m * 0.7)); ctx.stroke();
+    }
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(rR + m, 0); ctx.lineTo(rR + m * 2.8, 0); ctx.stroke();
+    ctx.restore();
+    // Taşıyıcı + planetler
+    const pos = [0, 1, 2].map(j => [cx + Math.cos((ang[rs.c] || 0) + (j * TAU) / 3) * d, cy + Math.sin((ang[rs.c] || 0) + (j * TAU) / 3) * d]);
+    ctx.strokeStyle = MEMBER_COLORS.C;
+    ctx.lineWidth = Math.max(3, m * 1.6);
+    ctx.beginPath(); pos.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
+    drawGear(ctx, cx, cy, rS, rs.zs, ang[rs.s] || 0, { fill: MEMBER_COLORS.S1, edge: '#6d4fb3' });
+    pos.forEach(([x, y]) => drawGear(ctx, x, y, rP, rs.zp, ang[`p:${rs.c}`] || 0, { fill: '#9aa7b5', edge: '#56657a' }));
+    const pB = (s.pressures || {})[rs.brake] || 0;
+    const pK = (s.pressures || {})[rs.lock] || 0;
+    const tag = pK > 0.5 ? ['KİLİTLİ 1:1', '#ffd166'] : pB > 0.5 ? ['GÜNEŞ SABİT', '#ff6b6b'] : ['serbest', '#8b98a5'];
+    ctx.font = '700 10px system-ui, sans-serif';
+    const tw = ctx.measureText(tag[0]).width + 8;
+    ctx.fillStyle = tag[1];
+    ctx.fillRect(cx - tw / 2, cy - 7, tw, 14);
+    ctx.fillStyle = '#0d1117';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag[0], cx, cy);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#c9d4df';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillText(`${rs.name}`, cx, 16);
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillStyle = '#8b98a5';
+    ctx.fillText(`diş ${rs.zs}/${rs.zp}/${rs.zr} · ×${fmt(1 + rs.zs / rs.zr, 2)} veya 1:1`, cx, 30);
+    const sp = s.speeds || {};
+    ctx.fillText(`çember ${fmt(sp[rs.r] || 0, 0)} → taşıyıcı ${fmt(sp[rs.c] || 0, 0)} d/dk`, cx, H - 8);
+  });
   ctx.restore();
 }

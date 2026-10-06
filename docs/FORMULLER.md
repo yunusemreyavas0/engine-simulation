@@ -81,7 +81,11 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
   TR = 2 − (2 − 1)·SR/0,86 (SR < 0,86), sonra 1; T<sub>türbin</sub> = TR·T<sub>pompa</sub>; η = TR·SR
 - Vites haritası: büyütme türbin devri n<sub>b</sub> = rölanti·2 … kırmızı çizgi·0,92 (gaza göre);
   küçültme: alt vitesteki devir < 0,72·n<sub>b</sub> ise
-- Geçiş: 0,45 s — doldurma %30, tork fazı %20, atalet fazı %50 (oran eski → yeni doğrusal geçer)
+- Genel planet çözücü (`solveGearset`): her basit set için Zs·ωs + Zr·ωr − (Zs + Zr)·ωc = 0, çift planetli set için
+  Zs·ωs − Zr·ωr − (Zs − Zr)·ωc = 0; set bağlantıları ω<sub>a</sub> = ω<sub>b</sub>; kavrama/fren kısıtları eklenir → doğrusal sistem.
+  5 ileri = Ravigneaux + arka basit set (28/70), 9 ileri = Ravigneaux + iki arka set (18/72 ve 33/55, çift planetli); oranlar dişlerden.
+- Manuel 5 ileri: 1. 38/11, 2. 36/19, 3. 36/28, 4. 33/34, 5. 30/39, geri 43/12 (ara dişli 20), son tahrik 61/16
+- Geçiş: 0,45 s (5 ileri 0,4 s, 9 ileri 0,3 s) — doldurma %30, tork fazı %20, atalet fazı %50 (oran eski → yeni doğrusal geçer)
 
 ## 8. Araç dinamiği (`src/vehicle/vehicle.js`, `powertrain.js`, `traction.js`)
 - Kuvvetler: F<sub>hava</sub> = ½·1,2·Cd·A·v², F<sub>yuv</sub> = Crr·m·g·cos θ, F<sub>eğim</sub> = m·g·sin θ
@@ -98,3 +102,33 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - Dişli kayıpları sabit verimle (%92–97) temsil edilir; yağ çalkalama vb. modellenmez.
 - Tahriksiz aks kaymasız kabul edilir; yanal dinamik (viraj) yoktur (diferansiyel sadece kinematik gösterilir).
 - Vites geçişinde planet elemanlarının ataletleri ihmal edilir; oran atalet fazında doğrusal değişir.
+
+## 9. Yeni motorlar (`data/engines.js`, `src/engine/wankel.js`, `src/engine/hybrid.js`)
+- Boxer: silindirler karşılıklı 180°; ateşleme aralığı yine 720°/z (boxer 4: 180°, boxer 6: 120°)
+- 3 silindir: 240°, 5 silindir: 144°, V10: 72° ateşleme aralığı; motor hacmi V = z·(π/4)·D²·S
+- Wankel gövdesi (epitrokoid): x = e·cos 3t + R·cos t, y = e·sin 3t + R·sin t (R/e ≈ 6,7)
+  - Rotor merkezi e·(cos φ, sin φ), rotor dönüşü φ/3 → apeksler hep gövdede; dişli oranı rotor : sabit = 3 : 2
+  - Her rotor yüzü bir odacık: 4 zaman eksantrik milin 1080°'sinde tamamlanır → çevrim açısı α = φ / 1,5
+  - Odacık hacmi sanal pistonla (sinüs biçimli) hesaplanır; mil torku T<sub>mil</sub> = T<sub>α</sub> · dα/dφ = T<sub>α</sub> · 2/3
+  - 4 zamanlı eşdeğer hacim: 2 · rotor · V<sub>odacık</sub> (1,3 L → 2,6 L); T = BMEP · V<sub>eş</sub> / 4π
+- Paralel hibrit: T<sub>toplam</sub> = T<sub>motor</sub>(n, gaz) + gaz · T<sub>EM,sınır</sub>(n)
+  - T<sub>EM,sınır</sub> = min(T<sub>maks</sub>, P<sub>maks</sub>/ω); gaz kesilince/frende T<sub>rejen</sub> = −(0,25 + 0,75·fren)·T<sub>rejen,sınır</sub>
+  - Batarya: dE/dt = −P<sub>elek</sub>; motor modunda P<sub>elek</sub> = T·ω / 0,9, jeneratörde P<sub>elek</sub> = T·ω · 0,9
+
+## 10. Devir sınırlayıcı (`src/vehicle/powertrain.js`)
+- Yumuşak sınırlama: tork isteği × k(n); k = 1 − smoothstep((n − (n<sub>kırmızı</sub> − 120)) / 140), kırmızı çizgi + 20 d/dk'da k = 0
+- Aç-kapa olmadığı için motor tek bir denge devrinde durur; uyarı en az 1,2 s görünür kalır
+
+## 11. Motor sesi (`src/audio/engineSound.js`)
+- Ateşleme frekansı: f<sub>0</sub> = (n/60)·(z/2); Wankel: f<sub>0</sub> = (n/60)·rotor sayısı
+- Ses = f<sub>0</sub>·k harmonikleri (süzgeç kesimi yükle açılır) + egzoz gürültüsü (f<sub>0</sub> ritminde genlik modülasyonu)
+- V8 (düzlemsiz krank): f<sub>0</sub>/2 alt harmoniği (gurultu); dizel: 2,6 kHz bant gürültüsü f<sub>0</sub> ritminde (tıkırtı)
+- Turbo ıslığı: f = 2600 + 5400·(p<sub>şarj</sub>/p<sub>şarj,maks</sub>) Hz; gaz kesilince yüksek geçiren gürültü patlaması (blow-off)
+- Mekanik kompresör: f = (n/60)·2,5·8; elektrik motoru: oluk frekansı f = oluk·n/60, elektriksel f<sub>e</sub> = p·n/60
+- Marş: krank ~200 d/dk, armatür vınlaması ≈ 120 Hz
+
+## 12. Arkadan yol görünümü (`src/render/roadRearScene.js`)
+- Perspektif izdüşüm: x = x<sub>0</sub> + f·X/z, y = y<sub>ufuk</sub> + f·h<sub>kamera</sub>/z (h<sub>kamera</sub> = 1,9 m, araç z = 7,5 m)
+- Şerit genişliği 3,5 m, kesikli çizgi 3 m dolu + 9 m boş; çizgiler alınan yolla kayar
+- Kuvvet oku uzunluğu √F ile ölçeklenir (küçük dirençler de görünsün); denge çubuğu doğrusal
+

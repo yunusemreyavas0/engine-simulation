@@ -14,7 +14,7 @@ export function buildSidebar(root) {
 
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
-      h('span', null, e.name), h('span', { class: 'tag' }, e.type === 'electric' ? 'EV' : e.layout === 'inline' ? `${e.cylinders} sıra` : `${e.layout}${e.cylinders}`))));
+      h('span', null, e.name), h('span', { class: 'tag' }, engineTag(e)))));
 
   const body = h('div', { class: 'nav-body' },
     h('nav', { class: 'nav-section' },
@@ -24,7 +24,7 @@ export function buildSidebar(root) {
       h('a', { class: 'nav-head', href: '#/sanziman/manuel', 'data-section': 'sanziman' }, h('span', { class: 'num' }, '2'), 'ŞANZIMAN'),
       h('ul', { class: 'nav-list' },
         h('li', null, h('a', { href: '#/sanziman/manuel', 'data-route': 'sanziman/manuel' }, h('span', null, 'Manuel'), h('span', { class: 'tag' }, '5 ileri'))),
-        h('li', null, h('a', { href: '#/sanziman/otomatik', 'data-route': 'sanziman/otomatik' }, h('span', null, 'Otomatik'), h('span', { class: 'tag' }, '4 ileri'))))),
+        h('li', null, h('a', { href: '#/sanziman/otomatik', 'data-route': 'sanziman/otomatik' }, h('span', null, 'Otomatik'), h('span', { class: 'tag' }, '4/5/9 ileri'))))),
     h('nav', { class: 'nav-section' },
       h('a', { class: 'nav-head', href: '#/birlikte', 'data-section': 'birlikte' }, h('span', { class: 'num' }, '3'), 'BİRLİKTE'),
       h('ul', { class: 'nav-list' },
@@ -49,4 +49,14 @@ export function highlightRoute(root, route) {
   });
   root.querySelectorAll('[data-section]').forEach(a => a.classList.toggle('active', a.dataset.section === route.section));
   root.classList.remove('open');
+}
+
+// Kenar çubuğu etiketi: EV, Wankel, hibrit, boxer, sıra, V/W
+function engineTag(e) {
+  if (e.type === 'electric') return 'EV';
+  if (e.type === 'wankel') return `${e.rotors} rotor`;
+  if (e.hybrid) return 'hibrit';
+  if (e.layout === 'boxer') return `B${e.cylinders}`;
+  if (e.layout === 'inline') return `${e.cylinders} sıra`;
+  return `${e.layout}${e.cylinders}`;
 }

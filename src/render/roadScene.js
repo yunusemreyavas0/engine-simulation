@@ -2,6 +2,7 @@
 // araca etki eden kuvvet okları (çekiş, aerodinamik, yuvarlanma, eğim, fren).
 import { fmt } from '../core/format.js';
 import { clamp, TAU } from '../core/math.js';
+import { COUPE, drawCoupeSide, drawSportWheel } from './sportsCar.js';
 
 const SURF_COL = { kuru: '#2b3138', islak: '#22303a', kar: '#cfd8e3', buz: '#b9dcef' };
 
@@ -11,7 +12,7 @@ export function drawRoadScene(view, s) {
   const ctx = view.begin('#0f151d');
   const W = view.width;
   const H = view.height;
-  const ppm = Math.max(14, Math.min(W / 24, H / 4.2)); // metre başına piksel
+  const ppm = Math.max(14, Math.min(W / 22, H / 3.7)); // metre başına piksel
   const carX = W * 0.36;
   const groundY = H * 0.78;
   ctx.save();
@@ -42,7 +43,7 @@ export function drawRoadScene(view, s) {
   ctx.fillRect(-W * 1.5, 0, W * 3, 4);
   // Şerit çizgileri ve mesafe direkleri
   const off = (s.distance * ppm) % (ppm * 6);
-  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#d9dee4';
+  ctx.fillStyle = s.surface === 'kar' ? '#9fb0c2' : '#dadfe5';
   for (let x = -W * 1.5 - off; x < W * 1.5; x += ppm * 6) ctx.fillRect(x, 14, ppm * 3, 3);
   const postStep = 25;
   const first = Math.floor((s.distance - 40) / postStep) * postStep;
@@ -56,12 +57,11 @@ export function drawRoadScene(view, s) {
     ctx.fillStyle = d % 100 === 0 ? '#ffd166' : '#8b98a5';
     ctx.fillText(`${fmt(d, 0)} m`, x, -44);
   }
-  // Araç
-  const L = 4.3 * ppm;
-  const wheelR = Math.max(9, 0.32 * ppm);
-  const wb = 2.65 * ppm;
-  const xR = -wb / 2 - L * 0.02;
-  const xF = wb / 2 - L * 0.02;
+  // Araç: kırmızı spor coupe (görünüm sabit; araç seçimi yalnızca fiziği değiştirir)
+  const L = COUPE.length * ppm;
+  const wheelR = Math.max(9, COUPE.wheelR * ppm);
+  const xR = COUPE.rearAxle * ppm;
+  const xF = COUPE.frontAxle * ppm;
   const pitch = clamp(-s.accel * 0.007, -0.06, 0.06);
   // Duman (patinaj)
   if (s.smoke) {
@@ -73,62 +73,14 @@ export function drawRoadScene(view, s) {
   ctx.save();
   ctx.translate(0, -wheelR);
   ctx.rotate(pitch);
-  // Gövde
-  ctx.fillStyle = '#2f6fbf';
-  ctx.strokeStyle = '#8ab8f0';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-L / 2, -wheelR * 0.2);
-  ctx.lineTo(-L / 2, -wheelR * 1.6);
-  ctx.quadraticCurveTo(-L * 0.44, -wheelR * 2.9, -L * 0.25, -wheelR * 3.1);
-  ctx.lineTo(L * 0.05, -wheelR * 3.15);
-  ctx.quadraticCurveTo(L * 0.2, -wheelR * 3.05, L * 0.3, -wheelR * 2.1);
-  ctx.lineTo(L * 0.48, -wheelR * 1.75);
-  ctx.quadraticCurveTo(L * 0.52, -wheelR * 1.2, L * 0.5, -wheelR * 0.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // Camlar
-  ctx.fillStyle = 'rgba(160,200,240,0.55)';
-  ctx.beginPath();
-  ctx.moveTo(-L * 0.4, -wheelR * 1.85);
-  ctx.quadraticCurveTo(-L * 0.36, -wheelR * 2.75, -L * 0.24, -wheelR * 2.85);
-  ctx.lineTo(L * 0.04, -wheelR * 2.9);
-  ctx.quadraticCurveTo(L * 0.16, -wheelR * 2.8, L * 0.24, -wheelR * 2.0);
-  ctx.closePath();
-  ctx.fill();
-  // Far / stop
-  ctx.fillStyle = '#ffe9a8';
-  ctx.fillRect(L * 0.46, -wheelR * 1.55, 6, 5);
-  ctx.fillStyle = s.brakeOn ? '#ff3b3b' : '#7a2020';
-  ctx.fillRect(-L / 2 - 1, -wheelR * 1.5, 5, 8);
-  if (s.reverse) { ctx.fillStyle = '#ffffff'; ctx.fillRect(-L / 2 - 1, -wheelR * 1.15, 5, 4); }
+  ctx.translate(0, wheelR);
+  drawCoupeSide(ctx, { ppm, brake: s.brakeOn, reverse: s.reverse });
   ctx.restore();
-  // Tekerlekler
-  const wheel = (x, angle, drive) => {
-    ctx.save();
-    ctx.translate(x, -wheelR);
-    ctx.fillStyle = '#15191e';
-    ctx.beginPath(); ctx.arc(0, 0, wheelR, 0, TAU); ctx.fill();
-    const spin = drive && s.slip > 0.15;
-    ctx.strokeStyle = spin ? '#ff8a3c' : drive ? '#f5b041' : '#3a4656';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.rotate(angle);
-    ctx.fillStyle = '#8f9bab';
-    ctx.beginPath(); ctx.arc(0, 0, wheelR * 0.6, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#3a4656';
-    ctx.lineWidth = 2;
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * wheelR * 0.58, Math.sin(a) * wheelR * 0.58); ctx.stroke();
-    }
-    ctx.restore();
-  };
   const frontDrive = s.drive === 'FWD' || s.drive === 'AWD';
   const rearDrive = s.drive === 'RWD' || s.drive === 'AWD';
-  wheel(xR, rearDrive ? s.wheelAngleDrive : s.wheelAngleFree, rearDrive);
-  wheel(xF, frontDrive ? s.wheelAngleDrive : s.wheelAngleFree, frontDrive);
+  const edge = drive => (drive ? (s.slip > 0.15 ? '#ff8a3c' : '#f5b041') : null);
+  drawSportWheel(ctx, xR, -wheelR, wheelR, rearDrive ? s.wheelAngleDrive : s.wheelAngleFree, edge(rearDrive));
+  drawSportWheel(ctx, xF, -wheelR, wheelR, frontDrive ? s.wheelAngleDrive : s.wheelAngleFree, edge(frontDrive));
   // Kuvvet okları (1 kN ≈ 9 px, en çok ~ W/3)
   const k = Math.min(10, (W * 0.3) / 12000);
   const arrow = (x, y, F, color, label) => {
@@ -147,7 +99,7 @@ export function drawRoadScene(view, s) {
   const f = s.forces;
   const dir = s.kmh < -0.5 ? -1 : 1;
   arrow(frontDrive ? xF : xR, 10, f.traction, '#3fcf6e', `Çekiş ${fmt(f.traction / 1000, 2)} kN`);
-  arrow(L * 0.5, -wheelR * 2.2, -dir * f.aero, '#6fb6ff', `Hava ${fmt(f.aero, 0)} N`);
+  arrow(L * 0.5, -wheelR * 2.4, -dir * f.aero, '#6fb6ff', `Hava ${fmt(f.aero, 0)} N`);
   arrow(-L * 0.5, -wheelR * 0.9, -dir * f.rolling, '#9aa5b1', `Yuvarlanma ${fmt(Math.abs(f.rolling), 0)} N`);
   if (Math.abs(f.grade) > 20) arrow(-L * 0.1, -wheelR * 4.0, -f.grade, '#b48cff', `Eğim ${fmt(f.grade, 0)} N`);
   ctx.restore();

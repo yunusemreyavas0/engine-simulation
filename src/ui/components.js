@@ -1,5 +1,6 @@
 // Tekrar kullanılan arayüz bileşenleri (kaydırıcı, düğme grubu, kart, istatistik satırı...).
 import { h, setText } from '../core/dom.js';
+import { mapColor } from '../core/theme.js';
 import { rich } from '../../data/glossary.js';
 
 export function approxNote(text = 'Yaklaşık (temsili) değerler') {
@@ -114,7 +115,13 @@ export function timeControls({ speeds, speed, onSpeed, paused = false, onPause, 
 
 // Renk açıklaması: items = [[renk, metin], ...]
 export function legend(items) {
-  return h('div', { class: 'legend' }, items.map(([c, t]) => h('span', null, h('i', { style: { background: c } }), h('span', { html: rich(t) }))));
+  // Renk kutusu iki temada da okunur: açık tema eşi CSS değişkeniyle verilir
+  return h('div', { class: 'legend' }, items.map(([c, t]) => {
+    const sw = h('i');
+    sw.style.setProperty('--sw-dark', c);
+    sw.style.setProperty('--sw-light', mapColor(c, 'light'));
+    return h('span', null, sw, h('span', { html: rich(t) }));
+  }));
 }
 
 // Klavye kısayolu bu olayda yok sayılmalı mı? (metin kutusu, seçim listesi; kaydırıcıda yalnız oklar/boşluk)

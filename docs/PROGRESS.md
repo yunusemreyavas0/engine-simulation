@@ -1,5 +1,79 @@
 # İlerleme
 
+> **TÜM İŞ BİTTİ, merge edilebilir.** (2. tur: A1–A8 revizyonlar + B1, B3, B4, B5 eklemeler + R5 cila tamam.)
+
+## 2. tur özeti (10 satır)
+1. **Revizyonlar (A1–A8):** kırmızı spor coupe (logosuz), Wikipedia tarzı sözlük kartı (fare/Tab/dokunma), Apple sistem fontu + tabular-nums.
+2. Manuel **5 ileri + R**; otomatik **4 / 5 / 9 ileri** (genel planet çözücü, oranlar dişlerden Willis ile), yumuşak devir sınırlayıcı.
+3. Gerçek alt indisler (`<sub>`, canvas'ta `fillTextSub`); motorlar **kapalı başlar** — "Motoru çalıştır"/`K`, marş ~200 d/dk, EV'de "Hazır".
+4. **B1:** 9 yeni motor — 3/5/6 silindir, boxer 4/6, V10, V6 TDI, **Wankel** (epitrokoid kesit, iki rotor), **hibrit** (elektrik destek + rejen + batarya).
+5. **B3:** Web Audio motor sesi (dosyasız): f₀ = n/60·z/2 + harmonikler + motor karakterleri, turbo ıslığı/"psşt", EV vınlaması, marş.
+6. **B4:** Koyu/Açık tema (sistem varsayılanı, localStorage), canvas renkleri iki temada okunur (kontrast testi).
+7. **B5:** BİRLİKTE'de yandan + **arkadan 3 şeritli yol görünümü** (`V`), kuvvet okları ve denge çubuğu.
+8. **Doğrulama:** 86 birim testi geçiyor; Playwright e2e http, file://, mobil (390 px) ve açık temada: konsol hatası yok, yatay taşma yok, AudioContext "running".
+9. Performans: en ağır sayfa (9 ileri otomatik) kare başına ≈ 2,4 ms (update + draw).
+10. Belgeler: README, `docs/FORMULLER.md` (§9–12 yeni), uygulama içi Formüller sayfası, `docs/screenshots/` güncellendi. 3D/oyunlar 2. parçaya bırakıldı.
+
+## 2. tur bilinen sorunlar / sınırlar
+- BİLİNEN SORUN (küçük): Açık temada canvas'ın nötr renkleri otomatik eşleştirilir; birkaç ikincil çizim ayrıntısı (ör. metal tonları) koyu temadakiyle aynı kalır.
+- Wankel odacık hacmi sanal pistonla (sinüs) yaklaşıklanır; kesitteki görsel sıkıştırma oranı ≈ 9 (veride 10).
+- Motor sesi temsili sentezdir; gerçek kayıt değildir. Headless tarayıcıda yalnızca AudioContext'in hatasız çalıştığı doğrulanabilir (kulakla dinleme yapılamadı).
+- Hibritte enerji yönetimi basittir (gazla destek, gaz kesilince/frende şarj); motor kapatma (EV modu) yoktur.
+
+## 2. tur durum
+- [x] A1 BİRLİKTE yan görünümde kırmızı spor coupe (`src/render/sportsCar.js`, logo/amblem yok; arka görünüm de hazır)
+- [x] A2 Sözlük terimleri: düz alt çizgi + Wikipedia önizlemesi benzeri kart (fare, Tab odağı, dokunma, Esc)
+- [x] A3 Apple sistem yazı tipi yığını, tabular-nums (font dosyası/CDN yok)
+- [x] A4 Manuel 5 ileri + R (diş: 11:38, 19:36, 28:36, 34:33, 39:30, R 12:20:43, son tahrik 16:61)
+- [x] A5 Otomatik 4 / 5 / 9 ileri; genel planet çözücü (`solveGearset`), eleman tablosu, hidrolik, arka setler
+- [x] A6 Yumuşak devir sınırlayıcı (aşağıdaki "A6 inceleme" notuna bakın) + `tests/limiter.test.mjs`
+- [x] A7 Alt indisler: `x_{alt}` → HTML `<sub>`, canvas'ta `fillTextSub` (`src/core/subtext.js`)
+- [x] B1 Yeni motorlar: 1.0 TSI (3 sil.), 2.5 TFSI (5 sil.), 3.0 sıralı 6, Boxer 4 2.0, Boxer 6 3.8, V10 5.2, V6 3.0 TDI,
+  Wankel 1.3 iki rotor (`src/engine/wankel.js`, `src/render/wankelSection.js`), Hibrit 2.0 + elektrik (`src/engine/hybrid.js`;
+  güç aktarımında destek, rejeneratif şarj, batarya doluluğu). `tests/newengines.test.mjs` (8 test). Yeni araç: hafif spor coupe (RWD).
+- [x] B3 Motor sesi: `src/audio/engineSound.js` (Web Audio, dosyasız; f₀ = n/60 · z/2, harmonikler, egzoz ritmi, V8 f₀/2 gurultusu,
+  V10/V12/W16 parlak, boxer, dizel tıkırtısı, turbo ıslığı + "psşt", Wankel kare dalga vızıltısı, EV oluk vınlaması, marş, rölanti).
+  `src/ui/soundControl.js`: sağ üstte aç/kapat + düzey (localStorage), ilk kullanıcı hareketinden sonra başlar. `tests/sound.test.mjs`.
+- [x] B4 Tema: `src/core/theme.js` (Koyu/Açık, sistem varsayılanı, localStorage try/catch, `TH` belirteçleri, `themeContext` ile canvas
+  renk eşleştirmesi), sağ üstte düğme, açık tema CSS değişkenleri. `tests/theme.test.mjs` (kontrast denetimi dahil).
+- [x] B5 BİRLİKTE: "Yandan" / "Arkadan (yol)" geçişi (düğme + `V` tuşu). Arkadan görünüm `src/render/roadRearScene.js`: 3 şeritli
+  perspektif yol, kayan şerit çizgileri ve mesafe direkleri, arkadan coupe (fren/geri lambası, patinaj dumanı), kuvvet okları
+  (√F ölçekli) + kuvvet dengesi çubuğu, hız/0–100. Gösterge paneli ve tork zinciri iki görünümde de aynı.
+- [x] A8 Kontak: motor kapalı başlar, "Motoru çalıştır/Durdur" + `K` tuşu, marş ~200 d/dk (dizel 1,4 s, benzinli 0,8 s), EV'de "Hazır"
+
+## A6 inceleme (devir sınırlayıcı)
+- **Neden titriyordu?** Eski sınırlayıcı aç-kapa çalışıyordu: devir kırmızı çizgiyi geçince yakıt tamamen kesiliyor (yük = 0),
+  devir 150 d/dk düşünce yakıt yeniden tam açılıyordu. Motor ataleti küçük olduğundan bu döngü saniyede birkaç kez tekrarlanıyor;
+  devir ±75 d/dk salınıyor, ibre titriyor ve "devir sınırlayıcı" uyarısı her döngüde açılıp kapanıyordu.
+- **Çözüm:** Tork isteği, kırmızı çizgiden 120 d/dk önce başlayıp kırmızı çizgi + 20 d/dk'da sıfıra inen sürekli bir
+  (smoothstep) katsayıyla çarpılıyor (`revLimitFactor`). Sürekli olduğu için motor tek bir denge devrinde durur; araç o viteste
+  ya devir sınırında ya da aerodinamik denge hızında sabit kalır. Uyarı en az 1,2 s görünür tutulur (yanıp sönmez).
+  Elektrik motorunda da en yüksek devirde aynı yumuşak sınırlama uygulanır.
+
+## 2. tur varsayımları
+- Varsayım: Önceki PR main'e birleştirildiği için dal güncel main'den devam ettirildi (hızlı ileri sarma).
+- Varsayım: 5 ileri ve 9 ileri otomatikler temsili tasarımlardır (gerçek bir modelin topolojisi değil): 5 ileri = Ravigneaux 4 ileri +
+  arka basit set (×1,4 / 1:1); 9 ileri = Ravigneaux + iki arka set (×1,25 ve ×1,6 / 1:1) seri. Oranlar diş sayılarından Willis
+  denklemleriyle hesaplanır. 9 ileride bazı geçişlerde iki eleman aynı anda değişir.
+- Varsayım: 5/9 ileride hidrolik şemada her kavrama/fren için doğrudan basınç solenoidi gösterilir (4 ileride ikili kodlu S1/S2).
+- Varsayım: Kontak kısayolu `K`. Marş motoru motoru ~200 d/dk'da tutacak tork verir; ateşleme sonrası 0,8 s boyunca stop sayılmaz.
+- Varsayım: Wankel, 6 eşdeğer "odacık" (2 rotor × 3 yüz) olarak modellenir; odacık hacmi sinüs biçimli sanal pistonla
+  hesaplanır (biyel çok uzun). Çevrim açısı α = mil açısı / 1,5; mil torku = odacık torku × 2/3. Tork hesabı için 4 zamanlı
+  eşdeğer hacim 2,6 L kullanılır (ekranda 1,3 L gösterilir). Kesitteki sıkıştırma oranı görsel olarak ≈ 9'dur.
+- Varsayım: Hibrit paralel tiptir (elektrik motoru krank milinde). Batarya %60 dolu başlar; gaz verildiğinde destek, gaz
+  kesilince (devir rölanti + 500 d/dk üstündeyse) ve frende rejeneratif şarj. Batarya %10'un altında destek kesilir.
+- Varsayım: BMEP testi aralıkları genişletildi: atmosferik/Wankel/Atkinson 9,5–15 bar, turbo 15–26 bar (küçük yüksek basınçlı
+  turbo motorlar ≈ 25 bar). Supap testinde Atkinson geç kapanış nedeniyle emme eşiği %70.
+- Varsayım: Ses varsayılan olarak AÇIK, düzey %60; tarayıcı kuralı gereği ilk tık/tuş/dokunmadan sonra duyulur. Sayfa gizlenince susar.
+- Varsayım: Açık temada canvas çizimleri ayrı ayrı yeniden yazılmadı; nötr tonlar (zemin, yazı, ızgara) ve açık zeminde soluk kalan
+  parlak tonlar bağlam düzeyinde otomatik eşleştirilir. Renk tonu taşıyan parçalar (gaz, alev, araç) iki temada aynıdır.
+  BİRLİKTE yol sahnesi açık temada gündüz gökyüzüyle çizilir.
+- Varsayım: Araç görünümü her zaman kırmızı spor coupe'dur; araç seçimi yalnızca kütle, lastik, aerodinamik vb. fizik verilerini değiştirir.
+
+---
+
+# 1. tur kaydı
+
 ## Özet (sabah okuması için)
 1. **7 aşamanın tamamı bitti.** Site `index.html`'e çift tıklayınca çalışıyor (hazır paket `dist/app.bundle.js`); GitHub Pages'te ES modülleriyle.
 2. **MOTOR:** 8 içten yanmalı motor (1.4/2.0 TSI, 1.6/2.0 TDI, V6 kompresörlü, V8 çift turbo, V12, W16 dört turbo) + PMSM elektrik motoru.

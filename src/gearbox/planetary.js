@@ -81,3 +81,57 @@ export function ravigneauxPlanetSpins(teeth, sp) {
   const wShort = sp.C - ((sp.S2 - sp.C) * zs2) / zps; // kısa planet küçük güneşe dıştan geçer
   return { long: wLong, short: wShort };
 }
+
+// ---------- Genel planet dişli takımı çözücüsü ----------
+// def = {
+//   members: ['IN', 'S1', ...],                       // dönen elemanlar (bilinmeyen hızlar)
+//   sets: [{ type: 'simple'|'double', s, c, r, zs, zr, zp?, name }],  // her set bir Willis denklemi
+//   links: [['R', 'R3'], ...],                        // kalıcı mil bağlantıları (eşit hız)
+//   elements: { K1: { type: 'clutch', a, b }, B1: { type: 'brake', m }, F: { type: 'brake', m, oneWay: true } },
+//   input: 'IN', output: 'R',
+// }
+//  simple (tek planetli):  Zs·ωs + Zr·ωr − (Zs + Zr)·ωc = 0
+//  double (çift planetli): Zs·ωs − Zr·ωr − (Zs − Zr)·ωc = 0
+export function solveGearset(def, engaged, known) {
+  const idx = Object.fromEntries(def.members.map((m, i) => [m, i]));
+  const n = def.members.length;
+  const rows = [];
+  const rhs = [];
+  const add = (coef, b = 0) => {
+    const r = new Array(n).fill(0);
+    for (const [m, v] of Object.entries(coef)) r[idx[m]] += v;
+    rows.push(r);
+    rhs.push(b);
+  };
+  for (const st of def.sets) {
+    if (st.type === 'double') add({ [st.s]: st.zs, [st.r]: -st.zr, [st.c]: -(st.zs - st.zr) });
+    else add({ [st.s]: st.zs, [st.r]: st.zr, [st.c]: -(st.zs + st.zr) });
+  }
+  for (const [a, b] of def.links || []) add({ [a]: 1, [b]: -1 });
+  const seen = new Set();
+  for (const name of engaged) {
+    const el = def.elements[name];
+    if (!el) continue;
+    const key = el.type === 'brake' ? `b:${el.m}` : `c:${[el.a, el.b].sort().join('-')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (el.type === 'brake') add({ [el.m]: 1 });
+    else add({ [el.a]: 1, [el.b]: -1 });
+  }
+  add({ [known.member]: 1 }, known.value);
+  if (rows.length !== n) return null;
+  const x = solveLinear(rows, rhs);
+  if (!x) return null;
+  return Object.fromEntries(def.members.map((m, i) => [m, x[i]]));
+}
+
+// Toplam oran = ω_giriş / ω_çıkış
+export function gearsetRatio(def, engaged) {
+  const sol = solveGearset(def, engaged, { member: def.output, value: 1 });
+  return sol ? sol[def.input] : null;
+}
+
+// Kontrol: belirli bir eleman listesiyle sistem tam belirli mi?
+export function gearsetDof(def) {
+  return def.members.length - def.sets.length - (def.links || []).length;
+}

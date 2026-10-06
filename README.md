@@ -1,7 +1,8 @@
 # Motor & Şanzıman Simülatörü
 
 Araç motoru ve şanzımanı için tarayıcıda çalışan, **fiziğe dayalı ve eğitici** bir simülasyon.
-Arayüz Türkçedir; noktalı çizgiyle altı çizili terimlerin üzerine gelince kısa açıklama çıkar.
+Arayüz Türkçedir; altı çizili terimlerin üzerine gelince (veya Tab ile odaklanınca / dokununca) Wikipedia önizlemesi gibi kısa bir açıklama kartı çıkar.
+Sağ üstte **motor sesi** (aç/kapat, düzey) ve **Koyu/Açık tema** düğmeleri vardır.
 
 > ≈ Tüm motor, şanzıman ve araç verileri **gerçeğe yakın temsili (yaklaşık) değerlerdir**;
 > belirli bir modelin resmi verisi değildir. Formüller: [docs/FORMULLER.md](docs/FORMULLER.md)
@@ -31,26 +32,29 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 ## Bölümler
 | Bölüm | İçerik |
 |---|---|
-| **1 · MOTOR** | 1.4 TSI, 1.6 TDI, 2.0 TDI, 2.0 TSI, V6 (kompresörlü), V8, V12, W16 ve elektrik motoru. Gerçek ölçülerle kesit (piston, biyel, krank, supaplar, eksantrik, buji/enjektör), 4 zaman adım adım / yavaş çekim, P-V diyagramı, silindir basıncı, tork-güç eğrisi, anlık krank torku, ateşleme sırası, turbo/kompresör. Elektrik motorunda dönen manyetik alan, 3 faz akım, sabit tork/güç bölgeleri, rejeneratif fren, verim haritası. |
-| **2 · ŞANZIMAN – Manuel** | Debriyaj (kayma dahil), giriş/çıkış milleri, 6 dişli çifti, senkromeç kesiti, H vites kolu, diferansiyel; "kim kimi sürüyor" dişli çizimi, hız–devir diyagramı ve oran tablosu. |
-| **2 · ŞANZIMAN – Otomatik** | Tork konvertörü (pompa/türbin/stator/kilitleme), Ravigneaux planet seti (4 ileri), kavrama/fren şeması ve tablosu, sadeleştirilmiş hidrolik, geçiş evreleri, vites geçiş haritası, planet dişli laboratuvarı. |
-| **3 · BİRLİKTE** | Motor + şanzıman + araç seç; gaz, fren, debriyaj ve vitesle sür. Yol sahnesi ve kuvvet okları, tork zinciri (motordan yola canlı hesap), çekiş kuvveti–hız diyagramı, son 30 s grafiği. |
+| **1 · MOTOR** | 1.4 TSI, 1.6 TDI, 2.0 TDI, 2.0 TSI, V6 (kompresörlü), V8, V12, W16, 1.0 TSI (3 silindir), 2.5 TFSI (5 silindir), 3.0 sıralı 6, Boxer 4 2.0, Boxer 6 3.8, V10 5.2, V6 3.0 TDI, Wankel 1.3 (iki rotor, döner motor kesiti), Hibrit 2.0 (benzinli + elektrik) ve elektrik motoru. Motor kapalı başlar: **Motoru çalıştır** (veya <kbd>K</kbd>) → marş ~200 d/dk → rölanti. Gerçek ölçülerle kesit (piston, biyel, krank, supaplar, eksantrik, buji/enjektör), 4 zaman adım adım / yavaş çekim, P-V diyagramı, silindir basıncı, tork-güç eğrisi, anlık krank torku, ateşleme sırası, turbo/kompresör. Elektrik motorunda dönen manyetik alan, 3 faz akım, sabit tork/güç bölgeleri, rejeneratif fren, verim haritası. |
+| **2 · ŞANZIMAN – Manuel** | Debriyaj (kayma dahil), giriş/çıkış milleri, 5 ileri + geri dişli çiftleri, senkromeç kesiti, H vites kolu, diferansiyel; "kim kimi sürüyor" dişli çizimi, hız–devir diyagramı ve oran tablosu. |
+| **2 · ŞANZIMAN – Otomatik** | Tork konvertörü (pompa/türbin/stator/kilitleme), 4 / 5 / 9 ileri seçenekleri (Ravigneaux + arka planet setleri; oranlar diş sayılarından Willis denklemleriyle), kavrama/fren şeması ve tablosu, sadeleştirilmiş hidrolik, geçiş evreleri, vites geçiş haritası, planet dişli laboratuvarı. |
+| **3 · BİRLİKTE** | Motor + şanzıman + araç seç; gaz, fren, debriyaj ve vitesle sür. Yandan görünüm (kırmızı spor coupe) ve arkadan 3 şeritli yol görünümü (<kbd>V</kbd>), kuvvet okları, tork zinciri (motordan yola canlı hesap), çekiş kuvveti–hız diyagramı, son 30 s grafiği. |
 | **Sözlük / Formüller** | Terimlerin kısa açıklamaları; simülasyonda kullanılan formüller ve varsayımlar. |
 
 ## Klavye kısayolları
+- Her yerde: <kbd>K</kbd> motoru çalıştır/durdur (elektrikli araçta "Hazır")
 - Motor sayfası: <kbd>Boşluk</kbd> duraklat/devam, <kbd>←</kbd>/<kbd>→</kbd> 5° adım
+- BİRLİKTE: <kbd>V</kbd> yandan / arkadan görünüm
 - Sürüş (Manuel/Otomatik/Birlikte): <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut),
-  <kbd>1</kbd>–<kbd>6</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu)
+  <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu)
 
-**Manuel kalkış:** <kbd>C</kbd>'yi basılı tut → <kbd>1</kbd>'e tak → gazı biraz aç → <kbd>C</kbd>'yi bırak.
-**Otomatik kalkış:** frene bas (<kbd>S</kbd>) → <kbd>D</kbd> → freni bırak (araç sürünür) → gaz ver.
+**Manuel kalkış:** <kbd>K</kbd> ile motoru çalıştır → <kbd>C</kbd>'yi basılı tut → <kbd>1</kbd>'e tak → gazı biraz aç → <kbd>C</kbd>'yi bırak.
+**Otomatik kalkış:** P/N'de <kbd>K</kbd> ile çalıştır → frene bas (<kbd>S</kbd>) → <kbd>D</kbd> → freni bırak (araç sürünür) → gaz ver.
 
 ## Klasör yapısı
 ```
 index.html            giriş (file:// → dist/app.bundle.js, http → src/main.js)
 css/main.css          stiller
-src/core/             döngü, yönlendirici, canvas, matematik, biçimlendirme
-src/engine/           kinematik, termodinamik çevrim, tork modeli, ateşleme, supaplar, turbo, elektrik motoru
+src/core/             döngü, yönlendirici, canvas, matematik, biçimlendirme, tema (theme.js), alt indis
+src/audio/            Web Audio motor sesi sentezi (engineSound.js, yeniden kullanılabilir)
+src/engine/           kinematik, termodinamik çevrim, tork modeli, ateşleme, supaplar, turbo, elektrik motoru, Wankel, hibrit
 src/gearbox/          manuel, planet dişli çözücü, tork konvertörü, otomatik mantık, diferansiyel
 src/vehicle/          araç dinamiği, güç aktarma simülasyonu, çekiş diyagramı
 src/render/           Canvas çizimleri (kesit, dişliler, grafikler, göstergeler, yol sahnesi)
@@ -64,7 +68,7 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 ## Geliştirici notları
 - `src/` veya `data/` değişince çift tıklama sürümünü güncellemek için: `node tools/bundle.mjs`
 - Birim testleri (fizik): `node --test tests/*.test.mjs`
-- Uçtan uca test + ekran görüntüleri: `node tests/e2e.mjs [--file] [--mobile] [--perf]` (Playwright + Chromium gerekir)
+- Uçtan uca test + ekran görüntüleri: `node tests/e2e.mjs [--file] [--mobile] [--light] [--perf]` (Playwright + Chromium gerekir)
 - Hiçbir npm paketi gerekmez; testler Node 18+ ile çalışır.
 
 ## Ekran görüntüleri
@@ -73,3 +77,6 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 | ![Motor 1.4 TSI](docs/screenshots/motor-14tsi.jpg) | ![W16](docs/screenshots/motor-w16.jpg) |
 | ![Elektrik motoru](docs/screenshots/motor-ev.jpg) | ![Manuel şanzıman](docs/screenshots/sanziman-manuel.jpg) |
 | ![Otomatik şanzıman](docs/screenshots/sanziman-otomatik.jpg) | ![Formüller](docs/screenshots/formuller.jpg) |
+| ![Wankel](docs/screenshots/motor-wankel.jpg) | ![Hibrit](docs/screenshots/motor-hibrit.jpg) |
+| ![Otomatik 9 ileri](docs/screenshots/sanziman-otomatik9.jpg) | ![Arkadan yol görünümü](docs/screenshots/birlikte-arka.jpg) |
+| ![Açık tema](docs/screenshots/acik-tema-birlikte.jpg) | ![Mobil](docs/screenshots/mobil-birlikte.jpg) |

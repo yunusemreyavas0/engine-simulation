@@ -1,5 +1,6 @@
 // ŞANZIMAN → Manuel: debriyaj, giriş/çıkış milleri, dişliler, senkromeç, vites kolu, diferansiyel.
 // Altta gerçek zamanlı güç aktarma simülasyonu çalışır (motor + debriyaj + şanzıman + araç).
+import { feedPowertrain } from '../soundControl.js';
 import { h } from '../../core/dom.js';
 import { createCanvas } from '../../core/canvas.js';
 import { fmt } from '../../core/format.js';
@@ -171,6 +172,7 @@ export function createManualPage() {
     pt.brake = S.brakeKey ? 1 : S.brake;
     if (!S.paused) pt.step(dt * S.speed);
     snap = pt.snapshot();
+    feedPowertrain(pt, snap);
     if (pt.gear !== 'N') S.lastGear = pt.gear;
     // Görsel dönüş açıları (yavaşlatılmış)
     const k = dt * S.speed * VIS;
