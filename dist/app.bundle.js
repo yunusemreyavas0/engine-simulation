@@ -510,7 +510,7 @@ function buildSynthProfile(engine) {
     const b = bankOf(cyl);
     if (engine.layout === 'V' && z === 8) { cylGain[k] = b === 0 ? 1.0 : 0.68; cylDelay[k] = b === 0 ? 0 : 0.0011; } // düzlemsiz krank: banklar düzensiz → gurultu
     else if (engine.layout === 'boxer') { cylDelay[k] = [0, 0.0011, 0.0004, 0.0015, 0.0007, 0.0002][cyl % 6]; cylGain[k] = 0.85 + 0.15 * ((cyl * 7) % 3) / 2; }
-    else if (engine.layout === 'V' || engine.layout === 'W') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
+    else if (engine.layout === 'V' || engine.layout === 'W' || engine.layout === 'X') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
   });
   if (engine.type === 'diesel') Object.assign(p, { pulseTau: 0.0034 * big, res: [[75, 1.4, 1.0], [320, 1.2, 0.3], [1500, 1.0, 0.08]], muffler: 1200, rough: 0.35, jitter: 0.08 });
   if (engine.layout === 'V' && z === 8) Object.assign(p, { res: [[78, 1.8, 1.1], [360, 1.4, 0.35], [1700, 1.0, 0.1]], pipe: 0.0055, pipeFb: 0.5, pops: 0.12, muffler: 2000 });
@@ -1439,6 +1439,38 @@ const ENGINES = [
       'Krank miline bağlı MGU-K elektrik motoru 120 kW destek verir ve frenlerken enerjiyi bataryaya geri kazanır (toplam ≈ 680 kW).',
   },
   {
+    id: 'x16',
+    name: 'X16 tank motoru (dizel)',
+    fullName: 'X16 — dört sıralı X dizilim, çift turbolu dizel tank motoru (≈ 37 L, temsili)',
+    type: 'diesel',
+    layout: 'X',
+    cylinders: 16,
+    bankAngle: 90,
+    // Dört sıra tek krank miline bağlanır: yukarıda iki, aşağıda iki sıra (90° aralıklı "X")
+    rows: [
+      { angle: -45, cyl: [1, 2, 3, 4], label: 'Sol üst sıra (A)' },
+      { angle: -135, cyl: [5, 6, 7, 8], label: 'Sol alt sıra (B)' },
+      { angle: 135, cyl: [9, 10, 11, 12], label: 'Sağ alt sıra (C)' },
+      { angle: 45, cyl: [13, 14, 15, 16], label: 'Sağ üst sıra (D)' },
+    ],
+    firingOrder: [1, 13, 5, 9, 3, 15, 7, 11, 4, 16, 8, 12, 2, 14, 6, 10],
+    bore: 140.0, stroke: 150.0, conrod: 290,
+    compressionRatio: 15.0,
+    aspiration: 'turbo', turboCount: 2, boostBar: 2.4,
+    injection: 'Common-rail dizel direkt enjeksiyon (≈ 1800 bar), sıvı soğutmalı, kuru karter yağlama',
+    valvesPerCyl: 4,
+    idleRpm: 700, redline: 2700, maxRpm: 2800,
+    torqueCurve: [[500, 1900], [700, 2600], [1000, 3600], [1400, 4500], [1800, 4700], [2200, 4500], [2600, 4040], [2800, 3500]],
+    ratedPower: { kw: 1100, rpm: '2600' }, ratedTorque: { nm: 4700, rpm: '1800' },
+    inertia: 3.2,
+    combustion: DIESEL_COMBUSTION, valves: DIESEL_VALVES,
+    // Tank uygulaması (ana muharebe tankı sınıfı, temsili): sayfadaki tank kartı ve yokuş simülasyonu kullanır
+    tank: { massT: 62, fuelL: 1600, trackCrr: 0.045, cdA: 6.5, driveEff: 0.72, topSpeedKmh: 68, bsfc: 215 },
+    description: 'X dizilimde dört silindir sırası tek bir krank milini döndürür: 16 silindir çok kısa ve alçak bir blokta toplanır. ' +
+      'Tanklarda motor bölmesi küçük olmalıdır; bu yüzden yüksek güç yoğunluklu X veya V dizilimli büyük dizeller kullanılır. ' +
+      'Çok düşük devirde çok yüksek tork verir; 60 tonu aşan aracı arazide ve yokuşta hareket ettirir.',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',
@@ -1689,6 +1721,7 @@ const GLOSSARY = {
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],
+  xmotor: ['X motor', 'Dört silindir sırası, önden bakınca X biçiminde (ikisi yukarı, ikisi aşağı) tek krank miline bağlanır. Çok kısa ve kompakt bir blokta çok sayıda silindir toplar; tank ve uçak motorlarında kullanılmıştır.'],
   // --- Elektrik ---
   stator: ['Stator', 'Motorun sabit (dönmeyen) dış kısmı. Üzerindeki bobinler dönen manyetik alanı oluşturur.'],
   rotor: ['Rotor', 'Motorun dönen kısmı. PMSM\'de üzerinde kalıcı mıknatıslar bulunur.'],
@@ -3947,7 +3980,7 @@ function camRise(psiDeg, durationCrankDeg, maxLift) {
 };
 __defs["src/three/engine3d.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "buildEngine3D", { enumerable: true, get: () => buildEngine3D });
-// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W ve boxer dizilimleri aynı kurucuyla üretilir.
+// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W, X ve boxer dizilimleri aynı kurucuyla üretilir.
 // Parçalar: blok, gömlekler, silindir kapağı, conta, kapak cıvataları, piston + segmanlar + pim, biyel + kapak + cıvatalar +
 // yataklar, krank mili + karşı ağırlıklar + ana yataklar, volan (marş dişlisi), eksantrik milleri + kam lobları,
 // supaplar + yaylar + tutucular + kovan iticiler, zamanlama zinciri + dişlileri, buji / enjektör / kızdırma bujisi,
@@ -4234,8 +4267,15 @@ function buildEngine3D(e, { quality = 'high', withAux = true, extra = null } = {
   // ---------- Yağ karteri ve yağ pompası ----------
   const panY = -cwR - 14;
   if (withAux) {
-    const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
-    pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    if (e.layout === 'X') {
+      // X dizilimde alt sıralar karterin yerinde: kuru karter — yağ ayrı tanka emilip basınçla geri gönderilir
+      const tk = M.part('karter', 'Kuru karter yağ tankı', 'Alt silindir sıraları karterin yerinde olduğundan yağ, emme pompalarıyla motorun dışındaki tanka alınır ve basınç pompasıyla yataklara geri gönderilir (kuru karter).', [160, 0, 0], { ghost: 0.35 });
+      tk.add(new THREE.CylinderGeometry(B * 0.55, B * 0.55, deck * 1.4, n(24)), 'aluDark', { pos: [xMax + B * 0.9, 0, 0] });
+      tk.add(new THREE.CylinderGeometry(B * 0.12, B * 0.12, B * 0.25, n(12)), 'black', { pos: [xMax + B * 0.9, deck * 0.75, 0] });
+    } else {
+      const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
+      pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    }
     const op = M.part('yagpompasi', 'Yağ pompası', 'Krank milinden tahrik edilen dişli pompa; yağı basınçla yataklara ve kam millerine gönderir.', [60, -90, 0]);
     const g1 = op.sub();
     const g2 = op.sub();
@@ -6353,7 +6393,7 @@ __defs["src/render/engineLayout.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "drawEngineLayout", { enumerable: true, get: () => drawEngineLayout });
 // Silindir dizilimi görünümü: her silindir sırası (bank) yandan görünüş olarak çizilir.
 // Pistonların yüksekliği gerçek kinematikten, renkler o silindirin bulunduğu zamandan gelir.
-// Sağ üstte önden görünüşte sıra açıları (sıra / V / W) gösterilir.
+// Sağ üstte önden görünüşte sıra açıları (sıra / V / W / X) gösterilir.
 const { degToRad, wrap } = __require("src/core/math.js");
 const { pistonPosition } = __require("src/engine/kinematics.js");
 const { cylinderOffsets, cycleAngle, strokeIndex, STROKES } = __require("src/engine/firing.js");
@@ -6474,8 +6514,8 @@ function drawEngineLayout(view, engine, geo, { globalDeg, selected }) {
     ctx.fillStyle = '#e6edf3';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : `${engine.bankAngle}° V`;
-    ctx.fillText(txt, cx, cy + 14);
+    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : engine.layout === 'X' ? `X: 4 × ${engine.bankAngle}°` : `${engine.bankAngle}° V`;
+    ctx.fillText(txt, cx, engine.layout === 'X' ? cy + 50 : cy + 14); // X'te alt sıralar simgenin altında
   }
   ctx.restore();
   return boxes;
@@ -7270,6 +7310,237 @@ function updateSoc(h, soc, torque, rpm, dt) {
 }
 
 };
+__defs["src/vehicle/tank.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "tankResistance", { enumerable: true, get: () => tankResistance });
+Object.defineProperty(__exports, "tractionLimit", { enumerable: true, get: () => tractionLimit });
+Object.defineProperty(__exports, "tractiveForce", { enumerable: true, get: () => tractiveForce });
+Object.defineProperty(__exports, "maxSpeedOnGrade", { enumerable: true, get: () => maxSpeedOnGrade });
+Object.defineProperty(__exports, "maxGradePct", { enumerable: true, get: () => maxGradePct });
+Object.defineProperty(__exports, "fuelRate", { enumerable: true, get: () => fuelRate });
+Object.defineProperty(__exports, "rangeKm", { enumerable: true, get: () => rangeKm });
+Object.defineProperty(__exports, "powerToWeight", { enumerable: true, get: () => powerToWeight });
+Object.defineProperty(__exports, "stepTank", { enumerable: true, get: () => stepTank });
+Object.defineProperty(__exports, "RHO_AIR", { enumerable: true, get: () => RHO_AIR });
+Object.defineProperty(__exports, "TRACK_MU", { enumerable: true, get: () => TRACK_MU });
+Object.defineProperty(__exports, "DIESEL_DENSITY", { enumerable: true, get: () => DIESEL_DENSITY });
+// Tank uygulaması (DOM'suz): paletli aracın boyuna dinamiği — eğimde güç dengesi, palet çekiş sınırı, yakıt tüketimi, menzil.
+// t: motor verisindeki tank alanı { massT, fuelL, trackCrr, cdA, driveEff, topSpeedKmh, bsfc }
+const { G } = __require("src/core/math.js");
+
+const RHO_AIR = 1.2;
+const TRACK_MU = 0.75; // palet–zemin tutunma katsayısı (kuru toprak/asfalt, temsili)
+const DIESEL_DENSITY = 0.835; // kg/L
+
+const gradeAngle = gradePct => Math.atan(gradePct / 100);
+
+// Hareket direnci [N] (v m/s, eğim %): yuvarlanma (palet iç sürtünmesi dahil) + eğim + hava
+function tankResistance(t, v, gradePct = 0) {
+  const m = t.massT * 1000;
+  const a = gradeAngle(gradePct);
+  const roll = m * G * t.trackCrr * Math.cos(a);
+  const grade = m * G * Math.sin(a);
+  const aero = 0.5 * RHO_AIR * t.cdA * v * Math.abs(v);
+  return { roll, grade, aero, total: roll + grade + aero };
+}
+
+// Paletlerin zemine aktarabileceği en büyük çekiş kuvveti [N]
+function tractionLimit(t, gradePct = 0) {
+  return TRACK_MU * t.massT * 1000 * G * Math.cos(gradeAngle(gradePct));
+}
+
+// Tekerlekteki (palet dişlisindeki) çekiş kuvveti [N]: güçle sınırlı (P·η/v), tutunmayla sınırlı
+function tractiveForce(t, powerKw, v) {
+  const fp = (powerKw * 1000 * t.driveEff) / Math.max(v, 0.6);
+  return Math.min(fp, tractionLimit(t));
+}
+
+// Verilen güçle verilen eğimde çıkılabilecek en yüksek kararlı hız [km/h] (ikiye bölme ile güç dengesi);
+// şanzıman/regülatör sınırı topSpeedKmh. Tırmanamıyorsa 0.
+function maxSpeedOnGrade(t, powerKw, gradePct = 0) {
+  const pw = powerKw * 1000 * t.driveEff;
+  const need = v => tankResistance(t, v, gradePct).total * v;
+  if (tankResistance(t, 0.3, gradePct).total > tractionLimit(t, gradePct)) return 0;
+  const vMax = t.topSpeedKmh / 3.6;
+  if (need(vMax) <= pw) return t.topSpeedKmh;
+  let lo = 0;
+  let hi = vMax;
+  if (need(0.3) > pw) return 0;
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (need(mid) > pw) hi = mid; else lo = mid;
+  }
+  return lo * 3.6;
+}
+
+// Paletle tırmanılabilecek en dik eğim [%] (düşük hızda, tutunma sınırı): tan θ ≈ μ − crr (küçük açı yaklaşımı yerine tam çözüm)
+function maxGradePct(t) {
+  // μ cos θ = crr cos θ + sin θ → tan θ = μ − crr
+  return (TRACK_MU - t.trackCrr) * 100;
+}
+
+// Yakıt tüketimi [L/h] ve verilen hızla menzil [km]
+function fuelRate(t, powerKw) {
+  return (Math.max(0, powerKw) * t.bsfc) / 1000 / DIESEL_DENSITY;
+}
+function rangeKm(t, powerKw, kmh) {
+  const lh = fuelRate(t, powerKw);
+  return lh > 0 ? (t.fuelL / lh) * kmh : Infinity;
+}
+
+// Güç/ağırlık oranı
+function powerToWeight(t, powerKw) {
+  return { kwPerT: powerKw / t.massT, hpPerT: (powerKw * 1.35962) / t.massT };
+}
+
+// Zaman adımı: v [m/s] → yeni v; motor gücü (kW), eğim, fren yok (rölantide yuvarlanma direnciyle yavaşlar)
+function stepTank(t, v, powerKw, gradePct, dt) {
+  const m = t.massT * 1000 * 1.12; // dönen kütleler (paletler, makaralar) için eşdeğer kütle payı
+  const f = tractiveForce(t, powerKw, v) - tankResistance(t, v, gradePct).total;
+  let nv = v + (f / m) * dt;
+  if (v > 0 && nv < 0 && powerKw <= 0) nv = 0;
+  return Math.max(-2, Math.min(t.topSpeedKmh / 3.6, nv));
+}
+
+};
+__defs["src/render/tankScene.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawTankScene", { enumerable: true, get: () => drawTankScene });
+// Tank yokuş sahnesi (Canvas 2D): yandan görünüş — gövde, kule, top namlusu, yol tekerlekleri, tahrik dişlisi, gergi tekerleği,
+// hareket eden palet baklaları, egzoz dumanı ve kuvvet okları (çekiş, eğim, yuvarlanma, hava). Logo/işaret yok.
+const { fmt } = __require("src/core/format.js");
+const { clamp, TAU } = __require("src/core/math.js");
+
+// s: { gradePct, v (m/s), distance (m), trackPhase (m), forces{ trac, grade, roll, aero }, running, smoke[] }
+function drawTankScene(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const ppm = Math.max(14, Math.min(W / 18, H / 6));
+  const a = Math.atan(s.gradePct / 100);
+  const cx = W * 0.46;
+  const cy = H * 0.68;
+  ctx.save();
+  // gökyüzü + uzak tepeler
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0d1520'); sky.addColorStop(1, '#1b2634');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#18222e';
+  const par = (s.distance * ppm * 0.1) % 360;
+  ctx.beginPath(); ctx.moveTo(0, H * 0.55);
+  for (let x = -par; x < W + 360; x += 180) ctx.quadraticCurveTo(x + 90, H * 0.35, x + 180, H * 0.55);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+  // eğimli zemin (araç merkezli döndürülmüş dünya)
+  ctx.translate(cx, cy);
+  ctx.rotate(-a);
+  ctx.fillStyle = '#3b3328';
+  ctx.fillRect(-W * 2, 0, W * 4, H * 2);
+  ctx.fillStyle = '#4c4233';
+  ctx.fillRect(-W * 2, 0, W * 4, 5);
+  // zemin işaretleri (hareket hissi)
+  ctx.fillStyle = '#5b5040';
+  const off = (s.distance * ppm) % (ppm * 3);
+  for (let x = -W * 2 - off; x < W * 2; x += ppm * 3) ctx.fillRect(x, 10, ppm * 0.6, 3);
+  // ---- Tank (metre ölçüsü: gövde 7,0 m, palet yüksekliği ≈ 1 m)
+  const P = (x, y) => [x * ppm, -y * ppm];
+  const L = 7.0;
+  const wheelR = 0.38;
+  const wx = [-2.55, -1.7, -0.85, 0, 0.85, 1.7, 2.55];
+  // palet yolu: dişli (arka, yüksekte), gergi (ön), alt yol tekerlekleri
+  const spro = { x: -3.15, y: 0.62, r: 0.36 };
+  const idl = { x: 3.15, y: 0.6, r: 0.32 };
+  const trackPath = new Path2D();
+  trackPath.moveTo(...P(spro.x, spro.y + spro.r));
+  trackPath.lineTo(...P(idl.x, idl.y + idl.r));
+  trackPath.arc(...P(idl.x, idl.y), idl.r * ppm, -Math.PI / 2, 0.9, false);
+  trackPath.lineTo(...P(wx[6] + 0.1, 0));
+  trackPath.lineTo(...P(wx[0] - 0.1, 0));
+  trackPath.arc(...P(spro.x, spro.y), spro.r * ppm, Math.PI - 0.9 + Math.PI * 0.05, Math.PI * 1.5, false);
+  trackPath.closePath();
+  ctx.fillStyle = '#22262b';
+  ctx.fill(trackPath);
+  ctx.strokeStyle = '#4a5058';
+  ctx.lineWidth = Math.max(2, 0.07 * ppm);
+  ctx.setLineDash([0.12 * ppm, 0.1 * ppm]);
+  ctx.lineDashOffset = -(s.trackPhase || 0) * ppm; // paletin üst kısmı ileri, alt kısmı yere göre durur
+  ctx.stroke(trackPath);
+  ctx.setLineDash([]);
+  // yol tekerlekleri, dişli, gergi
+  const wheelAng = (s.trackPhase || 0) / wheelR;
+  const drawWheel = (x, y, r, teeth = 0) => {
+    const [px, py] = P(x, y);
+    ctx.fillStyle = '#3c4249';
+    ctx.beginPath(); ctx.arc(px, py, r * ppm, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5a626b';
+    ctx.beginPath(); ctx.arc(px, py, r * ppm * 0.62, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#2a2f35'; ctx.lineWidth = Math.max(1, 0.03 * ppm);
+    for (let k = 0; k < (teeth || 5); k++) {
+      const an = wheelAng * (wheelR / r) + (k / (teeth || 5)) * TAU;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(an) * r * ppm * 0.6, py + Math.sin(an) * r * ppm * 0.6); ctx.stroke();
+    }
+    if (teeth) {
+      ctx.fillStyle = '#2b3036';
+      for (let k = 0; k < teeth; k++) { const an = wheelAng * (wheelR / r) + (k / teeth) * TAU; ctx.beginPath(); ctx.arc(px + Math.cos(an) * r * ppm, py + Math.sin(an) * r * ppm, 0.05 * ppm, 0, TAU); ctx.fill(); }
+    }
+  };
+  for (const x of wx) drawWheel(x, wheelR, wheelR);
+  drawWheel(spro.x, spro.y, spro.r, 11);
+  drawWheel(idl.x, idl.y, idl.r);
+  // gövde (eğik ön zırh, çamurluk), kule, namlu
+  const hull = new Path2D();
+  [[-3.5, 0.95], [-3.55, 1.75], [2.4, 1.95], [3.75, 1.35], [3.55, 0.95]].forEach(([x, y], i) => (i ? hull.lineTo(...P(x, y)) : hull.moveTo(...P(x, y))));
+  hull.closePath();
+  const gr = ctx.createLinearGradient(0, -2 * ppm, 0, -0.9 * ppm);
+  gr.addColorStop(0, '#6b7350'); gr.addColorStop(1, '#3f4630');
+  ctx.fillStyle = gr; ctx.fill(hull);
+  ctx.strokeStyle = '#2c321f'; ctx.lineWidth = 1.2; ctx.stroke(hull);
+  ctx.fillStyle = '#4a5238';
+  ctx.fillRect(...P(-3.5, 1.02), L * ppm, 0.12 * ppm); // çamurluk
+  const tur = new Path2D();
+  [[-1.9, 1.9], [-2.1, 2.55], [-0.4, 2.85], [1.2, 2.7], [1.45, 2.0]].forEach(([x, y], i) => (i ? tur.lineTo(...P(x, y)) : tur.moveTo(...P(x, y))));
+  tur.closePath();
+  ctx.fillStyle = '#5d6546'; ctx.fill(tur); ctx.stroke(tur);
+  ctx.fillStyle = '#3d4430';
+  ctx.save();
+  ctx.translate(...P(1.3, 2.4));
+  ctx.rotate(a * 0.6 - 0.04); // nişan dengesi: namlu yokuşta da yaklaşık yatay
+  ctx.fillRect(0, -0.07 * ppm, 4.4 * ppm, 0.14 * ppm);
+  ctx.fillRect(4.0 * ppm, -0.1 * ppm, 0.4 * ppm, 0.2 * ppm);
+  ctx.restore();
+  // motor bölmesi ızgarası (arkada) ve egzoz
+  ctx.fillStyle = '#2a2f22';
+  for (let k = 0; k < 6; k++) ctx.fillRect(...P(-3.3 + k * 0.22, 1.92), 0.12 * ppm, 0.06 * ppm);
+  if (s.smoke) for (const p of s.smoke) {
+    ctx.fillStyle = `rgba(150,150,150,${p.a})`;
+    ctx.beginPath(); ctx.arc(p.x * ppm, -p.y * ppm, p.r * ppm, 0, TAU); ctx.fill();
+  }
+  // kuvvet okları (√F ölçekli)
+  const arrow = (x, y, F, color, label) => {
+    const len = clamp(Math.sign(F) * Math.sqrt(Math.abs(F)) * 0.012 * ppm, -W * 0.3, W * 0.3);
+    if (Math.abs(len) < 4) return;
+    const [px, py] = P(x, y);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + len, py); ctx.stroke();
+    const d = Math.sign(len);
+    ctx.beginPath(); ctx.moveTo(px + len + d * 8, py); ctx.lineTo(px + len - d * 2, py - 6); ctx.lineTo(px + len - d * 2, py + 6); ctx.closePath(); ctx.fill();
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = d > 0 ? 'left' : 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, px + len + d * 12, py);
+  };
+  const f = s.forces;
+  arrow(0, -0.25, f.trac, '#3fcf6e', `Çekiş ${fmt(f.trac / 1000, 0)} kN`);
+  arrow(-1.2, 3.25, -f.grade, '#b48cff', `Eğim ${fmt(f.grade / 1000, 0)} kN`);
+  arrow(-3.6, 0.5, -f.roll, '#9aa5b1', `Yuvarlanma ${fmt(f.roll / 1000, 0)} kN`);
+  arrow(3.9, 1.6, -f.aero, '#6fb6ff', `Hava ${fmt(f.aero / 1000, 1)} kN`);
+  ctx.restore();
+  // bilgi kutusu
+  ctx.fillStyle = 'rgba(13,17,23,0.78)';
+  ctx.fillRect(W - 220, 8, 210, 66);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#e6edf3'; ctx.font = '700 26px system-ui, sans-serif';
+  ctx.fillText(`${fmt(Math.abs(s.v) * 3.6, 1)} km/h`, W - 18, 38);
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#8b98a5';
+  ctx.fillText(`Eğim %${fmt(s.gradePct, 0)} (${fmt((a * 180) / Math.PI, 1)}°) · ${s.running ? 'motor çalışıyor' : 'motor kapalı'}`, W - 18, 60);
+}
+
+};
 __defs["src/ui/pages/enginePage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createEnginePage", { enumerable: true, get: () => createEnginePage });
 // MOTOR sayfası (içten yanmalı motorlar): kesit, silindir dizilimi, ateşleme sırası,
@@ -7296,6 +7567,8 @@ const { gasTorque, inertiaTorque, meanPistonSpeed, cylinderVolume } = __require(
 const { cylinderOffsets, cycleAngle, strokeIndex, firingStatus, firingInterval, STROKES } = __require("src/engine/firing.js");
 const { intakeLift, exhaustLift } = __require("src/engine/valves.js");
 const { assistTorque } = __require("src/engine/hybrid.js");
+const { tankResistance, tractiveForce, tractionLimit, maxSpeedOnGrade, maxGradePct, fuelRate, rangeKm, powerToWeight, stepTank } = __require("src/vehicle/tank.js");
+const { drawTankScene } = __require("src/render/tankScene.js");
 
 const SPEEDS = [
   { value: 1, label: '×1', title: 'Gerçek hız' },
@@ -7304,7 +7577,7 @@ const SPEEDS = [
   { value: 0.005, label: '×1/200' },
 ];
 
-const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])', boxer: '[[boxer|Boxer]] (karşılıklı)', wankel: '[[wankel|Wankel]] (döner, pistonsuz)' };
+const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])', X: 'X ([[xmotor]])', boxer: '[[boxer|Boxer]] (karşılıklı)', wankel: '[[wankel|Wankel]] (döner, pistonsuz)' };
 const ASP_NAME = {
   turbo: 'Turbo ([[turbo]])', supercharger: 'Mekanik kompresör ([[kompresor]])', na: 'Yok — [[atmosferik]]',
 };
@@ -7318,6 +7591,8 @@ function createEnginePage(engine) {
   const S = {
     rpm: Math.max(engine.idleRpm, 1500),
     load: 0.6,
+    tankGrade: 10, // tank kartı: arazi eğimi [%]
+    tankSim: { v: 0, dist: 0, phase: 0, smoke: [], smokeT: 0 },
     deg: 0, // genel krank açısı (0–720)
     speed: 0.02,
     paused: false,
@@ -7525,6 +7800,37 @@ function createEnginePage(engine) {
       charts.hy = new Chart(hyView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
     }
 
+    // ---------- Tank uygulaması (yalnız tank motorunda) ----------
+    let tankView = null;
+    if (engine.tank) {
+      const tk = engine.tank;
+      const tkCard = card({ title: 'Tank uygulaması: yokuş tırmanma simülasyonu', hint: `${tk.massT} tonluk ana muharebe tankı (temsili) · motor gücü yukarıdaki gaz/devir ayarından` });
+      ui.tankGrade = slider({ label: 'Arazi eğimi', min: 0, max: 70, step: 1, value: S.tankGrade, format: v => `%${v} (${fmt((Math.atan(v / 100) * 180) / Math.PI, 0)}°)`, onInput: v => { S.tankGrade = v; } });
+      tkCard.appendChild(h('div', { class: 'controls' }, ui.tankGrade.el,
+        h('p', { class: 'info', style: { flex: '2 1 320px', margin: 0, fontSize: '13px' }, html: rich(
+          'Motoru çalıştır, gazı ve devri ayarla: güç (P = T·ω) paletlere aktarılır. Çekiş kuvveti F = P·η / v; ' +
+          'yavaşken paletin zemine tutunması (μ·m·g·cos θ) sınırlar. Direnç = yuvarlanma + eğim (m·g·sin θ) + hava.') })));
+      tankView = createCanvas(tkCard, { aspect: 2.6, minHeight: 240, maxHeight: 380 });
+      ui.tankStats = statRow([
+        { key: 'pw', label: 'Güç / ağırlık', unit: 'kW/t' },
+        { key: 'hp', label: 'Güç / ağırlık', unit: 'hp/t' },
+        { key: 'vmax', label: 'Bu eğimde en yüksek hız', unit: 'km/h' },
+        { key: 'trac', label: 'Çekiş kuvveti', unit: 'kN' },
+        { key: 'lim', label: 'Tutunma sınırı', unit: 'kN' },
+        { key: 'fuel', label: 'Yakıt tüketimi', unit: 'L/sa' },
+        { key: 'range', label: 'Menzil (bu hızla)', unit: 'km' },
+        { key: 'heat', label: 'Soğutmaya giden ısı', unit: 'kW' },
+      ]);
+      tkCard.appendChild(ui.tankStats.el);
+      tkCard.appendChild(h('div', { class: 'info', style: { marginTop: '8px' }, html: rich(
+        `<b>Neden X16?</b> Tankın motor bölmesi küçük ve alçak olmalıdır; dört sıralı X dizilim 16 silindiri kısa bir blokta toplar. ` +
+        `≈ ${fmt(geo.vdTotal * 1000, 0)} L hacim ve ${tk.massT} t araç için ≈ ${fmt(powerToWeight(tk, engine.ratedPower.kw).hpPerT, 0)} hp/t güç/ağırlık sağlar. ` +
+        `Paletler basıncı geniş alana yayar (≈ 0,9 bar, bir insanın ayak basıncı kadar); bu yüzden yumuşak zeminde batmaz ve ` +
+        `tutunma izin verdiği sürece ≈ %${fmt(maxGradePct(tk), 0)} eğime tırmanabilir. Yakıt deposu ≈ ${tk.fuelL} L; ` +
+        `dizelin özgül yakıt tüketimi ≈ ${tk.bsfc} g/kWh. Motorun ürettiği gücün kabaca bir o kadarı da ısı olarak radyatörlerden atılır.`) }));
+      root.appendChild(h('div', { class: 'grid', style: { marginTop: '14px' } }, tkCard));
+    }
+
     // ---------- Bilgi ----------
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
       card({ title: 'Teknik özellikler' }, specTable(engine, geo)),
@@ -7551,6 +7857,8 @@ function createEnginePage(engine) {
     views = [sectionView, gaugeView, boostView, layoutView, pvView, paView, tqView, itView];
     views.push({ destroy: () => ui.p3d.destroy() });
     if (hyView) views.push(hyView);
+    if (tankView) views.push(tankView);
+    ui.tankView = tankView;
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
     keyHandler = e => {
@@ -7608,6 +7916,40 @@ function createEnginePage(engine) {
     drawTorque();
     drawInstant();
     if (charts.hy) drawHybrid();
+    if (ui.tankView) drawTank(dt);
+  }
+
+  // Tank simülasyonu: motor gücü (çalışıyorsa) paletlere; hız güç dengesiyle değişir
+  function drawTank(dt) {
+    const tk = engine.tank;
+    const P = S.eng === 'run' && op ? Math.max(0, op.power) : 0;
+    const T = S.tankSim;
+    T.v = stepTank(tk, T.v, P, S.tankGrade, Math.min(dt, 0.05));
+    T.dist += T.v * dt;
+    T.phase += T.v * dt;
+    const res = tankResistance(tk, T.v, S.tankGrade);
+    const trac = P > 0 ? tractiveForce(tk, P, T.v) : 0;
+    // egzoz dumanı (yük arttıkça koyulaşır)
+    T.smokeT += dt * (P > 0 ? 6 + 20 * S.load : 0);
+    while (T.smokeT > 1) { T.smokeT -= 1; T.smoke.push({ x: -2.6, y: 2.0, r: 0.15, a: 0.25 + 0.3 * S.load, vx: -0.6 - T.v * 0.3, vy: 0.8 }); }
+    for (const p of T.smoke) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 0.22; p.a *= Math.exp(-dt * 1.8); }
+    T.smoke = T.smoke.filter(p => p.a > 0.02).slice(-60);
+    drawTankScene(ui.tankView, { gradePct: S.tankGrade, v: T.v, distance: T.dist, trackPhase: T.phase, forces: { trac, grade: res.grade, roll: res.roll, aero: res.aero }, running: S.eng === 'run', smoke: T.smoke });
+    T.textT = (T.textT || 0) - dt;
+    if (T.textT <= 0) {
+      T.textT = 0.25;
+      const st = ui.tankStats;
+      const pw = powerToWeight(tk, P);
+      st.set('pw', fmt(pw.kwPerT, 1));
+      st.set('hp', fmt(pw.hpPerT, 1));
+      st.set('vmax', fmt(maxSpeedOnGrade(tk, P, S.tankGrade), 1));
+      st.set('trac', fmt(trac / 1000, 0));
+      st.set('lim', fmt(tractionLimit(tk, S.tankGrade) / 1000, 0));
+      st.set('fuel', fmt(fuelRate(tk, P), 0));
+      const kmh = Math.abs(T.v) * 3.6;
+      st.set('range', kmh > 1 && P > 0 ? fmt(rangeKm(tk, P, kmh), 0) : '—');
+      st.set('heat', fmt(P * 0.9, 0));
+    }
   }
 
   function drawHybrid() {

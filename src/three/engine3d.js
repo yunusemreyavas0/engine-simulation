@@ -1,4 +1,4 @@
-// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W ve boxer dizilimleri aynı kurucuyla üretilir.
+// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W, X ve boxer dizilimleri aynı kurucuyla üretilir.
 // Parçalar: blok, gömlekler, silindir kapağı, conta, kapak cıvataları, piston + segmanlar + pim, biyel + kapak + cıvatalar +
 // yataklar, krank mili + karşı ağırlıklar + ana yataklar, volan (marş dişlisi), eksantrik milleri + kam lobları,
 // supaplar + yaylar + tutucular + kovan iticiler, zamanlama zinciri + dişlileri, buji / enjektör / kızdırma bujisi,
@@ -288,8 +288,15 @@ export function buildEngine3D(e, { quality = 'high', withAux = true, extra = nul
   // ---------- Yağ karteri ve yağ pompası ----------
   const panY = -cwR - 14;
   if (withAux) {
-    const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
-    pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    if (e.layout === 'X') {
+      // X dizilimde alt sıralar karterin yerinde: kuru karter — yağ ayrı tanka emilip basınçla geri gönderilir
+      const tk = M.part('karter', 'Kuru karter yağ tankı', 'Alt silindir sıraları karterin yerinde olduğundan yağ, emme pompalarıyla motorun dışındaki tanka alınır ve basınç pompasıyla yataklara geri gönderilir (kuru karter).', [160, 0, 0], { ghost: 0.35 });
+      tk.add(new THREE.CylinderGeometry(B * 0.55, B * 0.55, deck * 1.4, n(24)), 'aluDark', { pos: [xMax + B * 0.9, 0, 0] });
+      tk.add(new THREE.CylinderGeometry(B * 0.12, B * 0.12, B * 0.25, n(12)), 'black', { pos: [xMax + B * 0.9, deck * 0.75, 0] });
+    } else {
+      const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
+      pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    }
     const op = M.part('yagpompasi', 'Yağ pompası', 'Krank milinden tahrik edilen dişli pompa; yağı basınçla yataklara ve kam millerine gönderir.', [60, -90, 0]);
     const g1 = op.sub();
     const g2 = op.sub();

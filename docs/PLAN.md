@@ -151,3 +151,20 @@ Senaryolar (dik, paralel, 45°, geri geri dik), seviyeler, bisiklet direksiyon m
 9. **Emniyet şeridi**: en sağda trafiğe kapalı boş şerit; yalnızca oyuncu girebilir.
 10. **Park oyunu**: ekranda ↑ ↓ ← → düğmeleri ve D/R düğmesi (masaüstünde de); "↓ durunca geri vites" kolay kontrol seçeneği.
 11. Doğrulama (birim + e2e http/file/mobil/açık), docs, en sonda PR.
+
+---
+
+# Plan — 6. tur (arayüz) ve 7. tur (X16 tank motoru, jet motoru)
+
+6. tur: gizlenebilir sol menü + belirgin ana başlıklar, 3D yakınlaştırma hassasiyeti, Parçalar listesinden seçilen parçaya kamera odağı,
+menü altında "Kendi sitem" + "Geri bildirim / İletişim", sağ üstte küçük imza.
+
+7. tur:
+1. **X16 tank motoru** (1. menü): dört sıralı (X) dizilim, tek krank mili, çift turbolu dizel (≈ 37 L, ≈ 1100 kW). 2D kesit, dizilim,
+   P-V, tork, ateşleme; 3D model (kuru karter); X dizilim sesi; **tank uygulaması kartı** (güç/ağırlık, eğimde en yüksek hız,
+   çekiş kuvveti, yakıt tüketimi, menzil) ve yokuş tırmanma canvas simülasyonu.
+2. **Jet motoru (turbofan)** (1. menü, ayrı sayfa, aynı kurallar): DOM'suz Brayton çevrimi (istasyonlar 0–2–13–25–3–4–45–5–9–19),
+   itki, özgül yakıt tüketimi, N1/N2, irtifa ve Mach; çalıştırma sırası (marş → ateşleme → rölanti). 2D kesit + hava akışı parçacıkları,
+   istasyon sıcaklık/basınç grafiği, T-s diyagramı, itki-gaz eğrisi, göstergeler, bilgi kutuları; 3D prosedürel model (fan, kompresör
+   kademeleri, yanma odası, türbinler, miller, nozullar), jet sesi.
+3. Doğrulama, docs, en sonda PR (6. tur dahil).

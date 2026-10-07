@@ -67,6 +67,7 @@ export const GLOSSARY = {
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],
+  xmotor: ['X motor', 'Dört silindir sırası, önden bakınca X biçiminde (ikisi yukarı, ikisi aşağı) tek krank miline bağlanır. Çok kısa ve kompakt bir blokta çok sayıda silindir toplar; tank ve uçak motorlarında kullanılmıştır.'],
   // --- Elektrik ---
   stator: ['Stator', 'Motorun sabit (dönmeyen) dış kısmı. Üzerindeki bobinler dönen manyetik alanı oluşturur.'],
   rotor: ['Rotor', 'Motorun dönen kısmı. PMSM\'de üzerinde kalıcı mıknatıslar bulunur.'],

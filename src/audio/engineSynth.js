@@ -305,7 +305,7 @@ export function buildSynthProfile(engine) {
     const b = bankOf(cyl);
     if (engine.layout === 'V' && z === 8) { cylGain[k] = b === 0 ? 1.0 : 0.68; cylDelay[k] = b === 0 ? 0 : 0.0011; } // düzlemsiz krank: banklar düzensiz → gurultu
     else if (engine.layout === 'boxer') { cylDelay[k] = [0, 0.0011, 0.0004, 0.0015, 0.0007, 0.0002][cyl % 6]; cylGain[k] = 0.85 + 0.15 * ((cyl * 7) % 3) / 2; }
-    else if (engine.layout === 'V' || engine.layout === 'W') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
+    else if (engine.layout === 'V' || engine.layout === 'W' || engine.layout === 'X') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
   });
   if (engine.type === 'diesel') Object.assign(p, { pulseTau: 0.0034 * big, res: [[75, 1.4, 1.0], [320, 1.2, 0.3], [1500, 1.0, 0.08]], muffler: 1200, rough: 0.35, jitter: 0.08 });
   if (engine.layout === 'V' && z === 8) Object.assign(p, { res: [[78, 1.8, 1.1], [360, 1.4, 0.35], [1700, 1.0, 0.1]], pipe: 0.0055, pipeFb: 0.5, pops: 0.12, muffler: 2000 });
