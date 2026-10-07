@@ -180,3 +180,26 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - **Yüksek devir tizliği**: tonal bileşenler A(f) = 1 / (1 + (f/f_c)²) ile kısılır (f_c ≈ 1,6–1,8 kHz); turbo ıslığı 1,8–5,2 kHz dar bant gürültü; son 6–7 kHz alçak geçiren
 - **Sonsuz yol**: kayan orijin (2 km'de bir sahne z'si kaydırılır) + örnekli süslerde görünüm dışı ayıklama kapalı
 - **BİRLİKTE 3D**: motor + şanzıman boyuna; diferansiyel aks hizasında (aks milleri yanal ve düz); tüm dönüşler θ += ω·Δt/40 (1. ve 2. menüyle aynı yavaşlatma); tekerlek ω = v/r (tahrik tekerleği: simülasyondaki tekerlek devri)
+
+## 17. 7. tur: X16 tank motoru ve tank uygulaması (`src/vehicle/tank.js`)
+- **X düzeni**: 4 sıra × 4 silindir, sıralar 90° arayla (−45°, −135°, 135°, 45°); ortak krank, her krank muylusunda 4 biyel. Mevcut tork/BMEP modeli değişmeden kullanılır.
+- **Hareket direnci**: F_R = m·g·(c_rr·cos θ + sin θ) + ½·ρ·C_dA·v², θ = atan(eğim/100); paletli araçta c_rr ≈ 0,045 (palet iç sürtünmesi dahil)
+- **Güç dengesi (en yüksek hız)**: P_motor·η_aktarma = F_R(v)·v → ikiye bölme ile çözülür; üst sınır azami hız (68 km/h)
+- **Palet çekiş sınırı**: F_çekiş ≤ μ·m·g·cos θ (μ ≈ 0,75) → tırmanılabilir en büyük eğim tan θ = μ − c_rr (≈ %70)
+- **Çekiş kuvveti**: F = min(P·η / max(v, 1 m/s), μ·m·g·cos θ)
+- **Yakıt**: ṁ_yakıt = BSFC·P (BSFC ≈ 215 g/kWh), L/sa = ṁ / ρ_dizel (0,835 kg/L); menzil = depo / (L/sa) × hız
+- **Güç/ağırlık**: kW/t = P / m_t, hp/t = kW/t × 1,36
+
+## 18. 7. tur: turbofan jet motoru (`src/engine/jet.js`)
+- **Standart atmosfer (ISA)**: 11 km'ye kadar T = 288,15 − 0,0065·h, p = 101 325·(T/288,15)^5,256; üstünde T = 216,65 K, p = 22 632·e^(−(h−11 000)/6 341)
+- **Giriş (durma koşulları)**: T_t0 = T·(1 + (γ−1)/2·M²), p_t0 = p·(1 + (γ−1)/2·M²)^(γ/(γ−1)); V_0 = M·√(γ·R·T); emme basınç geri kazanımı (veri: inletRecovery)
+- **Kompresörler (fan, booster, YB)**: T_t,çıkış = T_t,giriş·(1 + (π^((γ−1)/γ) − 1)/η_c); basınç oranları mil devriyle ölçeklenir: fan ve booster π = 1 + (π_tasarım − 1)·N1², YB π = 1 + (π_tasarım − 1)·N2^2,6
+- **Hava debisi**: ṁ = ṁ_tasarım·N1·(p_t2/101 325)/√(T_t2/288,15); baypas oranı BPR = ṁ_baypas / ṁ_çekirdek (düşük devirde %25'e kadar artar)
+- **Yanma odası (Brayton ısı girişi)**: f = (c_pg·T_t4 − c_pa·T_t3) / (η_b·LHV − c_pg·T_t4); türbin giriş sıcaklığı yakıt programından: T_t4 = T_rölanti + (T_maks − T_rölanti)·x^1,35
+- **Türbinler (mil iş dengesi)**: YB türbini = YB kompresörü işi, AB türbini = fan + booster işi; ΔT_t = W / (η_mek·(1+f)·ṁ_ç·c_pg); çıkış basıncı türbin veriminden (izentropik sıcaklık)
+- **Nozullar (tam genleşme)**: v = √(2·c_p·T_t·η_noz·(1 − (p_0/p_t)^((γ−1)/γ)))
+- **İtki**: F = ṁ_ç·((1+f)·v_9 − V_0) + ṁ_b·(v_19 − V_0); **TSFC** = ṁ_yakıt / F
+- **Verimler**: ısıl η_th = ΔKE / (ṁ_yakıt·LHV); itme η_p = F·V_0 / ΔKE; toplam η_o = F·V_0 / (ṁ_yakıt·LHV)
+- **T-s diyagramı**: s − s_0 = c_p·ln(T/T_0) − R·ln(p/p_0)
+- **Çalıştırma**: marş N2'yi %27'ye çıkarır (τ = 2,2 s), %20'de ateşleme; rölantiye τ = 1,6 s; gaz kolunda N1 birinci derece gecikme (τ hızlanma 1,6 s, yavaşlama 1,0 s; gerçekte ≈ 5–8 s)
+- **Ses**: fan kanat geçiş frekansı f = N1/60 × kanat sayısı (24), YB kompresörü f = N2/60 × 38 × 0,5 (yumuşatılmış alt bileşen) + geniş bantlı jet gürültüsü (itkiyle)

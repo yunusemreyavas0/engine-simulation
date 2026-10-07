@@ -1,6 +1,30 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (6. tur: gizlenebilir menü + belirgin ana başlıklar, 3D yakınlaştırma hassasiyeti, parçaya kamera odağı, site/iletişim bağlantıları, sağ üstte imza.)
+> **YARIM: 7. tur e2e doğrulaması sürüyor** (X16 tank motoru + tank simülasyonu, turbofan jet motoru sayfası — 2D ve 3D).
+
+## 7. tur özeti
+1. **X16 tank motoru** (1. menü, "X16 tank motoru (dizel)"): 4 sıra × 4 silindir X düzeni (sıralar 90° arayla), çift turbo dizel, 1100 kW / 4700 N·m.
+   2D kesit dört sırayı gösterir; 3D modelde dört silindir sırası, ortak krank ve önde kuru karter yağ tankı. Ses X düzenine göre (V/W gibi) sentezlenir.
+2. **Tank simülasyonu** (X16 sayfasında kart): eğim kaydırıcısı (%0–70), yandan tank sahnesi (paletler, yol tekerlekleri, eğim, egzoz dumanı),
+   motor gücüyle güç dengesi → hız, çekiş kuvveti, palet tutunma sınırı, tırmanılabilir en dik eğim, yakıt (L/sa), menzil, güç/ağırlık.
+3. **Jet motoru (turbofan)** (1. menü, "Jet motoru (turbofan)"): iki milli yüksek baypaslı motor, Brayton çevrimi istasyon istasyon (0–19).
+   Çalıştırma sırası (marş → ateşleme → rölanti), gaz kolu, irtifa (standart atmosfer) ve Mach kaydırıcıları; K ve ↑/↓ kısayolları.
+4. **Jet 2D**: sıcaklığa göre renklenen kesit (fan, booster, YB kompresörü, yanma odası alevi, türbinler, nozullar), dönen kanat sıraları, hava akış parçacıkları,
+   istasyon etiketleri; kokpit göstergeleri (N1, N2, EGT, yakıt akışı) ve 9 değer (itki, fan payı, debi, BPR, OPR, T4, TSFC, ısıl/itme verimi).
+5. **Jet grafikleri ve bilgi kutuları**: istasyonlarda sıcaklık/basınç, T-s diyagramı, gaz koluna göre itki ve yakıt, enerji dağılımı;
+   "Şu an ne oluyor?", teknik özellikler, "Jet motoru nasıl çalışır?", pistonlu motorla karşılaştırma; yeni sözlük terimleri (turbofan, baypas, itki, TSFC, Brayton, N1/N2, EGT, OPR, ISA…).
+6. **Jet 3D**: 19 parçalı prosedürel model (nasel, 24 kanatlı fan, OGV, booster, 9 kademeli YB kompresörü + statorlar, halka yanma odası, enjektörler, türbinler, iki mil,
+   egzoz konisi, aksesuar dişli kutusu, marş motoru, yağ tankı, pilon); miller N1/N2 ile döner, alev T4'e göre parlar; patlatma, kesit, parça odağı çalışır.
+7. **Jet sesi**: fan kanat geçiş tonu (N1), YB kompresörü vızıltısı (N2) ve itkiyle artan jet gürültüsü (mevcut ses düzeyi/aç-kapa düğmeleriyle).
+8. **Doğrulama**: 132 birim testi (jet çevrimi 5, tank 1, jet 3D modeli 1 yeni); e2e http + file:// + mobil + açık tema, konsol hatası yok; yeni ekran görüntüleri
+   `motor-x16`, `motor-x16-3d`, `motor-jet`, `motor-jet-3d`.
+
+## 7. tur varsayımları
+- Varsayım: X16 gerçek bir seri üretim motoru değil; ağır tank motoru sınıfına (≈ 1100 kW, ≈ 37 L hacim) göre **temsili** değerlerle tasarlandı.
+- Varsayım: Tank simülasyonu ayrı bir menü değil, X16 motor sayfasında bir kart (62 t tank, 68 km/h azami hız, paletli yuvarlanma direnci 0,045).
+- Varsayım: Jet motoru ENGINES listesinde değil, ayrı bir sayfa; bu nedenle oyunlarda ve BİRLİKTE'de seçilemez (araca takılan motor değil).
+- Varsayım: Jet çalıştırma sırası ve mil hızlanması gerçeğe göre ≈ 3 kat hızlandırıldı (gerçekte 40–60 s); ekranda not var.
+- Varsayım: Jet motoru dar gövdeli yolcu uçağı sınıfı temsili turbofan (BPR 5,7, fan 1,55 m, kalkış ≈ 117 kN); marka/model adı kullanılmadı.
 
 ## 6. tur özeti
 1. **Sol menü gizlenip açılabilir** (masaüstü): menüdeki « düğmesi gizler, sağ üstteki ☰ Menü geri açar; seçim hatırlanır. Mobilde eski aç/kapa aynen.

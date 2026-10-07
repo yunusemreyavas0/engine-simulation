@@ -31,12 +31,13 @@ const WIDTH = Number(argVal('--width', 1440));
 const wait = 'await new Promise(r => setTimeout(r, 400));';
 // Etkileşim senaryoları (sayfa içinde çalışır)
 const click3d = `[...document.querySelectorAll('.view-tabs button')].find(b => b.textContent.includes('3D')).click();`;
+const click2d = `[...document.querySelectorAll('.view-tabs button')].find(b => b.textContent.includes('2D')).click();`;
 const ACT = {
   engine: `const p = window.__sim.page; p.state.eng = 'crank'; await new Promise(r => setTimeout(r, 1600)); p.state.speed = 0.1; ${wait} p.state.paused = true; p.state.deg = 375; ${wait}`,
   manual: `const p = window.__sim.page; p.pt.startEngine(); p.state.clutchHold = true; await new Promise(r => setTimeout(r, 1200)); p.pt.requestGear('1'); ${wait} p.state.throttle = 0.5; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 2500));`,
   auto: `const p = window.__sim.page; p.pt.startEngine(); p.state.brake = 1; await new Promise(r => setTimeout(r, 1200)); p.pt.requestSelector('D'); p.state.brake = 0; p.state.throttle = 0.8; await new Promise(r => setTimeout(r, 3000));`,
   combined: `const p = window.__sim.page; p.pt.startEngine(); p.state.clutchHold = true; await new Promise(r => setTimeout(r, 1200)); p.pt.requestGear('1'); ${wait} p.state.throttle = 0.7; p.state.clutchHold = false; await new Promise(r => setTimeout(r, 3000));`,
-  jet: `const p = window.__sim.page; p.engine.start(); await new Promise(r => setTimeout(r, 5500)); const t = document.querySelector('main .controls input[type=range]'); t.value = 70; t.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 2500));`,
+  jet: `const p = window.__sim.page; p.engine.start(); await new Promise(r => setTimeout(r, 9000)); const t = document.querySelector('main .controls input[type=range]'); t.value = 70; t.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 2500));`,
   ev: `const p = window.__sim.page; document.querySelector('main .btn.primary').click(); await new Promise(r => setTimeout(r, 900)); p.state.pedal = -0.5; ${wait}`,
 };
 
@@ -74,9 +75,9 @@ export const ROUTES = [
   ['motor-wankel', '#/motor/wankel', ACT.engine],
   ['motor-hibrit', '#/motor/hibrit', ACT.engine],
   ['motor-ev', '#/motor/ev', ACT.ev],
-  ['motor-x16', '#/motor/x16', ACT.engine],
+  ['motor-x16', '#/motor/x16', `${click2d} ${ACT.engine}`],
   ['motor-x16-3d', '#/motor/x16', `${click3d} ${ACT.engine} await new Promise(r => setTimeout(r, 1200));`],
-  ['motor-jet', '#/motor/turbofan', ACT.jet],
+  ['motor-jet', '#/motor/turbofan', `${click2d} ${ACT.jet}`],
   ['motor-jet-3d', '#/motor/turbofan', `${click3d} ${ACT.jet}`],
   ['sanziman-manuel', '#/sanziman/manuel', ACT.manual],
   ['sanziman-otomatik', '#/sanziman/otomatik', ACT.auto],
