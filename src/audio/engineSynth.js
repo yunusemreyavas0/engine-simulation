@@ -177,9 +177,8 @@ export class EngineSynth {
     const s = this.s;
     const v = s.kmh;
     if (v < 1) return 0;
-    const r = this.run(this.biquad('road', 'bp', 260 + v * 4, 0.7), this.noise()) * Math.min(1, v / 90) * 0.12;
-    const w = this.run(this.biquad('wind', 'lp', 500 + v * 6, 0.5), this.noise()) * (v / 140) ** 2 * 0.25;
-    return r + w;
+    // yalnızca yol/lastik uğultusu (rüzgâr gürültüsü yüksek hızda rahatsız ettiği için kaldırıldı)
+    return this.run(this.biquad('road', 'bp', 260 + v * 4, 0.7), this.noise()) * Math.min(1, v / 90) * 0.12;
   }
 
   processICE(out, n) {

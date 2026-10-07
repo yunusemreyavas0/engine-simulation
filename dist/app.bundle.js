@@ -382,9 +382,8 @@ class EngineSynth {
     const s = this.s;
     const v = s.kmh;
     if (v < 1) return 0;
-    const r = this.run(this.biquad('road', 'bp', 260 + v * 4, 0.7), this.noise()) * Math.min(1, v / 90) * 0.12;
-    const w = this.run(this.biquad('wind', 'lp', 500 + v * 6, 0.5), this.noise()) * (v / 140) ** 2 * 0.25;
-    return r + w;
+    // yalnızca yol/lastik uğultusu (rüzgâr gürültüsü yüksek hızda rahatsız ettiği için kaldırıldı)
+    return this.run(this.biquad('road', 'bp', 260 + v * 4, 0.7), this.noise()) * Math.min(1, v / 90) * 0.12;
   }
 
   processICE(out, n) {
@@ -1625,7 +1624,7 @@ function buildSidebar(root) {
       // En alt: kişisel site + iletişim (geri bildirim e-postası)
       h('div', { class: 'nav-links' },
         h('a', { class: 'nav-ext', href: 'https://yunusemreyavas0.github.io/', target: '_blank', rel: 'noopener' }, '🌐 Kendi sitem'),
-        h('a', { class: 'btn nav-contact', href: `mailto:${CONTACT}?subject=${encodeURIComponent('Motor & Şanzıman Simülatörü — Geri bildirim')}` }, '✉️ Geri bildirim / İletişim'))));
+        h('a', { class: 'btn nav-contact', href: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT)}&su=${encodeURIComponent('MOTOR SIMULASYONU')}`, target: '_blank', rel: 'noopener' }, '✉️ Geri bildirim / İletişim'))));
 
   root.appendChild(h('div', { style: { display: 'flex', alignItems: 'center' } },
     h('a', { class: 'brand', href: '#/' }, logo,

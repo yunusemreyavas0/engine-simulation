@@ -1,6 +1,14 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (7. tur: X16 tank motoru + tank simülasyonu, turbofan jet motoru sayfası — 2D ve 3D; 6. turla birlikte tek PR.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (8. tur: Geri bildirim düğmesi yeni sekmede Gmail'de hazır e-posta açıyor; sürüşte yüksek hız rüzgâr sesi kaldırıldı.)
+
+## 8. tur özeti
+1. **Geri bildirim / İletişim**: varsayılan e-posta uygulaması (mailto) yerine yeni sekmede Gmail yazma penceresi açılır;
+   alıcı yunusemreyavas0@gmail.com, konu "MOTOR SIMULASYONU" hazır gelir.
+2. **Rüzgâr sesi kaldırıldı**: hızın karesiyle artan rüzgâr gürültüsü motor sesinden çıkarıldı (sürüş oyunu, BİRLİKTE ve EV sesi); yol/lastik uğultusu korunur.
+
+## 8. tur varsayımları
+- Varsayım: Gmail'e giriş yapılmamışsa Google önce oturum açma sayfasını gösterir; bu, Gmail'in kendi davranışıdır.
 
 ## 7. tur özeti
 1. **X16 tank motoru** (1. menü, "X16 tank motoru (dizel)"): 4 sıra × 4 silindir X düzeni (sıralar 90° arayla), çift turbo dizel, 1100 kW / 4700 N·m.

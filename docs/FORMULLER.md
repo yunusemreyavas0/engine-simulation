@@ -135,7 +135,7 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - Susturucu: iki kademe alçak geçiren, kesim f<sub>c</sub> = f<sub>m</sub>·(0,55 + 0,45·yük)·(0,7 + n/6000)
 - Ek kaynaklar: emme hışırtısı (gazla), supap tıkırtısı, dizel vuruntusu (2,6 kHz), gaz kesince egzoz patlamaları, turbo ıslığı + blow-off, kompresör vınlaması
 - Elektrik motoru: f<sub>e</sub> = p·n/60; 6·f<sub>e</sub>, 12·f<sub>e</sub>, 24·f<sub>e</sub> harmonikleri (tork dalgalanması, yükle artar), redüktör kavrama z<sub>1</sub>·n/60 ve 2. kademe, PWM taşıyıcı ± 2·f<sub>e</sub>
-- Her iki tür: lastik/yol gürültüsü ∝ v, rüzgâr ∝ v²; çıkış tanh yumuşak kırpma
+- Her iki tür: lastik/yol gürültüsü ∝ v (90 km/h üstünde sabit; rüzgâr gürültüsü 8. turda kaldırıldı); çıkış tanh yumuşak kırpma
 - Tarayıcıda AudioWorklet içinde çalışır (file:// için data: URL yedeği; yoksa ScriptProcessor)
 
 ## 12. Arkadan yol görünümü (`src/render/roadRearScene.js`)
