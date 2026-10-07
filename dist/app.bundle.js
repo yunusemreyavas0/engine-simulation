@@ -19295,6 +19295,9 @@ class JetEngine {
       // hızlanırken yakıt fazlası türbin giriş sıcaklığını biraz aşırtır
       const accel = (this.n1 - prev) / Math.max(dt, 1e-3);
       t4 = Math.min(J.t4Max * 1.04, steadyT4(J, this.n1) + Math.max(0, accel) * 600);
+      this.message = this.throttle < 0.02 ? 'Rölantide kararlı çalışıyor. Gaz kolunu ileri it.'
+        : Math.abs(target - this.n1) > 0.01 ? (target > this.n1 ? 'Hızlanıyor: yakıt artırıldı, miller hedef devre çıkıyor (motor gaza gecikmeli yanıt verir).' : 'Yavaşlıyor: yakıt azaltıldı, miller hedef devre iniyor.')
+        : `Kararlı çalışma: gaz kolu %${Math.round(this.throttle * 100)}.`;
     } else {
       this.n2 *= Math.exp(-dt / 4);
       this.n1 *= Math.exp(-dt / 6);
