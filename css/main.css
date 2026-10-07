@@ -51,23 +51,30 @@ p { margin: 0 0 .6em; }
   border-right: 1px solid var(--border);
   padding: 14px 10px 20px;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  transition: margin-left .25s ease;
 }
+/* Masaüstünde menü gizlenebilir (sağ üstteki ☰ Menü ile geri gelir) */
+body.nav-collapsed #sidebar { margin-left: calc(-1 * var(--sidebar-w)); visibility: hidden; }
+.nav-hide { margin-left: auto; align-self: flex-start; width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; }
+.nav-hide:hover { color: var(--text); border-color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; text-decoration: none; color: var(--text); }
 .brand-logo { width: 34px; height: 34px; }
 .brand-title { font-weight: 700; font-size: 15px; line-height: 1.15; }
 .brand-sub { font-size: 11px; color: var(--muted); }
-.nav-section { margin-top: 10px; }
+.nav-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.nav-section:first-child { border-top: 0; padding-top: 0; }
+/* Ana menü başlıkları (numaralı) belirgin */
 .nav-head {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
-  font-weight: 700; letter-spacing: .08em; font-size: 12.5px; color: var(--muted);
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px; border: 0; border-radius: 9px; background: var(--panel-2);
+  font-weight: 800; letter-spacing: .07em; font-size: 14.5px; color: var(--text);
   cursor: pointer; text-align: left; text-decoration: none;
 }
-.nav-head:hover { background: var(--panel-2); color: var(--text); }
-.nav-head.active { color: var(--accent); }
+.nav-head:hover { background: var(--panel-3); }
+.nav-head.active { color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .nav-head .num {
-  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px;
-  background: var(--panel-3); color: var(--text); font-size: 11px;
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
+  background: var(--accent); color: #0b1016; font-size: 14px; font-weight: 800; letter-spacing: 0;
 }
 .nav-list { list-style: none; margin: 2px 0 0; padding: 0 0 0 14px; }
 .nav-list a {
@@ -80,6 +87,9 @@ p { margin: 0 0 .6em; }
 .nav-list .tag { font-size: 10.5px; color: var(--muted); }
 .nav-foot { margin-top: 18px; padding: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 .nav-foot a { display: block; padding: 4px 0; }
+.nav-links { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.nav-links .nav-ext { font-weight: 600; }
+.nav-links .nav-contact { display: block; margin-top: 8px; padding: 7px 10px; text-align: center; font-size: 12.5px; text-decoration: none; }
 .menu-toggle { display: none; }
 
 /* ---------- Ana alan ---------- */
@@ -204,6 +214,8 @@ kbd { background: var(--panel-3); border: 1px solid var(--border); border-bottom
   #sidebar .nav-body { display: none; }
   #sidebar.open .nav-body { display: block; }
   .menu-toggle { display: inline-block; margin-left: auto; }
+  .nav-hide, .topbar .nav-show { display: none; }
+  body.nav-collapsed #sidebar { margin-left: 0; visibility: visible; }
   .brand { padding-bottom: 4px; }
   #main { padding: 12px 12px 30px; }
   .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
@@ -279,6 +291,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .topbar .btn { padding: 5px 10px; font-size: 13px; }
 .topbar .vol { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .topbar .vol input { width: 90px; }
+.topbar .nav-show { margin-right: auto; }
+.topbar .owner { font-size: 10.5px; color: var(--muted); opacity: .8; letter-spacing: .02em; white-space: nowrap; }
 
 /* ---------- 3D panel ---------- */
 .view-tab-row { display: flex; justify-content: flex-start; margin-top: 14px; }
@@ -377,3 +391,4 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
   .pad-btn { width: 44px; height: 44px; }
 }
 .game-opts { margin-top: 10px; align-items: flex-end; }
+[data-theme="light"] .nav-head .num { color: #fff; }

@@ -4,7 +4,7 @@ import { initTheme, toggleTheme, onThemeChange, TH } from './core/theme.js';
 import { initSound, soundControls, silenceSound } from './ui/soundControl.js';
 import { onRouteChange } from './core/router.js';
 import { setActivePage } from './core/loop.js';
-import { buildSidebar, highlightRoute } from './ui/sidebar.js';
+import { buildSidebar, highlightRoute, setNavCollapsed, navCollapsedPref } from './ui/sidebar.js';
 import { initTooltips } from './ui/tooltip.js';
 import { createHomePage } from './ui/pages/home.js';
 import { createGlossaryPage } from './ui/pages/glossary.js';
@@ -71,11 +71,16 @@ function buildTopbar() {
   themeBtn.addEventListener('click', () => toggleTheme());
   onThemeChange(label);
   label();
-  const bar = h('div', { class: 'topbar' }, soundControls(), themeBtn);
+  // sol: menüyü göster/gizle (masaüstü); sağ: ses, tema ve küçük imza
+  const navBtn = h('button', { type: 'button', class: 'btn nav-show', id: 'nav-show', title: 'Menüyü göster/gizle', 'aria-label': 'Menüyü göster/gizle' }, '☰ Menü');
+  navBtn.addEventListener('click', () => setNavCollapsed(!document.body.classList.contains('nav-collapsed')));
+  const owner = h('span', { class: 'owner', title: 'Hazırlayan' }, 'Yunus Emre Yavaş');
+  const bar = h('div', { class: 'topbar' }, navBtn, soundControls(), themeBtn, owner);
   pageRoot.parentNode.insertBefore(bar, pageRoot);
 }
 
 initTheme();
+if (navCollapsedPref()) document.body.classList.add('nav-collapsed');
 buildTopbar();
 initSound();
 buildSidebar(sidebar);

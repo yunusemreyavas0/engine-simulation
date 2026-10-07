@@ -2,6 +2,21 @@
 import { h, clear } from '../core/dom.js';
 import { ENGINES } from '../../data/engines.js';
 
+const CONTACT = 'yunusemreyavas0@gmail.com';
+const COLLAPSE_KEY = 'mss-nav-collapsed';
+
+// Masaüstünde menüyü gizle/göster (seçim hatırlanır); tuvaller yeni genişliğe göre yeniden boyutlanır
+export function setNavCollapsed(v) {
+  document.body.classList.toggle('nav-collapsed', v);
+  try { window.localStorage.setItem(COLLAPSE_KEY, v ? '1' : '0'); } catch { /* yok say */ }
+  const btn = document.getElementById('nav-show');
+  if (btn) btn.setAttribute('aria-expanded', String(!v));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 260);
+}
+export function navCollapsedPref() {
+  try { return window.localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+}
+
 
 export function buildSidebar(root) {
   clear(root);
@@ -11,6 +26,9 @@ export function buildSidebar(root) {
   });
   const toggle = h('button', { class: 'btn menu-toggle', 'aria-label': 'Menüyü aç/kapat' }, '☰ Menü');
   toggle.addEventListener('click', () => root.classList.toggle('open'));
+  // masaüstü: menüyü gizle (sağ üstteki ☰ ile yeniden açılır)
+  const hide = h('button', { type: 'button', class: 'nav-hide', title: 'Menüyü gizle', 'aria-label': 'Menüyü gizle' }, '«');
+  hide.addEventListener('click', () => setNavCollapsed(true));
 
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
@@ -41,12 +59,16 @@ export function buildSidebar(root) {
       h('a', { href: '#/sozluk', 'data-route': 'sozluk' }, '📖 Sözlük (terimler)'),
       h('a', { href: '#/formuller', 'data-route': 'formuller' }, '∑ Formüller ve varsayımlar'),
       h('a', { href: '#/', 'data-route': '' }, '⌂ Başlangıç'),
-      h('p', { style: { marginTop: '8px' } }, 'Tüm motor ve araç verileri gerçeğe yakın, temsili (yaklaşık) değerlerdir.')));
+      h('p', { style: { marginTop: '8px' } }, 'Tüm motor ve araç verileri gerçeğe yakın, temsili (yaklaşık) değerlerdir.'),
+      // En alt: kişisel site + iletişim (geri bildirim e-postası)
+      h('div', { class: 'nav-links' },
+        h('a', { class: 'nav-ext', href: 'https://yunusemreyavas0.github.io/', target: '_blank', rel: 'noopener' }, '🌐 Kendi sitem'),
+        h('a', { class: 'btn nav-contact', href: `mailto:${CONTACT}?subject=${encodeURIComponent('Motor & Şanzıman Simülatörü — Geri bildirim')}` }, '✉️ Geri bildirim / İletişim'))));
 
   root.appendChild(h('div', { style: { display: 'flex', alignItems: 'center' } },
     h('a', { class: 'brand', href: '#/' }, logo,
       h('span', null, h('div', { class: 'brand-title' }, 'Motor & Şanzıman'), h('div', { class: 'brand-sub' }, 'Eğitici fizik simülatörü'))),
-    toggle));
+    toggle, hide));
   root.appendChild(body);
 }
 

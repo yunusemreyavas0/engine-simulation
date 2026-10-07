@@ -130,7 +130,7 @@ async function run() {
   const modes = USE_FILE ? [['http', base], ['file', fileBase]] : [['http', base]];
   for (const [mode, url] of modes) {
     await page.goto(url);
-    await page.click('.topbar', { position: { x: 4, y: 4 } }); // kullanıcı hareketi (tık) → AudioContext başlar
+    await page.click('.topbar .owner'); // (sol üstte artık menü düğmesi var) // kullanıcı hareketi (tık) → AudioContext başlar
     for (const [name, hash, action] of routes) {
       currentName = `${mode}:${name}`;
       const tStart = Date.now();
