@@ -96,7 +96,63 @@ export class EngineSynth {
     const p = this.p;
     if (!p) { out.fill(0, 0, n); return; }
     if (p.kind === 'ev') this.processEV(out, n);
+    else if (p.kind === 'jet') this.processJet(out, n);
     else this.processICE(out, n);
+  }
+
+  // Turbofan: fan kanat geçiş tonu (N1·z/60), süpersonik fan ucunda "testere" sesi (mil harmonikleri), YB kompresörü ıslığı,
+  // jet karışım gürültüsü (hızla kalınlaşan geniş bant), yanma uğultusu, marş vınlaması. Parametreler: rpm = N1 [d/dk],
+  // boost = N2 oranı, load = itki oranı, throttle = yanma var mı (0/1), state: 'run' (dönüyor) | 'crank' (marş) | 'off'.
+  processJet(out, n) {
+    const p = this.p;
+    const s = this.s;
+    const dt = 1 / this.fs;
+    const TAU = Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      if ((i & 31) === 0) this.smooth(dt * 32);
+      const on = Math.max(s.on, s.crank);
+      const f1 = s.rpm / 60; // N1 [Hz]
+      const n1f = Math.min(1.1, s.rpm / p.n1Max);
+      const n2f = s.boost;
+      let z = 0;
+      if (on > 0.002) {
+        // fan kanat geçiş tonu
+        const bpf = f1 * p.fanBlades;
+        this.ph[0] = (this.ph[0] + bpf * dt) % 1;
+        z += Math.sin(TAU * this.ph[0]) * 0.045 * n1f * this.roll(bpf, 1500);
+        // testere sesi: fan uç hızı ses hızını aşınca mil harmonikleri (N1'in katları) belirginleşir
+        const saw = Math.max(0, n1f - 0.72) * 2.2;
+        if (saw > 0) {
+          this.ph[1] = (this.ph[1] + f1 * dt) % 1;
+          let h = 0;
+          for (let k = 3; k <= 14; k++) h += Math.sin(TAU * this.ph[1] * k + k * k * 0.7) * (0.6 + 0.4 * Math.sin(k * 1.7)) / k;
+          z += h * 0.07 * saw;
+        }
+        // YB kompresörü ıslığı (kısılmış)
+        const hp = (n2f * p.n2Max / 60) * p.hpcBlades * 0.5;
+        this.ph[2] = (this.ph[2] + hp * dt) % 1;
+        z += Math.sin(TAU * this.ph[2]) * 0.03 * n2f * this.roll(hp, 1800);
+        // jet karışım gürültüsü: itkiyle güçlenir, hızla kalınlaşır (kesim frekansı jet hızıyla)
+        const jet = this.noise();
+        const fc = 250 + 1400 * s.load;
+        const lo = this.run(this.biquad('jetlp', 'lp', fc, 0.6), jet);
+        const lo2 = this.run(this.biquad('jetlp2', 'lp', fc * 1.4, 0.6), lo);
+        z += lo2 * (0.06 + 0.5 * s.load ** 1.3) * Math.min(1, n1f * 2);
+        // giriş havası hışırtısı (dönerken)
+        z += this.run(this.biquad('inl', 'bp', 900 + 1800 * n1f, 0.7), this.noise()) * 0.04 * n1f;
+        // yanma uğultusu
+        if (s.throttle > 0.5) z += this.run(this.biquad('comb', 'bp', 90, 1.2), this.noise()) * (0.12 + 0.18 * s.load);
+        // marş: hava türbini vınlaması
+        if (s.crank > 0.01) {
+          const fs = 600 + 2200 * n2f;
+          this.ph[3] = (this.ph[3] + fs * dt) % 1;
+          z += Math.sin(TAU * this.ph[3]) * 0.05 * s.crank;
+        }
+        z *= on;
+      }
+      z = this.run(this.biquad('outLp', 'lp', 7000, 0.6), z);
+      out[i] = Math.tanh(z * p.gain * 1.8);
+    }
   }
 
   smooth(dt) {
@@ -283,6 +339,7 @@ export class EngineSynth {
 // Motor verisinden ses profili (ana iş parçacığında hesaplanır, worklet'e mesajla gönderilir)
 export function buildSynthProfile(engine) {
   if (!engine) return null;
+  if (engine.type === 'jet') return { kind: 'jet', fanBlades: engine.fanBlades || 24, hpcBlades: 38, n1Max: engine.n1Max || 5000, n2Max: engine.n2Max || 15000, gain: 1 };
   if (engine.type === 'electric') {
     return { kind: 'ev', poles: engine.polePairs || 4, z1: 17, z2: 61, z3: 20, carrier: 8000, gain: 1 };
   }
