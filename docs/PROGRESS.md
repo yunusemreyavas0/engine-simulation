@@ -1,6 +1,6 @@
 # İlerleme
 
-> **YARIM: 7. tur e2e doğrulaması sürüyor** (X16 tank motoru + tank simülasyonu, turbofan jet motoru sayfası — 2D ve 3D).
+> **TÜM İŞ BİTTİ, merge edilebilir.** (7. tur: X16 tank motoru + tank simülasyonu, turbofan jet motoru sayfası — 2D ve 3D; 6. turla birlikte tek PR.)
 
 ## 7. tur özeti
 1. **X16 tank motoru** (1. menü, "X16 tank motoru (dizel)"): 4 sıra × 4 silindir X düzeni (sıralar 90° arayla), çift turbo dizel, 1100 kW / 4700 N·m.

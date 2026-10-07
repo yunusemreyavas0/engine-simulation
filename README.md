@@ -100,3 +100,5 @@ docs/                 PLAN, PROGRESS (ilerleme), FORMULLER, ekran görüntüleri
 | ![Araç modelleri](docs/screenshots/arac-modelleri.jpg) | ![Duraklatma menüsü](docs/screenshots/oyun-duraklat.jpg) |
 | ![Formula 1](docs/screenshots/arac-f1.jpg) | ![BİRLİKTE 3D güç aktarma](docs/screenshots/birlikte-3d.jpg) |
 | ![Gündüz sürüş](docs/screenshots/oyun-gunduz.jpg) | ![Çarpışma](docs/screenshots/oyun-carpisma.jpg) |
+| ![X16 tank motoru + tank simülasyonu](docs/screenshots/motor-x16.jpg) | ![3D X16](docs/screenshots/motor-x16-3d.jpg) |
+| ![Jet motoru (turbofan)](docs/screenshots/motor-jet.jpg) | ![3D jet motoru](docs/screenshots/motor-jet-3d.jpg) |
