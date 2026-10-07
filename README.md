@@ -49,7 +49,9 @@ Sunucu altında kaynak kod doğrudan ES modülü olarak (`src/main.js`) yükleni
 - BİRLİKTE: <kbd>V</kbd> yandan / arkadan görünüm
 - Oyunlar: <kbd>↑</kbd>/<kbd>W</kbd> gaz, <kbd>↓</kbd>/<kbd>S</kbd> fren, <kbd>←</kbd>/<kbd>→</kbd> direksiyon, <kbd>K</kbd> marş, otomatikte <kbd>D</kbd>/<kbd>R</kbd>/<kbd>N</kbd>/<kbd>P</kbd>,
   manuelde <kbd>1</kbd>–<kbd>5</kbd>/<kbd>R</kbd>/<kbd>N</kbd> ve <kbd>C</kbd> debriyaj, <kbd>Boşluk</kbd> başla/tekrar, <kbd>Esc</kbd> duraklat/devam (menü: devam, yeniden başlat, kurulum); park oyununda <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + yön tuşları, otomatikte ileri vites <kbd>1</kbd>, <kbd>V</kbd> kamera
-- 3D görünüm: sürükle döndür, tekerlek/iki parmak yakınlaştır, sağ tık veya Shift+sürükle kaydır, tıkla parça seç
+- 3D görünüm: sürükle döndür, tekerlek/iki parmak yakınlaştır (kaydırma miktarıyla orantılı), sağ tık veya Shift+sürükle kaydır, tıkla parça seç;
+  Parçalar listesinden seçince kamera parçayı görebileceği açıya gider
+- Sol menü: « ile gizle, sol üstteki ☰ Menü ile geri aç
 - Sürüş (Manuel/Otomatik/Birlikte): <kbd>W</kbd>/<kbd>↑</kbd> gaz, <kbd>S</kbd>/<kbd>↓</kbd> fren, <kbd>C</kbd> debriyaj (basılı tut),
   <kbd>1</kbd>–<kbd>5</kbd> <kbd>R</kbd> <kbd>N</kbd> vites (manuel), <kbd>P</kbd> <kbd>R</kbd> <kbd>N</kbd> <kbd>D</kbd> <kbd>M</kbd> (otomatik/elektrikli), <kbd>+</kbd>/<kbd>−</kbd> (M modu)
 

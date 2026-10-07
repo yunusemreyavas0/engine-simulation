@@ -1,6 +1,25 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (5. tur: gündüz/gece, F1 aracı, direksiyon hassasiyeti, yüksek devir sesi, sonsuz yol, araç kalitesi, BİRLİKTE 3D, çarpışma, emniyet şeridi, park düğmeleri.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (6. tur: gizlenebilir menü + belirgin ana başlıklar, 3D yakınlaştırma hassasiyeti, parçaya kamera odağı, site/iletişim bağlantıları, sağ üstte imza.)
+
+## 6. tur özeti
+1. **Sol menü gizlenip açılabilir** (masaüstü): menüdeki « düğmesi gizler, sağ üstteki ☰ Menü geri açar; seçim hatırlanır. Mobilde eski aç/kapa aynen.
+2. **Ana menü başlıkları belirgin**: numaralı rozet (vurgu renginde, büyük), kalın ve büyük başlık, bölümler arası ayırıcı çizgi.
+3. **3D yakınlaştırma**: tekerlek/dokunmatik yüzey kaydırma miktarıyla orantılı (eskiden her olay sabit %12 → iki parmakla birden çok yaklaşıyordu); dokunmatik kıstırma yumuşatıldı.
+4. **Parçaya odak**: Parçalar listesinden seçilen parça için kamera, parçayı en az örten açıyı ışın atarak bulur ve oraya kayar; uzun parçalar yandan gösterilir,
+   kalan örten parçalar seçim süresince saydamlaşır.
+5. **Menünün en altı**: "🌐 Kendi sitem" (https://yunusemreyavas0.github.io/) ve altında "✉️ Geri bildirim / İletişim" (e-posta) düğmesi.
+6. **Sağ üstte küçük imza**: "Yunus Emre Yavaş".
+7. **Doğrulama**: 125 birim testi; e2e http + file:// + mobil + açık tema, konsol hatası yok.
+
+## 6. tur varsayımları
+- Varsayım: Ad soyad e-posta adresinden "Yunus Emre Yavaş" olarak yazıldı.
+- Varsayım: Masaüstünde menü varsayılan olarak açık; gizleme düğmesi menünün sağ üstünde («), geri açma sayfanın sol üstünde (☰ Menü).
+- Varsayım: Kamera odağı yalnızca Parçalar listesinden seçimde çalışır; 3D görünümde parçaya tıklamak kamerayı oynatmaz (seçerken görüş kaybolmasın).
+
+---
+
+# 5. tur kaydı
 
 ## 5. tur özeti (10 satır)
 1. **Gündüz/Gece** seçeneği (Temaya göre / Gündüz / Gece) ve **direksiyon hassasiyeti** kaydırıcısı (%40–200) iki oyunda; kalıcı.

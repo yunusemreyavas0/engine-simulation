@@ -217,7 +217,8 @@ class Orbit {
     } else if (this.pointers.size === 2) {
       const s = this.pinchState();
       if (this.pinch && s.d > 0) {
-        this.goal.radius = Math.min(this.maxR, Math.max(this.minR, this.goal.radius * (this.pinch.d / s.d)));
+        // iki parmak: oran yumuşatılır (üs 0,7) → ani yaklaşma olmaz
+        this.goal.radius = Math.min(this.maxR, Math.max(this.minR, this.goal.radius * (this.pinch.d / s.d) ** 0.7));
         this.pan(s.cx - this.pinch.cx, s.cy - this.pinch.cy);
       }
       this.pinch = s;
@@ -232,11 +233,15 @@ class Orbit {
     if (this.moved < 6 && this.onTap && e.type === 'pointerup') this.onTap(e);
   }
 
+  // Tekerlek / dokunmatik yüzey: yakınlaşma kaydırma miktarıyla orantılı (dokunmatik yüzeyde çok sayıda küçük olay gelir;
+  // eskiden her olay sabit %12 yakınlaştırdığı için iki parmakla kaydırırken birden çok fazla yaklaşıyordu)
   wheel(e) {
     if (!this.enabled) return;
     e.preventDefault();
-    const k = Math.exp(Math.sign(e.deltaY) * 0.12);
-    this.goal.radius = Math.min(this.maxR, Math.max(this.minR, this.goal.radius * k));
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+    const sens = e.ctrlKey ? 0.004 : 0.0011; // ctrlKey: dokunmatik yüzeyde kıstırma hareketi
+    const step = Math.max(-0.1, Math.min(0.1, e.deltaY * unit * sens));
+    this.goal.radius = Math.min(this.maxR, Math.max(this.minR, this.goal.radius * Math.exp(step)));
   }
 
   pan(dx, dy) {
@@ -431,7 +436,8 @@ export class Viewer {
     this.forEachMat((m, p) => {
       const isSel = sel && p.name === sel;
       m.wireframe = this.mode === 'wire' && !isSel;
-      if (this.mode === 'xray' && !isSel) {
+      const ghost = this.focusGhost && this.focusGhost.has(p.name); // seçili parçayı örten parçalar
+      if ((this.mode === 'xray' || ghost) && !isSel) {
         m.transparent = true;
         m.opacity = Math.min(m.userData.baseOpacity, 0.16);
         m.depthWrite = false;
@@ -451,7 +457,75 @@ export class Viewer {
 
   select(name) {
     this.selected = name;
+    if (!name) this.focusGhost = null;
     this.applyMode();
+  }
+
+  // Seçilen parçayı görünür bir açıdan göster: parçanın etrafındaki aday kamera yönlerinden ışın atılır, parçayı en az
+  // örten yön seçilir (eşitlikte mevcut bakış yönüne yakın olan); kalan örten parçalar seçim süresince saydamlaşır.
+  focusPart(name) {
+    if (!this.orbit || !this.model || !name) return null;
+    const own = this.parts.filter(p => p.name === name && p.group.visible);
+    if (!own.length) return null;
+    this.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const p of own) p.group.traverse(o => { if (o.isMesh && o.visible) box.expandByObject(o); });
+    if (box.isEmpty()) return null;
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 1e-6);
+    const fr = this.frame ? this.frame.r : maxDim;
+    const fit = (maxDim / 2) / Math.sin((this.camera.fov * Math.PI) / 360) * 1.35;
+    const r = Math.min(fr * 3, Math.max(fit, fr * 0.55));
+    const ownIds = new Set(own.map(p => p.id));
+    const partOf = o => { let x = o; while (x && x.userData.partId === undefined) x = x.parent; return x ? x.userData.partId : null; };
+    const byId = new Map(this.parts.map(p => [p.id, p]));
+    // hedef noktalar: merkez + kutunun içe çekilmiş köşegen noktaları
+    const pts = [center];
+    for (const [a, b, c] of [[1, 1, 1], [-1, -1, 1], [1, -1, -1], [-1, 1, -1]]) pts.push(center.clone().add(new THREE.Vector3(a * size.x, b * size.y, c * size.z).multiplyScalar(0.3)));
+    const cur = this.orbit.goal;
+    const cands = [[cur.theta, cur.phi]];
+    for (const ph of [0.75, 1.1, 1.45, 1.9]) for (let i = 0; i < 8; i++) cands.push([cur.theta + (i / 8) * Math.PI * 2, ph]);
+    // uzun parçalar (krank, mil) uç uca değil yandan görülsün
+    const sz = [size.x, size.y, size.z];
+    const li = sz.indexOf(Math.max(...sz));
+    const longAxis = new THREE.Vector3(li === 0 ? 1 : 0, li === 1 ? 1 : 0, li === 2 ? 1 : 0);
+    const elongated = Math.max(...sz) > 1.6 * Math.min(...sz.filter(v => v > 1e-6), Infinity);
+    const ray = this.raycaster;
+    let best = null;
+    for (const [th, ph] of cands) {
+      const dir = new THREE.Vector3(Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th));
+      const pos = center.clone().addScaledVector(dir, r);
+      let blocked = 0;
+      const occ = new Set();
+      for (const t of pts) {
+        const d = t.clone().sub(pos);
+        const dist = d.length();
+        ray.set(pos, d.normalize());
+        ray.far = dist * 0.98;
+        for (const hh of ray.intersectObject(this.model.root, true)) {
+          const o = hh.object;
+          if (!o.visible || !o.isMesh || !o.material) continue;
+          const id = partOf(o);
+          if (id === null || ownIds.has(id)) continue;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          if (mats.every(m => m.transparent && m.opacity < 0.5)) continue; // zaten saydam
+          blocked++;
+          const pp = byId.get(id);
+          if (pp) occ.add(pp.name);
+        }
+      }
+      // mevcut bakış yönüne ve rahat bir yükseklik açısına yakınlık küçük bir ek ölçüt
+      const dTh = Math.atan2(Math.sin(th - cur.theta), Math.cos(th - cur.theta));
+      const endOn = elongated ? Math.abs(dir.dot(longAxis)) * 0.9 : 0;
+      const score = blocked + Math.abs(dTh) * 0.15 + Math.abs(ph - 1.05) * 0.2 + endOn;
+      if (!best || score < best.score) best = { score, th: cur.theta + dTh, ph, occ, blocked };
+    }
+    ray.far = Infinity;
+    Object.assign(this.orbit.goal, { theta: best.th, phi: best.ph, radius: r, target: center.clone() });
+    this.focusGhost = best.blocked > 0 ? best.occ : null;
+    this.applyMode();
+    return best;
   }
 
   setSection(on, offset = this.section.offset) {

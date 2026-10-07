@@ -109,6 +109,7 @@ export function create3DPanel(opts) {
       it.addEventListener('click', () => {
         const nm = viewer.selected === name ? null : name;
         viewer.select(nm);
+        if (nm) viewer.focusPart(nm); // kamera parçayı görebileceği açıya gider
         showInfo(nm);
       });
       ui.list.appendChild(it);
