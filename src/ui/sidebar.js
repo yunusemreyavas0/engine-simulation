@@ -65,7 +65,7 @@ export function buildSidebar(root) {
       // En alt: kişisel site + iletişim (geri bildirim e-postası)
       h('div', { class: 'nav-links' },
         h('a', { class: 'nav-ext', href: 'https://yunusemreyavas0.github.io/', target: '_blank', rel: 'noopener' }, '🌐 Kendi sitem'),
-        h('a', { class: 'btn nav-contact', href: `mailto:${CONTACT}?subject=${encodeURIComponent('Motor & Şanzıman Simülatörü — Geri bildirim')}` }, '✉️ Geri bildirim / İletişim'))));
+        h('a', { class: 'btn nav-contact', href: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT)}&su=${encodeURIComponent('MOTOR SIMULASYONU')}`, target: '_blank', rel: 'noopener' }, '✉️ Geri bildirim / İletişim'))));
 
   root.appendChild(h('div', { style: { display: 'flex', alignItems: 'center' } },
     h('a', { class: 'brand', href: '#/' }, logo,
