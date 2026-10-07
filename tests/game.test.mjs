@@ -279,3 +279,26 @@ test('direksiyon hassasiyeti: yüksek hassasiyet daha hızlı ve daha çok dönd
   const hi = turn(1.8);
   assert.ok(hi > lo * 1.5, `δ: ${lo} → ${hi}`);
 });
+
+test('tank: eğimde güç dengesi, tutunma sınırı, yakıt ve menzil', async () => {
+  const T = await import('../src/vehicle/tank.js');
+  const t = getEngine('x16').tank;
+  // düz yolda tam güçte regülatör sınırına (68 km/h) ulaşır; dik yokuşta hız düşer
+  assert.equal(T.maxSpeedOnGrade(t, 1100, 0), t.topSpeedKmh);
+  const v30 = T.maxSpeedOnGrade(t, 1100, 30);
+  assert.ok(v30 > 3 && v30 < 20, `%30 eğimde ${v30} km/h`);
+  // güç dengesi: bulunan hızda direnç gücü ≈ motor gücü × verim
+  const v = v30 / 3.6;
+  const need = T.tankResistance(t, v, 30).total * v;
+  assert.ok(Math.abs(need - 1100e3 * t.driveEff) / (1100e3 * t.driveEff) < 0.01);
+  // tutunma sınırının ötesindeki eğime çıkamaz
+  assert.ok(T.maxGradePct(t) > 60 && T.maxGradePct(t) < 80);
+  assert.equal(T.maxSpeedOnGrade(t, 1100, 120), 0);
+  // yakıt: 1100 kW × 215 g/kWh ≈ 283 L/sa
+  assert.ok(Math.abs(T.fuelRate(t, 1100) - 283) < 5);
+  assert.ok(T.powerToWeight(t, 1100).hpPerT > 20 && T.powerToWeight(t, 1100).hpPerT < 30);
+  // zaman adımı: güçle hızlanır, düz yolda sınıra yaklaşır
+  let s = 0;
+  for (let i = 0; i < 60 * 60; i++) s = T.stepTank(t, s, 1100, 0, 1 / 60);
+  assert.ok(s * 3.6 > 60, `60 s sonra ${s * 3.6} km/h`);
+});

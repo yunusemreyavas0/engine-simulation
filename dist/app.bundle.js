@@ -301,7 +301,63 @@ class EngineSynth {
     const p = this.p;
     if (!p) { out.fill(0, 0, n); return; }
     if (p.kind === 'ev') this.processEV(out, n);
+    else if (p.kind === 'jet') this.processJet(out, n);
     else this.processICE(out, n);
+  }
+
+  // Turbofan: fan kanat geçiş tonu (N1·z/60), süpersonik fan ucunda "testere" sesi (mil harmonikleri), YB kompresörü ıslığı,
+  // jet karışım gürültüsü (hızla kalınlaşan geniş bant), yanma uğultusu, marş vınlaması. Parametreler: rpm = N1 [d/dk],
+  // boost = N2 oranı, load = itki oranı, throttle = yanma var mı (0/1), state: 'run' (dönüyor) | 'crank' (marş) | 'off'.
+  processJet(out, n) {
+    const p = this.p;
+    const s = this.s;
+    const dt = 1 / this.fs;
+    const TAU = Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      if ((i & 31) === 0) this.smooth(dt * 32);
+      const on = Math.max(s.on, s.crank);
+      const f1 = s.rpm / 60; // N1 [Hz]
+      const n1f = Math.min(1.1, s.rpm / p.n1Max);
+      const n2f = s.boost;
+      let z = 0;
+      if (on > 0.002) {
+        // fan kanat geçiş tonu
+        const bpf = f1 * p.fanBlades;
+        this.ph[0] = (this.ph[0] + bpf * dt) % 1;
+        z += Math.sin(TAU * this.ph[0]) * 0.045 * n1f * this.roll(bpf, 1500);
+        // testere sesi: fan uç hızı ses hızını aşınca mil harmonikleri (N1'in katları) belirginleşir
+        const saw = Math.max(0, n1f - 0.72) * 2.2;
+        if (saw > 0) {
+          this.ph[1] = (this.ph[1] + f1 * dt) % 1;
+          let h = 0;
+          for (let k = 3; k <= 14; k++) h += Math.sin(TAU * this.ph[1] * k + k * k * 0.7) * (0.6 + 0.4 * Math.sin(k * 1.7)) / k;
+          z += h * 0.07 * saw;
+        }
+        // YB kompresörü ıslığı (kısılmış)
+        const hp = (n2f * p.n2Max / 60) * p.hpcBlades * 0.5;
+        this.ph[2] = (this.ph[2] + hp * dt) % 1;
+        z += Math.sin(TAU * this.ph[2]) * 0.03 * n2f * this.roll(hp, 1800);
+        // jet karışım gürültüsü: itkiyle güçlenir, hızla kalınlaşır (kesim frekansı jet hızıyla)
+        const jet = this.noise();
+        const fc = 250 + 1400 * s.load;
+        const lo = this.run(this.biquad('jetlp', 'lp', fc, 0.6), jet);
+        const lo2 = this.run(this.biquad('jetlp2', 'lp', fc * 1.4, 0.6), lo);
+        z += lo2 * (0.06 + 0.5 * s.load ** 1.3) * Math.min(1, n1f * 2);
+        // giriş havası hışırtısı (dönerken)
+        z += this.run(this.biquad('inl', 'bp', 900 + 1800 * n1f, 0.7), this.noise()) * 0.04 * n1f;
+        // yanma uğultusu
+        if (s.throttle > 0.5) z += this.run(this.biquad('comb', 'bp', 90, 1.2), this.noise()) * (0.12 + 0.18 * s.load);
+        // marş: hava türbini vınlaması
+        if (s.crank > 0.01) {
+          const fs = 600 + 2200 * n2f;
+          this.ph[3] = (this.ph[3] + fs * dt) % 1;
+          z += Math.sin(TAU * this.ph[3]) * 0.05 * s.crank;
+        }
+        z *= on;
+      }
+      z = this.run(this.biquad('outLp', 'lp', 7000, 0.6), z);
+      out[i] = Math.tanh(z * p.gain * 1.8);
+    }
   }
 
   smooth(dt) {
@@ -488,6 +544,7 @@ class EngineSynth {
 // Motor verisinden ses profili (ana iş parçacığında hesaplanır, worklet'e mesajla gönderilir)
 function buildSynthProfile(engine) {
   if (!engine) return null;
+  if (engine.type === 'jet') return { kind: 'jet', fanBlades: engine.fanBlades || 24, hpcBlades: 38, n1Max: engine.n1Max || 5000, n2Max: engine.n2Max || 15000, gain: 1 };
   if (engine.type === 'electric') {
     return { kind: 'ev', poles: engine.polePairs || 4, z1: 17, z2: 61, z3: 20, carrier: 8000, gain: 1 };
   }
@@ -510,7 +567,7 @@ function buildSynthProfile(engine) {
     const b = bankOf(cyl);
     if (engine.layout === 'V' && z === 8) { cylGain[k] = b === 0 ? 1.0 : 0.68; cylDelay[k] = b === 0 ? 0 : 0.0011; } // düzlemsiz krank: banklar düzensiz → gurultu
     else if (engine.layout === 'boxer') { cylDelay[k] = [0, 0.0011, 0.0004, 0.0015, 0.0007, 0.0002][cyl % 6]; cylGain[k] = 0.85 + 0.15 * ((cyl * 7) % 3) / 2; }
-    else if (engine.layout === 'V' || engine.layout === 'W') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
+    else if (engine.layout === 'V' || engine.layout === 'W' || engine.layout === 'X') { cylDelay[k] = b * 0.00015; cylGain[k] = 1 - b * 0.04; }
   });
   if (engine.type === 'diesel') Object.assign(p, { pulseTau: 0.0034 * big, res: [[75, 1.4, 1.0], [320, 1.2, 0.3], [1500, 1.0, 0.08]], muffler: 1200, rough: 0.35, jitter: 0.08 });
   if (engine.layout === 'V' && z === 8) Object.assign(p, { res: [[78, 1.8, 1.1], [360, 1.4, 0.35], [1700, 1.0, 0.1]], pipe: 0.0055, pipeFb: 0.5, pops: 0.12, muffler: 2000 });
@@ -1439,6 +1496,38 @@ const ENGINES = [
       'Krank miline bağlı MGU-K elektrik motoru 120 kW destek verir ve frenlerken enerjiyi bataryaya geri kazanır (toplam ≈ 680 kW).',
   },
   {
+    id: 'x16',
+    name: 'X16 tank motoru (dizel)',
+    fullName: 'X16 — dört sıralı X dizilim, çift turbolu dizel tank motoru (≈ 37 L, temsili)',
+    type: 'diesel',
+    layout: 'X',
+    cylinders: 16,
+    bankAngle: 90,
+    // Dört sıra tek krank miline bağlanır: yukarıda iki, aşağıda iki sıra (90° aralıklı "X")
+    rows: [
+      { angle: -45, cyl: [1, 2, 3, 4], label: 'Sol üst sıra (A)' },
+      { angle: -135, cyl: [5, 6, 7, 8], label: 'Sol alt sıra (B)' },
+      { angle: 135, cyl: [9, 10, 11, 12], label: 'Sağ alt sıra (C)' },
+      { angle: 45, cyl: [13, 14, 15, 16], label: 'Sağ üst sıra (D)' },
+    ],
+    firingOrder: [1, 13, 5, 9, 3, 15, 7, 11, 4, 16, 8, 12, 2, 14, 6, 10],
+    bore: 140.0, stroke: 150.0, conrod: 290,
+    compressionRatio: 15.0,
+    aspiration: 'turbo', turboCount: 2, boostBar: 2.4,
+    injection: 'Common-rail dizel direkt enjeksiyon (≈ 1800 bar), sıvı soğutmalı, kuru karter yağlama',
+    valvesPerCyl: 4,
+    idleRpm: 700, redline: 2700, maxRpm: 2800,
+    torqueCurve: [[500, 1900], [700, 2600], [1000, 3600], [1400, 4500], [1800, 4700], [2200, 4500], [2600, 4040], [2800, 3500]],
+    ratedPower: { kw: 1100, rpm: '2600' }, ratedTorque: { nm: 4700, rpm: '1800' },
+    inertia: 3.2,
+    combustion: DIESEL_COMBUSTION, valves: DIESEL_VALVES,
+    // Tank uygulaması (ana muharebe tankı sınıfı, temsili): sayfadaki tank kartı ve yokuş simülasyonu kullanır
+    tank: { massT: 62, fuelL: 1600, trackCrr: 0.045, cdA: 6.5, driveEff: 0.72, topSpeedKmh: 68, bsfc: 215 },
+    description: 'X dizilimde dört silindir sırası tek bir krank milini döndürür: 16 silindir çok kısa ve alçak bir blokta toplanır. ' +
+      'Tanklarda motor bölmesi küçük olmalıdır; bu yüzden yüksek güç yoğunluklu X veya V dizilimli büyük dizeller kullanılır. ' +
+      'Çok düşük devirde çok yüksek tork verir; 60 tonu aşan aracı arazide ve yokuşta hareket ettirir.',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',
@@ -1504,6 +1593,8 @@ function buildSidebar(root) {
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
       h('span', null, e.name), h('span', { class: 'tag' }, engineTag(e)))));
+  engineLinks.push(h('li', null, h('a', { href: '#/motor/turbofan', 'data-route': 'motor/turbofan' },
+    h('span', null, 'Jet motoru (turbofan)'), h('span', { class: 'tag' }, 'jet'))));
 
   const body = h('div', { class: 'nav-body' },
     h('nav', { class: 'nav-section' },
@@ -1689,6 +1780,18 @@ const GLOSSARY = {
   sira: ['Sıra motor', 'Tüm silindirler tek sıra halinde arka arkaya dizilir (ör. 4 silindir sıra).'],
   vmotor: ['V motor', 'Silindirler iki sıra halinde V şeklinde dizilir; ortak bir krank milini çevirir. Motor kısalır.'],
   wmotor: ['W motor', 'Dört silindir sırası W biçiminde dizilir. İki dar açılı V motorun birleşimi gibidir.'],
+  turbofan: ['Turbofan', 'Önünde büyük bir fan bulunan jet motoru. Havanın çoğu motor çekirdeğinin etrafından (baypas) geçer; daha yavaş ama çok miktarda hava itildiği için verimli ve sessizdir.'],
+  baypas: ['Baypas oranı', 'Fan kanalından (çekirdeğin etrafından) geçen hava debisinin çekirdekten geçen hava debisine oranı. Yolcu uçaklarında ≈ 5–12.'],
+  itki: ['İtki', 'Motorun uçağı ileri iten kuvveti: F = ṁ·(v_{çıkış} − v_{uçuş}). Birimi kN; 1 kN ≈ 102 kg ağırlık.'],
+  tsfc: ['Özgül yakıt tüketimi (TSFC)', 'Bir saniyede 1 kN itki için yakılan yakıt kütlesi. Ne kadar düşükse motor o kadar verimlidir.'],
+  brayton: ['Brayton çevrimi', 'Gaz türbinlerinin çevrimi: sıkıştırma → sabit basınçta yanma → genişleme → sabit basınçta ısı atımı. Pistonlu motorun 4 zamanı burada aynı anda, farklı bölümlerde olur.'],
+  n1n2: ['N1 / N2', 'İki milli jet motorunda mil devirleri: N1 alçak basınç mili (fan + booster + AB türbini), N2 yüksek basınç mili (YB kompresörü + YB türbini). Kokpitte % olarak gösterilir.'],
+  yanmaodasi: ['Yanma odası', 'Sıkışmış havaya yakıtın püskürtülüp sürekli yandığı halka biçimli bölüm. Basınç neredeyse sabit kalır, sıcaklık çok artar.'],
+  nozul: ['Nozul', 'Gazın basıncını hıza çeviren daralan kanal. Çıkış hızı ile uçuş hızı arasındaki fark itkiyi oluşturur.'],
+  egt: ['EGT', 'Egzoz gazı sıcaklığı (türbin çıkışı). Pilotun izlediği en önemli sıcaklık; türbin kanatlarının ne kadar zorlandığını gösterir.'],
+  opr: ['Toplam basınç oranı (OPR)', 'Kompresör çıkış basıncının motor girişindeki basınca oranı. Yüksek OPR → yüksek ısıl verim.'],
+  isa: ['Standart atmosfer (ISA)', 'Deniz seviyesinde 15 °C ve 1013 hPa; her 1000 m yükseklikte sıcaklık ≈ 6,5 °C düşer (11 km’ye kadar), hava yoğunluğu ve basınç azalır.'],
+  xmotor: ['X motor', 'Dört silindir sırası, önden bakınca X biçiminde (ikisi yukarı, ikisi aşağı) tek krank miline bağlanır. Çok kısa ve kompakt bir blokta çok sayıda silindir toplar; tank ve uçak motorlarında kullanılmıştır.'],
   // --- Elektrik ---
   stator: ['Stator', 'Motorun sabit (dönmeyen) dış kısmı. Üzerindeki bobinler dönen manyetik alanı oluşturur.'],
   rotor: ['Rotor', 'Motorun dönen kısmı. PMSM\'de üzerinde kalıcı mıknatıslar bulunur.'],
@@ -3947,7 +4050,7 @@ function camRise(psiDeg, durationCrankDeg, maxLift) {
 };
 __defs["src/three/engine3d.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "buildEngine3D", { enumerable: true, get: () => buildEngine3D });
-// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W ve boxer dizilimleri aynı kurucuyla üretilir.
+// İçten yanmalı motorun prosedürel 3D modeli (mm). Sıra, V, W, X ve boxer dizilimleri aynı kurucuyla üretilir.
 // Parçalar: blok, gömlekler, silindir kapağı, conta, kapak cıvataları, piston + segmanlar + pim, biyel + kapak + cıvatalar +
 // yataklar, krank mili + karşı ağırlıklar + ana yataklar, volan (marş dişlisi), eksantrik milleri + kam lobları,
 // supaplar + yaylar + tutucular + kovan iticiler, zamanlama zinciri + dişlileri, buji / enjektör / kızdırma bujisi,
@@ -4234,8 +4337,15 @@ function buildEngine3D(e, { quality = 'high', withAux = true, extra = null } = {
   // ---------- Yağ karteri ve yağ pompası ----------
   const panY = -cwR - 14;
   if (withAux) {
-    const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
-    pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    if (e.layout === 'X') {
+      // X dizilimde alt sıralar karterin yerinde: kuru karter — yağ ayrı tanka emilip basınçla geri gönderilir
+      const tk = M.part('karter', 'Kuru karter yağ tankı', 'Alt silindir sıraları karterin yerinde olduğundan yağ, emme pompalarıyla motorun dışındaki tanka alınır ve basınç pompasıyla yataklara geri gönderilir (kuru karter).', [160, 0, 0], { ghost: 0.35 });
+      tk.add(new THREE.CylinderGeometry(B * 0.55, B * 0.55, deck * 1.4, n(24)), 'aluDark', { pos: [xMax + B * 0.9, 0, 0] });
+      tk.add(new THREE.CylinderGeometry(B * 0.12, B * 0.12, B * 0.25, n(12)), 'black', { pos: [xMax + B * 0.9, deck * 0.75, 0] });
+    } else {
+      const pan = M.part('karter', 'Yağ karteri', 'Motorun altındaki yağ haznesi; yağ pompası yağı buradan emer.', [0, -120, 0], { ghost: 0.25 });
+      pan.add(new THREE.BoxGeometry(lenX + 30, 60, Math.max(B * 1.7, 2 * cwR + 30)), 'aluDark', { pos: [0, panY - 10, 0] });
+    }
     const op = M.part('yagpompasi', 'Yağ pompası', 'Krank milinden tahrik edilen dişli pompa; yağı basınçla yataklara ve kam millerine gönderir.', [60, -90, 0]);
     const g1 = op.sub();
     const g2 = op.sub();
@@ -6353,7 +6463,7 @@ __defs["src/render/engineLayout.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "drawEngineLayout", { enumerable: true, get: () => drawEngineLayout });
 // Silindir dizilimi görünümü: her silindir sırası (bank) yandan görünüş olarak çizilir.
 // Pistonların yüksekliği gerçek kinematikten, renkler o silindirin bulunduğu zamandan gelir.
-// Sağ üstte önden görünüşte sıra açıları (sıra / V / W) gösterilir.
+// Sağ üstte önden görünüşte sıra açıları (sıra / V / W / X) gösterilir.
 const { degToRad, wrap } = __require("src/core/math.js");
 const { pistonPosition } = __require("src/engine/kinematics.js");
 const { cylinderOffsets, cycleAngle, strokeIndex, STROKES } = __require("src/engine/firing.js");
@@ -6474,8 +6584,8 @@ function drawEngineLayout(view, engine, geo, { globalDeg, selected }) {
     ctx.fillStyle = '#e6edf3';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : `${engine.bankAngle}° V`;
-    ctx.fillText(txt, cx, cy + 14);
+    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : engine.layout === 'X' ? `X: 4 × ${engine.bankAngle}°` : `${engine.bankAngle}° V`;
+    ctx.fillText(txt, cx, engine.layout === 'X' ? cy + 50 : cy + 14); // X'te alt sıralar simgenin altında
   }
   ctx.restore();
   return boxes;
@@ -7270,6 +7380,237 @@ function updateSoc(h, soc, torque, rpm, dt) {
 }
 
 };
+__defs["src/vehicle/tank.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "tankResistance", { enumerable: true, get: () => tankResistance });
+Object.defineProperty(__exports, "tractionLimit", { enumerable: true, get: () => tractionLimit });
+Object.defineProperty(__exports, "tractiveForce", { enumerable: true, get: () => tractiveForce });
+Object.defineProperty(__exports, "maxSpeedOnGrade", { enumerable: true, get: () => maxSpeedOnGrade });
+Object.defineProperty(__exports, "maxGradePct", { enumerable: true, get: () => maxGradePct });
+Object.defineProperty(__exports, "fuelRate", { enumerable: true, get: () => fuelRate });
+Object.defineProperty(__exports, "rangeKm", { enumerable: true, get: () => rangeKm });
+Object.defineProperty(__exports, "powerToWeight", { enumerable: true, get: () => powerToWeight });
+Object.defineProperty(__exports, "stepTank", { enumerable: true, get: () => stepTank });
+Object.defineProperty(__exports, "RHO_AIR", { enumerable: true, get: () => RHO_AIR });
+Object.defineProperty(__exports, "TRACK_MU", { enumerable: true, get: () => TRACK_MU });
+Object.defineProperty(__exports, "DIESEL_DENSITY", { enumerable: true, get: () => DIESEL_DENSITY });
+// Tank uygulaması (DOM'suz): paletli aracın boyuna dinamiği — eğimde güç dengesi, palet çekiş sınırı, yakıt tüketimi, menzil.
+// t: motor verisindeki tank alanı { massT, fuelL, trackCrr, cdA, driveEff, topSpeedKmh, bsfc }
+const { G } = __require("src/core/math.js");
+
+const RHO_AIR = 1.2;
+const TRACK_MU = 0.75; // palet–zemin tutunma katsayısı (kuru toprak/asfalt, temsili)
+const DIESEL_DENSITY = 0.835; // kg/L
+
+const gradeAngle = gradePct => Math.atan(gradePct / 100);
+
+// Hareket direnci [N] (v m/s, eğim %): yuvarlanma (palet iç sürtünmesi dahil) + eğim + hava
+function tankResistance(t, v, gradePct = 0) {
+  const m = t.massT * 1000;
+  const a = gradeAngle(gradePct);
+  const roll = m * G * t.trackCrr * Math.cos(a);
+  const grade = m * G * Math.sin(a);
+  const aero = 0.5 * RHO_AIR * t.cdA * v * Math.abs(v);
+  return { roll, grade, aero, total: roll + grade + aero };
+}
+
+// Paletlerin zemine aktarabileceği en büyük çekiş kuvveti [N]
+function tractionLimit(t, gradePct = 0) {
+  return TRACK_MU * t.massT * 1000 * G * Math.cos(gradeAngle(gradePct));
+}
+
+// Tekerlekteki (palet dişlisindeki) çekiş kuvveti [N]: güçle sınırlı (P·η/v), tutunmayla sınırlı
+function tractiveForce(t, powerKw, v) {
+  const fp = (powerKw * 1000 * t.driveEff) / Math.max(v, 0.6);
+  return Math.min(fp, tractionLimit(t));
+}
+
+// Verilen güçle verilen eğimde çıkılabilecek en yüksek kararlı hız [km/h] (ikiye bölme ile güç dengesi);
+// şanzıman/regülatör sınırı topSpeedKmh. Tırmanamıyorsa 0.
+function maxSpeedOnGrade(t, powerKw, gradePct = 0) {
+  const pw = powerKw * 1000 * t.driveEff;
+  const need = v => tankResistance(t, v, gradePct).total * v;
+  if (tankResistance(t, 0.3, gradePct).total > tractionLimit(t, gradePct)) return 0;
+  const vMax = t.topSpeedKmh / 3.6;
+  if (need(vMax) <= pw) return t.topSpeedKmh;
+  let lo = 0;
+  let hi = vMax;
+  if (need(0.3) > pw) return 0;
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (need(mid) > pw) hi = mid; else lo = mid;
+  }
+  return lo * 3.6;
+}
+
+// Paletle tırmanılabilecek en dik eğim [%] (düşük hızda, tutunma sınırı): tan θ ≈ μ − crr (küçük açı yaklaşımı yerine tam çözüm)
+function maxGradePct(t) {
+  // μ cos θ = crr cos θ + sin θ → tan θ = μ − crr
+  return (TRACK_MU - t.trackCrr) * 100;
+}
+
+// Yakıt tüketimi [L/h] ve verilen hızla menzil [km]
+function fuelRate(t, powerKw) {
+  return (Math.max(0, powerKw) * t.bsfc) / 1000 / DIESEL_DENSITY;
+}
+function rangeKm(t, powerKw, kmh) {
+  const lh = fuelRate(t, powerKw);
+  return lh > 0 ? (t.fuelL / lh) * kmh : Infinity;
+}
+
+// Güç/ağırlık oranı
+function powerToWeight(t, powerKw) {
+  return { kwPerT: powerKw / t.massT, hpPerT: (powerKw * 1.35962) / t.massT };
+}
+
+// Zaman adımı: v [m/s] → yeni v; motor gücü (kW), eğim, fren yok (rölantide yuvarlanma direnciyle yavaşlar)
+function stepTank(t, v, powerKw, gradePct, dt) {
+  const m = t.massT * 1000 * 1.12; // dönen kütleler (paletler, makaralar) için eşdeğer kütle payı
+  const f = tractiveForce(t, powerKw, v) - tankResistance(t, v, gradePct).total;
+  let nv = v + (f / m) * dt;
+  if (v > 0 && nv < 0 && powerKw <= 0) nv = 0;
+  return Math.max(-2, Math.min(t.topSpeedKmh / 3.6, nv));
+}
+
+};
+__defs["src/render/tankScene.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "drawTankScene", { enumerable: true, get: () => drawTankScene });
+// Tank yokuş sahnesi (Canvas 2D): yandan görünüş — gövde, kule, top namlusu, yol tekerlekleri, tahrik dişlisi, gergi tekerleği,
+// hareket eden palet baklaları, egzoz dumanı ve kuvvet okları (çekiş, eğim, yuvarlanma, hava). Logo/işaret yok.
+const { fmt } = __require("src/core/format.js");
+const { clamp, TAU } = __require("src/core/math.js");
+
+// s: { gradePct, v (m/s), distance (m), trackPhase (m), forces{ trac, grade, roll, aero }, running, smoke[] }
+function drawTankScene(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const ppm = Math.max(14, Math.min(W / 18, H / 6));
+  const a = Math.atan(s.gradePct / 100);
+  const cx = W * 0.46;
+  const cy = H * 0.68;
+  ctx.save();
+  // gökyüzü + uzak tepeler
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0d1520'); sky.addColorStop(1, '#1b2634');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#18222e';
+  const par = (s.distance * ppm * 0.1) % 360;
+  ctx.beginPath(); ctx.moveTo(0, H * 0.55);
+  for (let x = -par; x < W + 360; x += 180) ctx.quadraticCurveTo(x + 90, H * 0.35, x + 180, H * 0.55);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+  // eğimli zemin (araç merkezli döndürülmüş dünya)
+  ctx.translate(cx, cy);
+  ctx.rotate(-a);
+  ctx.fillStyle = '#3b3328';
+  ctx.fillRect(-W * 2, 0, W * 4, H * 2);
+  ctx.fillStyle = '#4c4233';
+  ctx.fillRect(-W * 2, 0, W * 4, 5);
+  // zemin işaretleri (hareket hissi)
+  ctx.fillStyle = '#5b5040';
+  const off = (s.distance * ppm) % (ppm * 3);
+  for (let x = -W * 2 - off; x < W * 2; x += ppm * 3) ctx.fillRect(x, 10, ppm * 0.6, 3);
+  // ---- Tank (metre ölçüsü: gövde 7,0 m, palet yüksekliği ≈ 1 m)
+  const P = (x, y) => [x * ppm, -y * ppm];
+  const L = 7.0;
+  const wheelR = 0.38;
+  const wx = [-2.55, -1.7, -0.85, 0, 0.85, 1.7, 2.55];
+  // palet yolu: dişli (arka, yüksekte), gergi (ön), alt yol tekerlekleri
+  const spro = { x: -3.15, y: 0.62, r: 0.36 };
+  const idl = { x: 3.15, y: 0.6, r: 0.32 };
+  const trackPath = new Path2D();
+  trackPath.moveTo(...P(spro.x, spro.y + spro.r));
+  trackPath.lineTo(...P(idl.x, idl.y + idl.r));
+  trackPath.arc(...P(idl.x, idl.y), idl.r * ppm, -Math.PI / 2, 0.9, false);
+  trackPath.lineTo(...P(wx[6] + 0.1, 0));
+  trackPath.lineTo(...P(wx[0] - 0.1, 0));
+  trackPath.arc(...P(spro.x, spro.y), spro.r * ppm, Math.PI - 0.9 + Math.PI * 0.05, Math.PI * 1.5, false);
+  trackPath.closePath();
+  ctx.fillStyle = '#22262b';
+  ctx.fill(trackPath);
+  ctx.strokeStyle = '#4a5058';
+  ctx.lineWidth = Math.max(2, 0.07 * ppm);
+  ctx.setLineDash([0.12 * ppm, 0.1 * ppm]);
+  ctx.lineDashOffset = -(s.trackPhase || 0) * ppm; // paletin üst kısmı ileri, alt kısmı yere göre durur
+  ctx.stroke(trackPath);
+  ctx.setLineDash([]);
+  // yol tekerlekleri, dişli, gergi
+  const wheelAng = (s.trackPhase || 0) / wheelR;
+  const drawWheel = (x, y, r, teeth = 0) => {
+    const [px, py] = P(x, y);
+    ctx.fillStyle = '#3c4249';
+    ctx.beginPath(); ctx.arc(px, py, r * ppm, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5a626b';
+    ctx.beginPath(); ctx.arc(px, py, r * ppm * 0.62, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#2a2f35'; ctx.lineWidth = Math.max(1, 0.03 * ppm);
+    for (let k = 0; k < (teeth || 5); k++) {
+      const an = wheelAng * (wheelR / r) + (k / (teeth || 5)) * TAU;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(an) * r * ppm * 0.6, py + Math.sin(an) * r * ppm * 0.6); ctx.stroke();
+    }
+    if (teeth) {
+      ctx.fillStyle = '#2b3036';
+      for (let k = 0; k < teeth; k++) { const an = wheelAng * (wheelR / r) + (k / teeth) * TAU; ctx.beginPath(); ctx.arc(px + Math.cos(an) * r * ppm, py + Math.sin(an) * r * ppm, 0.05 * ppm, 0, TAU); ctx.fill(); }
+    }
+  };
+  for (const x of wx) drawWheel(x, wheelR, wheelR);
+  drawWheel(spro.x, spro.y, spro.r, 11);
+  drawWheel(idl.x, idl.y, idl.r);
+  // gövde (eğik ön zırh, çamurluk), kule, namlu
+  const hull = new Path2D();
+  [[-3.5, 0.95], [-3.55, 1.75], [2.4, 1.95], [3.75, 1.35], [3.55, 0.95]].forEach(([x, y], i) => (i ? hull.lineTo(...P(x, y)) : hull.moveTo(...P(x, y))));
+  hull.closePath();
+  const gr = ctx.createLinearGradient(0, -2 * ppm, 0, -0.9 * ppm);
+  gr.addColorStop(0, '#6b7350'); gr.addColorStop(1, '#3f4630');
+  ctx.fillStyle = gr; ctx.fill(hull);
+  ctx.strokeStyle = '#2c321f'; ctx.lineWidth = 1.2; ctx.stroke(hull);
+  ctx.fillStyle = '#4a5238';
+  ctx.fillRect(...P(-3.5, 1.02), L * ppm, 0.12 * ppm); // çamurluk
+  const tur = new Path2D();
+  [[-1.9, 1.9], [-2.1, 2.55], [-0.4, 2.85], [1.2, 2.7], [1.45, 2.0]].forEach(([x, y], i) => (i ? tur.lineTo(...P(x, y)) : tur.moveTo(...P(x, y))));
+  tur.closePath();
+  ctx.fillStyle = '#5d6546'; ctx.fill(tur); ctx.stroke(tur);
+  ctx.fillStyle = '#3d4430';
+  ctx.save();
+  ctx.translate(...P(1.3, 2.4));
+  ctx.rotate(a * 0.6 - 0.04); // nişan dengesi: namlu yokuşta da yaklaşık yatay
+  ctx.fillRect(0, -0.07 * ppm, 4.4 * ppm, 0.14 * ppm);
+  ctx.fillRect(4.0 * ppm, -0.1 * ppm, 0.4 * ppm, 0.2 * ppm);
+  ctx.restore();
+  // motor bölmesi ızgarası (arkada) ve egzoz
+  ctx.fillStyle = '#2a2f22';
+  for (let k = 0; k < 6; k++) ctx.fillRect(...P(-3.3 + k * 0.22, 1.92), 0.12 * ppm, 0.06 * ppm);
+  if (s.smoke) for (const p of s.smoke) {
+    ctx.fillStyle = `rgba(150,150,150,${p.a})`;
+    ctx.beginPath(); ctx.arc(p.x * ppm, -p.y * ppm, p.r * ppm, 0, TAU); ctx.fill();
+  }
+  // kuvvet okları (√F ölçekli)
+  const arrow = (x, y, F, color, label) => {
+    const len = clamp(Math.sign(F) * Math.sqrt(Math.abs(F)) * 0.012 * ppm, -W * 0.3, W * 0.3);
+    if (Math.abs(len) < 4) return;
+    const [px, py] = P(x, y);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + len, py); ctx.stroke();
+    const d = Math.sign(len);
+    ctx.beginPath(); ctx.moveTo(px + len + d * 8, py); ctx.lineTo(px + len - d * 2, py - 6); ctx.lineTo(px + len - d * 2, py + 6); ctx.closePath(); ctx.fill();
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = d > 0 ? 'left' : 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, px + len + d * 12, py);
+  };
+  const f = s.forces;
+  arrow(0, -0.25, f.trac, '#3fcf6e', `Çekiş ${fmt(f.trac / 1000, 0)} kN`);
+  arrow(-1.2, 3.25, -f.grade, '#b48cff', `Eğim ${fmt(f.grade / 1000, 0)} kN`);
+  arrow(-3.6, 0.5, -f.roll, '#9aa5b1', `Yuvarlanma ${fmt(f.roll / 1000, 0)} kN`);
+  arrow(3.9, 1.6, -f.aero, '#6fb6ff', `Hava ${fmt(f.aero / 1000, 1)} kN`);
+  ctx.restore();
+  // bilgi kutusu
+  ctx.fillStyle = 'rgba(13,17,23,0.78)';
+  ctx.fillRect(W - 220, 8, 210, 66);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#e6edf3'; ctx.font = '700 26px system-ui, sans-serif';
+  ctx.fillText(`${fmt(Math.abs(s.v) * 3.6, 1)} km/h`, W - 18, 38);
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#8b98a5';
+  ctx.fillText(`Eğim %${fmt(s.gradePct, 0)} (${fmt((a * 180) / Math.PI, 1)}°) · ${s.running ? 'motor çalışıyor' : 'motor kapalı'}`, W - 18, 60);
+}
+
+};
 __defs["src/ui/pages/enginePage.js"] = function (__exports, __require) {
 Object.defineProperty(__exports, "createEnginePage", { enumerable: true, get: () => createEnginePage });
 // MOTOR sayfası (içten yanmalı motorlar): kesit, silindir dizilimi, ateşleme sırası,
@@ -7296,6 +7637,8 @@ const { gasTorque, inertiaTorque, meanPistonSpeed, cylinderVolume } = __require(
 const { cylinderOffsets, cycleAngle, strokeIndex, firingStatus, firingInterval, STROKES } = __require("src/engine/firing.js");
 const { intakeLift, exhaustLift } = __require("src/engine/valves.js");
 const { assistTorque } = __require("src/engine/hybrid.js");
+const { tankResistance, tractiveForce, tractionLimit, maxSpeedOnGrade, maxGradePct, fuelRate, rangeKm, powerToWeight, stepTank } = __require("src/vehicle/tank.js");
+const { drawTankScene } = __require("src/render/tankScene.js");
 
 const SPEEDS = [
   { value: 1, label: '×1', title: 'Gerçek hız' },
@@ -7304,7 +7647,7 @@ const SPEEDS = [
   { value: 0.005, label: '×1/200' },
 ];
 
-const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])', boxer: '[[boxer|Boxer]] (karşılıklı)', wankel: '[[wankel|Wankel]] (döner, pistonsuz)' };
+const LAYOUT_NAME = { inline: 'Sıra ([[sira]])', V: 'V ([[vmotor]])', W: 'W ([[wmotor]])', X: 'X ([[xmotor]])', boxer: '[[boxer|Boxer]] (karşılıklı)', wankel: '[[wankel|Wankel]] (döner, pistonsuz)' };
 const ASP_NAME = {
   turbo: 'Turbo ([[turbo]])', supercharger: 'Mekanik kompresör ([[kompresor]])', na: 'Yok — [[atmosferik]]',
 };
@@ -7318,6 +7661,8 @@ function createEnginePage(engine) {
   const S = {
     rpm: Math.max(engine.idleRpm, 1500),
     load: 0.6,
+    tankGrade: 10, // tank kartı: arazi eğimi [%]
+    tankSim: { v: 0, dist: 0, phase: 0, smoke: [], smokeT: 0 },
     deg: 0, // genel krank açısı (0–720)
     speed: 0.02,
     paused: false,
@@ -7525,6 +7870,37 @@ function createEnginePage(engine) {
       charts.hy = new Chart(hyView, { xLabel: 'Devir [d/dk]', yLabel: 'Tork [Nm]' });
     }
 
+    // ---------- Tank uygulaması (yalnız tank motorunda) ----------
+    let tankView = null;
+    if (engine.tank) {
+      const tk = engine.tank;
+      const tkCard = card({ title: 'Tank uygulaması: yokuş tırmanma simülasyonu', hint: `${tk.massT} tonluk ana muharebe tankı (temsili) · motor gücü yukarıdaki gaz/devir ayarından` });
+      ui.tankGrade = slider({ label: 'Arazi eğimi', min: 0, max: 70, step: 1, value: S.tankGrade, format: v => `%${v} (${fmt((Math.atan(v / 100) * 180) / Math.PI, 0)}°)`, onInput: v => { S.tankGrade = v; } });
+      tkCard.appendChild(h('div', { class: 'controls' }, ui.tankGrade.el,
+        h('p', { class: 'info', style: { flex: '2 1 320px', margin: 0, fontSize: '13px' }, html: rich(
+          'Motoru çalıştır, gazı ve devri ayarla: güç (P = T·ω) paletlere aktarılır. Çekiş kuvveti F = P·η / v; ' +
+          'yavaşken paletin zemine tutunması (μ·m·g·cos θ) sınırlar. Direnç = yuvarlanma + eğim (m·g·sin θ) + hava.') })));
+      tankView = createCanvas(tkCard, { aspect: 2.6, minHeight: 240, maxHeight: 380 });
+      ui.tankStats = statRow([
+        { key: 'pw', label: 'Güç / ağırlık', unit: 'kW/t' },
+        { key: 'hp', label: 'Güç / ağırlık', unit: 'hp/t' },
+        { key: 'vmax', label: 'Bu eğimde en yüksek hız', unit: 'km/h' },
+        { key: 'trac', label: 'Çekiş kuvveti', unit: 'kN' },
+        { key: 'lim', label: 'Tutunma sınırı', unit: 'kN' },
+        { key: 'fuel', label: 'Yakıt tüketimi', unit: 'L/sa' },
+        { key: 'range', label: 'Menzil (bu hızla)', unit: 'km' },
+        { key: 'heat', label: 'Soğutmaya giden ısı', unit: 'kW' },
+      ]);
+      tkCard.appendChild(ui.tankStats.el);
+      tkCard.appendChild(h('div', { class: 'info', style: { marginTop: '8px' }, html: rich(
+        `<b>Neden X16?</b> Tankın motor bölmesi küçük ve alçak olmalıdır; dört sıralı X dizilim 16 silindiri kısa bir blokta toplar. ` +
+        `≈ ${fmt(geo.vdTotal * 1000, 0)} L hacim ve ${tk.massT} t araç için ≈ ${fmt(powerToWeight(tk, engine.ratedPower.kw).hpPerT, 0)} hp/t güç/ağırlık sağlar. ` +
+        `Paletler basıncı geniş alana yayar (≈ 0,9 bar, bir insanın ayak basıncı kadar); bu yüzden yumuşak zeminde batmaz ve ` +
+        `tutunma izin verdiği sürece ≈ %${fmt(maxGradePct(tk), 0)} eğime tırmanabilir. Yakıt deposu ≈ ${tk.fuelL} L; ` +
+        `dizelin özgül yakıt tüketimi ≈ ${tk.bsfc} g/kWh. Motorun ürettiği gücün kabaca bir o kadarı da ısı olarak radyatörlerden atılır.`) }));
+      root.appendChild(h('div', { class: 'grid', style: { marginTop: '14px' } }, tkCard));
+    }
+
     // ---------- Bilgi ----------
     root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
       card({ title: 'Teknik özellikler' }, specTable(engine, geo)),
@@ -7551,6 +7927,8 @@ function createEnginePage(engine) {
     views = [sectionView, gaugeView, boostView, layoutView, pvView, paView, tqView, itView];
     views.push({ destroy: () => ui.p3d.destroy() });
     if (hyView) views.push(hyView);
+    if (tankView) views.push(tankView);
+    ui.tankView = tankView;
     ui.views = { sectionView, gaugeView, boostView, layoutView };
 
     keyHandler = e => {
@@ -7608,6 +7986,40 @@ function createEnginePage(engine) {
     drawTorque();
     drawInstant();
     if (charts.hy) drawHybrid();
+    if (ui.tankView) drawTank(dt);
+  }
+
+  // Tank simülasyonu: motor gücü (çalışıyorsa) paletlere; hız güç dengesiyle değişir
+  function drawTank(dt) {
+    const tk = engine.tank;
+    const P = S.eng === 'run' && op ? Math.max(0, op.power) : 0;
+    const T = S.tankSim;
+    T.v = stepTank(tk, T.v, P, S.tankGrade, Math.min(dt, 0.05));
+    T.dist += T.v * dt;
+    T.phase += T.v * dt;
+    const res = tankResistance(tk, T.v, S.tankGrade);
+    const trac = P > 0 ? tractiveForce(tk, P, T.v) : 0;
+    // egzoz dumanı (yük arttıkça koyulaşır)
+    T.smokeT += dt * (P > 0 ? 6 + 20 * S.load : 0);
+    while (T.smokeT > 1) { T.smokeT -= 1; T.smoke.push({ x: -2.6, y: 2.0, r: 0.15, a: 0.25 + 0.3 * S.load, vx: -0.6 - T.v * 0.3, vy: 0.8 }); }
+    for (const p of T.smoke) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 0.22; p.a *= Math.exp(-dt * 1.8); }
+    T.smoke = T.smoke.filter(p => p.a > 0.02).slice(-60);
+    drawTankScene(ui.tankView, { gradePct: S.tankGrade, v: T.v, distance: T.dist, trackPhase: T.phase, forces: { trac, grade: res.grade, roll: res.roll, aero: res.aero }, running: S.eng === 'run', smoke: T.smoke });
+    T.textT = (T.textT || 0) - dt;
+    if (T.textT <= 0) {
+      T.textT = 0.25;
+      const st = ui.tankStats;
+      const pw = powerToWeight(tk, P);
+      st.set('pw', fmt(pw.kwPerT, 1));
+      st.set('hp', fmt(pw.hpPerT, 1));
+      st.set('vmax', fmt(maxSpeedOnGrade(tk, P, S.tankGrade), 1));
+      st.set('trac', fmt(trac / 1000, 0));
+      st.set('lim', fmt(tractionLimit(tk, S.tankGrade) / 1000, 0));
+      st.set('fuel', fmt(fuelRate(tk, P), 0));
+      const kmh = Math.abs(T.v) * 3.6;
+      st.set('range', kmh > 1 && P > 0 ? fmt(rangeKm(tk, P, kmh), 0) : '—');
+      st.set('heat', fmt(P * 0.9, 0));
+    }
   }
 
   function drawHybrid() {
@@ -18191,6 +18603,1045 @@ function createParkingGamePage() {
 }
 
 };
+__defs["data/jets.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "getJet", { enumerable: true, get: () => getJet });
+Object.defineProperty(__exports, "JET_ENGINES", { enumerable: true, get: () => JET_ENGINES });
+// Jet motoru verileri — gerçeğe yakın TEMSİLİ değerler (yüksek baypaslı turbofan, dar gövdeli yolcu uçağı sınıfı).
+// Birimler: kg/s, K, d/dk, m. Basınç oranları tasarım (kalkış) noktasındaki değerlerdir.
+const JET_ENGINES = [
+  {
+    id: 'turbofan',
+    name: 'Jet motoru (turbofan)',
+    fullName: 'Turbofan jet motoru — iki milli, yüksek baypaslı (dar gövdeli yolcu uçağı sınıfı, temsili)',
+    type: 'jet',
+    massFlow: 355, // toplam hava debisi (kalkış, deniz seviyesi) [kg/s]
+    bypassRatio: 5.7, // baypas oranı: fan kanalından geçen hava / çekirdekten geçen hava
+    piFan: 1.7, piBooster: 1.6, piHpc: 11.6, // fan, alçak basınç (booster) ve yüksek basınç kompresörü oranları
+    etaFan: 0.89, etaComp: 0.86, etaTurb: 0.9, etaComb: 0.995, etaMech: 0.99, etaNoz: 0.98,
+    combLoss: 0.05, inletRecovery: 0.99,
+    t4Max: 1620, t4Idle: 1080, // türbin giriş sıcaklığı [K]
+    n1Max: 5380, n2Max: 15180, // fan (alçak basınç) ve yüksek basınç mili devri [d/dk]
+    n1Idle: 0.22, n2Idle: 0.61, // rölanti (tasarımın oranı)
+    fanBlades: 24, hpcStages: 9, boosterStages: 3, hptStages: 1, lptStages: 4,
+    fanDiameter: 1.55, length: 2.5, dryMass: 2380,
+    lhv: 43.2e6, // yakıt (jet A-1) alt ısıl değeri [J/kg]
+    description: 'Ön taraftaki büyük fan havanın çoğunu motor çekirdeğinin etrafından (baypas kanalı) arkaya iter ve itkinin ≈ %80\'ini üretir. ' +
+      'Kalan hava çekirdekte sıkıştırılır, yanma odasında yakıtla yakılır ve türbinleri döndürür; türbinler aynı millerle fanı ve kompresörü çevirir. ' +
+      'Pistonlu motordaki 4 zaman burada aynı anda ve sürekli olur: emme (fan), sıkıştırma (kompresör), yanma (yanma odası), genişleme (türbin + nozul).',
+  },
+];
+
+function getJet(id) {
+  return JET_ENGINES.find(j => j.id === id) || JET_ENGINES[0];
+}
+
+};
+__defs["src/render/jetSection.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "tempColor", { enumerable: true, get: () => tempColor });
+Object.defineProperty(__exports, "drawJetSection", { enumerable: true, get: () => drawJetSection });
+Object.defineProperty(__exports, "axialSpeed", { enumerable: true, get: () => axialSpeed });
+Object.defineProperty(__exports, "tempAt", { enumerable: true, get: () => tempAt });
+Object.defineProperty(__exports, "PROFILE", { enumerable: true, get: () => PROFILE });
+Object.defineProperty(__exports, "STATION_X", { enumerable: true, get: () => STATION_X });
+// Turbofan kesit görünümü (Canvas 2D): motor ekseni yatay, hava soldan sağa akar. Akış yolu istasyon sıcaklıklarına göre renklenir;
+// fan ve kompresör/türbin kademeleri mil devriyle döner (yandan görünüşte "stroboskop" çizgiler), yanma odası alevi türbin giriş
+// sıcaklığıyla parlar, iki mil (N1 mavi, N2 turuncu) ayrı hızla döner, hava parçacıkları baypas ve çekirdek yolunda akar.
+const { fmt } = __require("src/core/format.js");
+const { TAU } = __require("src/core/math.js");
+
+// Sıcaklık → renk (K)
+const TSTOPS = [[230, [59, 139, 255]], [420, [126, 224, 195]], [650, [255, 211, 107]], [950, [255, 159, 67]], [1300, [255, 90, 60]], [1700, [255, 236, 224]]];
+function tempColor(T, a = 1) {
+  let c = TSTOPS[TSTOPS.length - 1][1];
+  for (let i = 1; i < TSTOPS.length; i++) {
+    if (T <= TSTOPS[i][0]) {
+      const [t0, c0] = TSTOPS[i - 1];
+      const [t1, c1] = TSTOPS[i];
+      const k = Math.max(0, Math.min(1, (T - t0) / (t1 - t0)));
+      c = c0.map((v, j) => Math.round(v + (c1[j] - v) * k));
+      break;
+    }
+  }
+  return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+}
+
+const lerp = (pts, x) => {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1]; const [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  return pts[pts.length - 1][1];
+};
+// Yarıçap profilleri (nasel dış yarıçapı = 1; x: 0 giriş dudağı … 1 egzoz konisi ucu)
+const PROFILE = {
+  nacOut: [[0, 0.9], [0.04, 0.97], [0.16, 1.0], [0.45, 0.96], [0.62, 0.86]],
+  nacIn: [[0, 0.86], [0.06, 0.9], [0.12, 0.9], [0.22, 0.82], [0.45, 0.79], [0.62, 0.74]],
+  cowl: [[0.18, 0.44], [0.3, 0.5], [0.45, 0.48], [0.62, 0.42], [0.75, 0.39], [0.86, 0.34]],
+  casing: [[0.18, 0.42], [0.26, 0.4], [0.5, 0.28], [0.52, 0.34], [0.6, 0.34], [0.64, 0.32], [0.78, 0.37], [0.86, 0.31]],
+  hub: [[0.01, 0], [0.04, 0.1], [0.1, 0.2], [0.26, 0.24], [0.5, 0.235], [0.6, 0.2], [0.78, 0.22], [0.86, 0.2], [0.97, 0.02]],
+};
+// İstasyon konumları (x)
+const STATION_X = { 0: -0.04, 2: 0.07, 13: 0.21, 25: 0.28, 3: 0.505, 4: 0.6, 45: 0.65, 5: 0.79, 9: 0.88, 19: 0.63 };
+
+// s: { cyc, J, a1, a2 (mil açıları rad), parts: parçacık dizisi, dt, labels, flow, burning }
+function drawJetSection(view, s) {
+  const ctx = view.begin('#0f151d');
+  const W = view.width;
+  const H = view.height;
+  const x0 = 34;
+  const x1 = W - Math.max(90, W * 0.12);
+  const L = x1 - x0;
+  const cy = H / 2;
+  const R = Math.min(H * 0.43, L * 0.32);
+  // yerleşim henüz yoksa (genişlik 0) çizme
+  if (L < 60 || R < 10) return;
+  const X = x => x0 + x * L;
+  const st = s.cyc.st;
+  ctx.save();
+  // eksen çizgisi
+  ctx.strokeStyle = 'rgba(139,152,165,0.35)';
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(8, cy); ctx.lineTo(W - 8, cy); ctx.stroke();
+  ctx.setLineDash([]);
+  // yardımcı: profil arası alanı doldur (üst ve alt ayna)
+  const band = (outer, inner, xa, xb, fill) => {
+    for (const sg of [-1, 1]) {
+      ctx.beginPath();
+      const n = 40;
+      for (let i = 0; i <= n; i++) { const x = xa + ((xb - xa) * i) / n; const y = cy - sg * lerp(outer, x) * R; if (i) ctx.lineTo(X(x), y); else ctx.moveTo(X(x), y); }
+      for (let i = n; i >= 0; i--) { const x = xa + ((xb - xa) * i) / n; ctx.lineTo(X(x), cy - sg * lerp(inner, x) * R); }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+  };
+  // akış yolu renkleri (istasyon sıcaklıkları boyunca degrade)
+  const grad = (pairs, a) => {
+    const g = ctx.createLinearGradient(X(0), 0, X(1), 0);
+    for (const [x, T] of pairs) g.addColorStop(Math.max(0, Math.min(1, x)), tempColor(T, a));
+    return g;
+  };
+  const coreGrad = grad([[0.0, st[2].T], [0.18, st[13].T], [0.27, st[25].T], [0.5, st[3].T], [0.55, (st[3].T + st[4].T) / 2], [0.6, st[4].T], [0.65, st[45].T], [0.79, st[5].T], [0.9, st[9].T], [1, st[9].T]], 0.55);
+  const bypGrad = grad([[0.0, st[2].T], [0.12, st[13].T], [0.62, st[19].T], [1, st[19].T]], 0.4);
+  band(PROFILE.nacIn, PROFILE.hub, 0.0, 0.18, grad([[0, st[2].T], [0.1, st[2].T], [0.18, st[13].T]], 0.45)); // fan önü
+  band(PROFILE.nacIn, PROFILE.cowl, 0.18, 0.62, bypGrad); // baypas kanalı
+  band(PROFILE.casing, PROFILE.hub, 0.18, 0.86, coreGrad); // çekirdek
+  // yanma odası alevi
+  const comb = s.burning ? Math.min(1, Math.max(0, (st[4].T - st[3].T) / 900)) : 0;
+  if (comb > 0) for (const sg of [-1, 1]) {
+    const fy = cy - sg * 0.27 * R;
+    const fg = ctx.createRadialGradient(X(0.56), fy, 2, X(0.56), fy, 0.12 * L);
+    fg.addColorStop(0, `rgba(255,240,200,${0.9 * comb})`);
+    fg.addColorStop(0.4, `rgba(255,140,40,${0.6 * comb})`);
+    fg.addColorStop(1, 'rgba(255,80,20,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.ellipse(X(0.565), fy, 0.06 * L * (0.6 + 0.5 * comb), 0.05 * R, 0, 0, TAU); ctx.fill();
+  }
+  // gövde çizgileri: nasel (dolu), motor kovanı, göbek + egzoz konisi
+  band(PROFILE.nacOut, PROFILE.nacIn, 0, 0.62, '#3a4552');
+  band(PROFILE.cowl, PROFILE.casing, 0.18, 0.86, '#4a5563');
+  band(PROFILE.hub.map(([x, r]) => [x, r]), PROFILE.hub.map(([x]) => [x, 0]), 0.01, 0.97, '#2c3540');
+  // yanma odası gömleği + yakıt enjektörleri
+  for (const sg of [-1, 1]) {
+    ctx.strokeStyle = '#9aa5b1';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(X(0.56), cy - sg * 0.27 * R, 0.045 * L, 0.055 * R, 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#d8a20d';
+    ctx.beginPath(); ctx.arc(X(0.515), cy - sg * 0.27 * R, 3, 0, TAU); ctx.fill();
+  }
+  // kademeler: dönen (rotor) satırlar milin rengiyle, sabit (stator) satırlar gri
+  const row = (x, rIn, rOut, rotor, ang, color) => {
+    const w = Math.max(2, L * 0.008);
+    for (const sg of [-1, 1]) {
+      const ya = cy - sg * rIn * R;
+      const yb = cy - sg * rOut * R;
+      ctx.fillStyle = rotor ? color : 'rgba(170,180,190,0.75)';
+      ctx.fillRect(X(x) - w / 2, Math.min(ya, yb), w, Math.abs(yb - ya));
+      if (rotor) {
+        // dönüş işareti: kanat ucu çizgileri açıyla kayar
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        for (let k = 0; k < 3; k++) {
+          const ph = ((ang + (k * TAU) / 3) % TAU + TAU) % TAU;
+          const yy = ya + (yb - ya) * (0.5 + 0.45 * Math.cos(ph));
+          ctx.fillRect(X(x) - w / 2 - 1, yy - 1, w + 2, 2);
+        }
+      }
+    }
+  };
+  const C1 = 'rgba(79,179,255,0.95)';
+  const C2 = 'rgba(255,159,67,0.95)';
+  // fan (büyük kanatlar, yandan görünüşte döner)
+  const fx = X(0.1);
+  for (let i = 0; i < 12; i++) {
+    const ph = s.a1 + (i * TAU) / 12;
+    const c = Math.cos(ph);
+    const wB = Math.max(1, Math.abs(Math.sin(ph)) * L * 0.035);
+    ctx.fillStyle = `rgba(200,215,230,${0.25 + 0.5 * Math.abs(c)})`;
+    const rh = 0.2 * R;
+    const rt = 0.885 * R;
+    ctx.fillRect(fx - wB / 2, cy - rt * c, wB, (rt - rh) * c);
+  }
+  row(0.21, lerp(PROFILE.cowl, 0.21), lerp(PROFILE.nacIn, 0.21), false, 0); // OGV (çıkış yönlendirici kanatlar)
+  for (let k = 0; k < (s.J.boosterStages || 3); k++) { const x = 0.2 + k * 0.025; row(x, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), true, s.a1 + k, C1); row(x + 0.012, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), false, 0); }
+  const nC = s.J.hpcStages || 9;
+  for (let k = 0; k < nC; k++) { const x = 0.3 + (k * 0.19) / nC; row(x, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), true, s.a2 + k, C2); row(x + 0.01, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), false, 0); }
+  row(0.62, lerp(PROFILE.hub, 0.62), lerp(PROFILE.casing, 0.62), false, 0); // HPT giriş yönlendiricisi
+  row(0.635, lerp(PROFILE.hub, 0.635), lerp(PROFILE.casing, 0.635), true, s.a2, C2); // HPT
+  const nL = s.J.lptStages || 4;
+  for (let k = 0; k < nL; k++) { const x = 0.665 + k * 0.03; row(x, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), false, 0); row(x + 0.013, lerp(PROFILE.hub, x), lerp(PROFILE.casing, x), true, s.a1 + k, C1); }
+  // miller: N1 (ince, uzun) ve N2 (kalın, kısa) — çizgi deseni dönüşle kayar
+  const shaft = (xa, xb, y, w, color, ang) => {
+    ctx.strokeStyle = color; ctx.lineWidth = w;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -ang * 6;
+    ctx.beginPath(); ctx.moveTo(X(xa), y); ctx.lineTo(X(xb), y); ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  shaft(0.1, 0.8, cy, 3, C1, s.a1);
+  for (const sg of [-1, 1]) shaft(0.3, 0.64, cy - sg * 0.07 * R, 3, C2, s.a2);
+  // egzoz jetleri (uzunluk hızla)
+  const plume = (xs, rIn, rOut, v, T, a) => {
+    if (v < 5) return;
+    const len = Math.min(W - X(xs) - 6, (v / 600) * L * 0.35);
+    for (const sg of [-1, 1]) {
+      const g = ctx.createLinearGradient(X(xs), 0, X(xs) + len, 0);
+      g.addColorStop(0, tempColor(T, a)); g.addColorStop(1, tempColor(T, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(X(xs), cy - sg * rOut * R); ctx.lineTo(X(xs) + len, cy - sg * (rOut * 0.75) * R);
+      ctx.lineTo(X(xs) + len, cy - sg * Math.max(0, rIn * 0.6) * R); ctx.lineTo(X(xs), cy - sg * rIn * R);
+      ctx.closePath(); ctx.fill();
+    }
+  };
+  plume(0.62, lerp(PROFILE.cowl, 0.62), lerp(PROFILE.nacIn, 0.62), st[19].v, st[19].T, 0.35);
+  plume(0.86, 0.02, lerp(PROFILE.casing, 0.86), st[9].v, st[9].T, 0.5);
+  // hava parçacıkları
+  if (s.flow && s.parts) {
+    const vis = 1 / 160; // görsel yavaşlatma
+    for (const p of s.parts) {
+      const bypass = p.byp;
+      const v = axialSpeed(s.cyc, p.x, bypass);
+      p.x += ((v * vis) / (s.J.length || 2.5)) * s.dt;
+      if (p.x > (bypass ? 0.95 : 1.1)) { p.x = -0.05 - Math.random() * 0.1; p.rf = Math.random(); }
+      let rIn;
+      let rOut;
+      if (p.x < 0.18) { rIn = lerp(PROFILE.hub, Math.max(0.05, p.x)); rOut = lerp(PROFILE.nacIn, Math.max(0, p.x)); if (p.x < 0) { rIn = 0.05; rOut = 0.85; } }
+      else if (bypass) { rIn = lerp(PROFILE.cowl, Math.min(0.62, p.x)); rOut = lerp(PROFILE.nacIn, Math.min(0.62, p.x)); }
+      else { rIn = lerp(PROFILE.hub, Math.min(0.86, p.x)); rOut = lerp(PROFILE.casing, Math.min(0.86, p.x)); }
+      if (p.x < 0.18) { rIn = bypass ? rIn + (rOut - rIn) * 0.45 : rIn; rOut = bypass ? rOut : rIn + (rOut - rIn) * 0.45; }
+      const r = rIn + (rOut - rIn) * (0.12 + 0.76 * p.rf);
+      const T = tempAt(st, p.x, bypass);
+      ctx.fillStyle = tempColor(T, 0.9);
+      ctx.beginPath(); ctx.arc(X(p.x), cy - p.sg * r * R, 2.1, 0, TAU); ctx.fill();
+    }
+  }
+  // istasyon etiketleri
+  if (s.labels) {
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const [k, x] of Object.entries(STATION_X)) {
+      const sd = st[k];
+      if (!sd) continue;
+      const yTop = k === '13' || k === '19' ? cy - lerp(PROFILE.nacOut, Math.max(0, Math.min(0.62, x))) * R - 26 : cy + R + 14;
+      const xx = X(x);
+      ctx.fillStyle = 'rgba(13,17,23,0.75)';
+      ctx.fillRect(xx - 24, yTop - 9, 48, 26);
+      ctx.fillStyle = '#e6edf3';
+      ctx.fillText(k, xx, yTop + 1);
+      ctx.fillStyle = '#9fb0c2';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(`${fmt(sd.T - 273.15, 0)}°C`, xx, yTop + 13);
+      ctx.font = '600 10.5px system-ui, sans-serif';
+    }
+  }
+  ctx.restore();
+}
+
+// Eksenel hız [m/s] (görsel akış için; nozul çıkışı gerçek hızdan, içeride tipik eksenel hızlar debiyle ölçekli)
+function axialSpeed(cyc, x, bypass) {
+  const k = Math.min(1.2, cyc.mdot / 300 + 0.05);
+  if (bypass) return lerp([[0, 160 * k], [0.12, 180 * k], [0.62, Math.max(40, cyc.st[19].v)], [1, Math.max(40, cyc.st[19].v)]], x);
+  return lerp([[0, 160 * k], [0.27, 150 * k], [0.5, 130 * k], [0.55, 45 * k], [0.62, 220 * k], [0.79, 250 * k], [0.88, Math.max(40, cyc.st[9].v)], [1.1, Math.max(40, cyc.st[9].v)]], x);
+}
+
+// Akış yolunda sıcaklık (istasyonlar arası doğrusal)
+function tempAt(st, x, bypass) {
+  if (bypass) return lerp([[0, st[2].T], [0.12, st[13].T], [0.62, st[13].T], [0.7, st[19].T]], x);
+  return lerp([[0, st[2].T], [0.12, st[13].T], [0.27, st[25].T], [0.5, st[3].T], [0.6, st[4].T], [0.65, st[45].T], [0.79, st[5].T], [0.9, st[9].T]], x);
+}
+
+};
+__defs["src/three/jet3d.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "buildTurbofan3D", { enumerable: true, get: () => buildTurbofan3D });
+// Turbofan jet motorunun prosedürel 3D modeli (mm). Eksen X (hava +X yönünde akar), Y yukarı.
+// Parçalar: nasel, burun konisi, geniş kirişli burulmuş fan kanatları, çıkış yönlendirici kanatlar (OGV), booster (AB kompresörü),
+// 9 kademeli YB kompresörü (rotor + stator), halka yanma odası (yakıt enjektörleri, ateşleyiciler, alev), YB türbini, 4 kademeli AB türbini,
+// iç içe iki mil (N1, N2), çekirdek kovanı, egzoz konisi ve nozullar, aksesuar dişli kutusu + marş motoru + yağ tankı, pilon.
+// Simülasyonla eş zamanlı: N1 grubu (fan, booster, AB türbini, AB mili) ve N2 grubu (YB kompresörü, YB türbini, YB mili, dişli kutusu).
+const { THREE, ModelBuilder } = __require("src/three/viewer.js");
+const { merge, cylX, gearGeomX } = __require("src/three/shapes.js");
+const { PROFILE } = __require("src/render/jetSection.js");
+
+const TAU = Math.PI * 2;
+
+const lerp = (pts, x) => {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1]; const [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  return pts[pts.length - 1][1];
+};
+
+// Eksen X etrafında döndürülmüş yüzey: pts = [[x, r], ...] (mm)
+function latheX(pts, seg) {
+  const g = new THREE.LatheGeometry(pts.map(([x, r]) => new THREE.Vector2(Math.max(0.01, r), x)), seg);
+  g.rotateZ(-Math.PI / 2);
+  return g;
+}
+
+// Bir kanat sırasını tek geometride birleştir: n kanat, kök/uç yarıçapı, kiriş, kalınlık, açı (kaçıklık), burulma
+function bladeRow(n, rIn, rOut, chord, thick, stagger, twist = 0, sections = 4) {
+  const geoms = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU;
+    for (let k = 0; k < sections; k++) {
+      const t0 = k / sections;
+      const t1 = (k + 1) / sections;
+      const rm = rIn + (rOut - rIn) * (t0 + t1) / 2;
+      const b = new THREE.BoxGeometry(chord * (1 - 0.15 * t0), (rOut - rIn) / sections + 0.5, thick);
+      b.rotateY(stagger + twist * (t0 + t1) / 2);
+      b.translate(0, rm, 0);
+      b.rotateX(a);
+      geoms.push(b);
+    }
+  }
+  return merge(geoms);
+}
+
+// Geniş kirişli fan kanadı: kökten uca kesitler (ince elips "kanat profili"), burulma kökte ≈ 60°, uçta ≈ 25°
+function fanBlade(rIn, rOut, chord, q) {
+  const ns = q === 'high' ? 12 : 7;
+  const np = q === 'high' ? 14 : 8;
+  const pos = [];
+  const idx = [];
+  for (let i = 0; i <= ns; i++) {
+    const t = i / ns;
+    const r = rIn + (rOut - rIn) * t;
+    const c = chord * (0.85 + 0.35 * Math.sin(t * Math.PI * 0.9)); // geniş kiriş, ortada en geniş
+    const th = c * (0.09 - 0.06 * t);
+    const beta = (60 - 35 * t) * (Math.PI / 180);
+    const sweep = 0.12 * c * t * t; // uç geri süpürme
+    for (let j = 0; j < np; j++) {
+      const u = (j / np) * TAU;
+      const px = (c / 2) * Math.cos(u);
+      const pz = (th / 2) * Math.sin(u) + 0.04 * c * (1 - (2 * px / c) ** 2); // kamburluk
+      pos.push(px * Math.cos(beta) - pz * Math.sin(beta) + sweep, r, px * Math.sin(beta) + pz * Math.cos(beta));
+    }
+  }
+  for (let i = 0; i < ns; i++) for (let j = 0; j < np; j++) {
+    const a = i * np + j;
+    const b = i * np + ((j + 1) % np);
+    idx.push(a, b, a + np, b, b + np, a + np);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildTurbofan3D(J, { quality = 'high' } = {}) {
+  const M = new ModelBuilder({ quality });
+  const n = k => M.n(k);
+  const hq = M.q === 'high';
+  const Rn = (J.fanDiameter * 1000) / 2 / 0.885; // nasel dış yarıçapı (fan ucu = 0,885·Rn)
+  const L = J.length * 1000 * 1.05;
+  const X = x => x * L;
+  const P = (prof, xa, xb, steps = 30) => {
+    const out = [];
+    for (let i = 0; i <= steps; i++) { const x = xa + ((xb - xa) * i) / steps; out.push([X(x), lerp(prof, x) * Rn]); }
+    return out;
+  };
+  const seg = n(64);
+  const anim = { n1: [], n2: [], flame: null };
+  // ---------- Nasel (dış kaporta + fan kasası) ----------
+  const nac = M.part('nasel', 'Nasel (motor kaportası) ve fan kasası', 'Motoru saran aerodinamik kaporta. Giriş dudağı havayı fana düzgün yönlendirir; fan kasası kopan bir kanadı içeride tutacak kadar güçlü (Kevlar sargılı) yapılır.', [0, 0, -900], { ghost: 0.22 });
+  const outer = P(PROFILE.nacOut, 0, 0.62);
+  const inner = P(PROFILE.nacIn, 0, 0.62).reverse();
+  nac.add(latheX([...outer, ...inner, outer[0]], seg), 'alu:ds');
+  // ---------- Burun konisi + fan ----------
+  const fanP = M.part('fan', `Fan (${J.fanBlades} geniş kirişli kanat)`, `Çapı ${fmtm(J.fanDiameter)} m. Havanın ≈ ${Math.round((J.bypassRatio / (1 + J.bypassRatio)) * 100)}%'ini çekirdeğin etrafından arkaya iter ve itkinin çoğunu üretir. Kanatlar kökten uca burulmuştur: uçta çevresel hız (≈ 430 m/s) kökten çok daha yüksektir.`, [-500, 0, 0]);
+  const g1 = fanP.sub();
+  anim.n1.push(g1);
+  const fx = X(0.1);
+  const bl = fanBlade(0.2 * Rn, 0.882 * Rn, 0.2 * Rn, M.q);
+  for (let i = 0; i < J.fanBlades; i++) { const m = fanP.add(bl.clone(), 'forged', { parent: g1, pos: [fx, 0, 0] }); m.rotation.x = (i / J.fanBlades) * TAU; m.userData.keep = true; }
+  bl.dispose();
+  fanP.add(latheX([[X(0.075), 0.2 * Rn], [X(0.125), 0.205 * Rn]], seg), 'forged', { parent: g1 }); // fan diski
+  const sp = M.part('spinner', 'Burun konisi (spinner)', 'Fanla birlikte döner; havayı fan kanatlarının köküne düzgün yönlendirir ve buzlanmayı azaltır.', [-700, 0, 0]);
+  const gs = sp.sub();
+  anim.n1.push(gs);
+  sp.add(latheX(P(PROFILE.hub, 0.012, 0.095, 16), seg), 'steel', { parent: gs });
+  // ---------- OGV (baypas kanalındaki sabit kanatlar) ----------
+  const ogv = M.part('ogv', 'Çıkış yönlendirici kanatlar (OGV)', 'Fan havasının dönme hareketini düzeltip eksenel akışa çevirir; böylece itkiye katkı artar. Aynı zamanda çekirdeği naselle bağlayan taşıyıcıdır.', [0, 0, 0]);
+  const ox = X(0.21);
+  ogv.add(bladeRow(hq ? 40 : 24, lerp(PROFILE.cowl, 0.21) * Rn, lerp(PROFILE.nacIn, 0.21) * Rn, 0.05 * Rn, 6, 0.15, 0, 1), 'aluDark', { pos: [ox, 0, 0] });
+  // ---------- Çekirdek kovanı ----------
+  const cowl = M.part('cekirdek', 'Çekirdek kovanı', 'Baypas havası ile sıcak çekirdek akışını ayıran iç kaporta; içinde kompresör, yanma odası ve türbinler bulunur.', [0, 0, 700], { ghost: 0.25 });
+  const cOut = P(PROFILE.cowl, 0.18, 0.86);
+  const cIn = P(PROFILE.casing, 0.18, 0.86).reverse();
+  cowl.add(latheX([...cOut, ...cIn, cOut[0]], seg), 'aluDark:ds');
+  // ---------- Booster (AB kompresörü) ----------
+  const boo = M.part('booster', `Booster — alçak basınç kompresörü (${J.boosterStages} kademe)`, 'Fanla aynı milde (N1) döner; çekirdeğe giren havayı ilk olarak sıkıştırır. Her kademe bir dönen (rotor) ve bir sabit (stator) kanat sırasıdır.', [-200, 0, 450]);
+  const gb = boo.sub();
+  anim.n1.push(gb);
+  for (let k = 0; k < J.boosterStages; k++) {
+    const x = 0.2 + k * 0.025;
+    const rI = lerp(PROFILE.hub, x) * Rn;
+    const rO = lerp(PROFILE.casing, x) * Rn;
+    boo.add(bladeRow(hq ? 60 : 30, rI, rO - 2, 0.035 * Rn, 4, 0.7, -0.3), 'steel', { parent: gb, pos: [X(x), 0, 0] });
+    boo.add(cylX(rI, 0.02 * Rn, seg), 'darkSteel', { parent: gb, pos: [X(x), 0, 0] });
+    boo.add(bladeRow(hq ? 70 : 34, rI, rO - 2, 0.025 * Rn, 3, -0.5, 0, 1), 'aluDark', { pos: [X(x + 0.012), 0, 0] });
+  }
+  // ---------- YB kompresörü ----------
+  const hpc = M.part('hpc', `Yüksek basınç kompresörü (${J.hpcStages} kademe, basınç oranı ≈ ${Math.round(J.piHpc)})`, 'N2 milinde çok hızlı döner (≈ 15 000 d/dk). Kanatlar arkaya doğru kısalır: hava sıkıştıkça hacmi azalır. Çıkışta hava ≈ 30 kat sıkışmış ve ≈ 600 °C ısınmıştır.', [0, 400, 0]);
+  const g2c = hpc.sub();
+  anim.n2.push(g2c);
+  const hps = M.part('hpcstator', 'YB kompresörü stator kanatları', 'Rotorların arasındaki sabit kanatlar: hızlanan havayı yavaşlatıp basınca çevirir ve sonraki rotora doğru açıyla yönlendirir. Ön sıralar uçuşta açısı ayarlanabilir (değişken statorlar).', [0, 520, 0]);
+  for (let k = 0; k < J.hpcStages; k++) {
+    const x = 0.3 + (k * 0.19) / J.hpcStages;
+    const rI = lerp(PROFILE.hub, x) * Rn;
+    const rO = lerp(PROFILE.casing, x) * Rn;
+    hpc.add(bladeRow(hq ? 50 : 24, rI, rO - 2, 0.022 * Rn, 3, 0.65, -0.2, 2), 'steel', { parent: g2c, pos: [X(x), 0, 0] });
+    hpc.add(cylX(rI, 0.018 * Rn, seg), 'forged', { parent: g2c, pos: [X(x), 0, 0] });
+    hps.add(bladeRow(hq ? 60 : 30, rI, rO - 2, 0.016 * Rn, 2.5, -0.55, 0, 1), 'aluDark', { pos: [X(x + 0.01), 0, 0] });
+  }
+  // ---------- Yanma odası ----------
+  const comb = M.part('yanma', 'Halka yanma odası', 'Sıkışmış havanın bir kısmı yakıtla karışıp yanar (≈ 2000 °C); geri kalan hava gömlekteki deliklerden girip gazı türbinin dayanabileceği sıcaklığa soğutur.', [0, -400, 0], { ghost: 0.5 });
+  const cx0 = X(0.52);
+  const cx1 = X(0.6);
+  const rc = lerp(PROFILE.casing, 0.56) * Rn;
+  const rh = lerp(PROFILE.hub, 0.56) * Rn;
+  comb.add(latheX([[cx0, rh + 6], [cx0 + 20, rc - 6], [cx1, rc - 10], [cx1, rh + 10], [cx0, rh + 6]], seg), 'steel:ds');
+  const flameMat = new THREE.MeshStandardMaterial({ color: 0xff7a2a, emissive: new THREE.Color(0xff6a20), emissiveIntensity: 0, transparent: true, opacity: 0.55, depthWrite: false });
+  flameMat.userData.emissiveBase = 0xff6a20;
+  flameMat.userData.phaseGlow = true;
+  const flame = new THREE.Mesh(latheX([[cx0 + 25, rh + 14], [cx0 + 50, (rh + rc) / 2 + 8], [cx1 - 10, (rh + rc) / 2], [cx1 - 10, rh + 16]], seg), flameMat);
+  flame.userData.partId = 'yanma';
+  comb.group.add(flame);
+  anim.flame = flameMat;
+  const inj = M.part('enjektor', 'Yakıt enjektörleri (20) ve ateşleyiciler', 'Enjektörler yakıtı ince sis halinde püskürtür; çalıştırma sırasında iki ateşleyici (buji gibi) kıvılcımla alevi başlatır, sonra alev kendi kendine sürer.', [0, -520, 0]);
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * TAU;
+    const r = (rh + rc) / 2;
+    const m = inj.add(cylX(5, 50, 8), 'brass', { pos: [cx0 - 10, r * Math.cos(a), r * Math.sin(a)] });
+    void m;
+  }
+  for (const a of [0.6, -0.6]) inj.add(new THREE.CylinderGeometry(6, 6, 70, 8), 'ceramic', { pos: [cx0 + 40, (rc + 30) * Math.cos(a), (rc + 30) * Math.sin(a)], rot: [a, 0, 0] });
+  // ---------- Türbinler ----------
+  const hpt = M.part('hpt', 'Yüksek basınç türbini (1 kademe)', 'En sıcak gazla (≈ 1350 °C) karşılaşır; tek kristal süper alaşım kanatlar içinden soğutma havası geçer. Ürettiği güç YB kompresörünü döndürür.', [0, 300, -300]);
+  const g2t = hpt.sub();
+  anim.n2.push(g2t);
+  const xt = 0.635;
+  const rIt = lerp(PROFILE.hub, xt) * Rn;
+  const rOt = lerp(PROFILE.casing, xt) * Rn;
+  hpt.add(bladeRow(hq ? 70 : 36, rIt, rOt - 2, 0.03 * Rn, 5, -0.9, 0.2, 2), 'castIron', { parent: g2t, pos: [X(xt), 0, 0] });
+  hpt.add(cylX(rIt, 0.025 * Rn, seg), 'forged', { parent: g2t, pos: [X(xt), 0, 0] });
+  hpt.add(bladeRow(hq ? 40 : 24, rIt, rOt - 2, 0.03 * Rn, 6, 0.8, 0, 1), 'aluDark', { pos: [X(0.62), 0, 0] }); // giriş yönlendiricisi (NGV)
+  const lpt = M.part('lpt', `Alçak basınç türbini (${J.lptStages} kademe)`, 'Gazın kalan enerjisinin çoğunu alır ve uzun AB mili üzerinden fanı ve booster\'ı döndürür. Fan büyük güç istediği için çok kademelidir.', [300, 0, -400]);
+  const g1t = lpt.sub();
+  anim.n1.push(g1t);
+  for (let k = 0; k < J.lptStages; k++) {
+    const x = 0.665 + k * 0.03;
+    const rI = lerp(PROFILE.hub, x) * Rn;
+    const rO = lerp(PROFILE.casing, x) * Rn;
+    lpt.add(bladeRow(hq ? 60 : 30, rI, rO - 2, 0.03 * Rn, 4, 0.7, 0, 1), 'aluDark', { pos: [X(x), 0, 0] });
+    lpt.add(bladeRow(hq ? 70 : 34, rI, rO - 2, 0.028 * Rn, 4, -0.8, 0.25, 2), 'castIron', { parent: g1t, pos: [X(x + 0.013), 0, 0] });
+    lpt.add(cylX(rI, 0.02 * Rn, seg), 'forged', { parent: g1t, pos: [X(x + 0.013), 0, 0] });
+  }
+  // ---------- Miller ----------
+  const lps = M.part('abmil', 'Alçak basınç mili (N1)', `Fanı, booster'ı ve AB türbinini birbirine bağlayan uzun, ince mil (en çok ≈ ${J.n1Max} d/dk). YB milinin içinden geçer.`, [0, -250, 0]);
+  const g1s = lps.sub();
+  anim.n1.push(g1s);
+  lps.add(cylX(0.045 * Rn, X(0.7), n(24)), 'steel', { parent: g1s, pos: [X(0.45), 0, 0] });
+  const hps2 = M.part('ybmil', 'Yüksek basınç mili (N2)', `YB kompresörünü YB türbinine bağlayan kısa, içi boş mil (en çok ≈ ${J.n2Max} d/dk). İki mil farklı hızlarda döner: her bölüm kendi en verimli hızında çalışır.`, [0, -150, 0]);
+  const g2s = hps2.sub();
+  anim.n2.push(g2s);
+  hps2.add(cylX(0.09 * Rn, X(0.36), n(24), true), 'darkSteel:ds', { parent: g2s, pos: [X(0.47), 0, 0] });
+  // ---------- Egzoz konisi ve nozullar ----------
+  const ex = M.part('egzoz', 'Egzoz konisi ve çekirdek nozulu', 'Türbinden çıkan sıcak gaz nozulda hızlanıp (≈ 450 m/s) itki üretir. Koni akışı düzenler; nozul alanı motorun çalışma noktasını belirler.', [500, 0, 0]);
+  ex.add(latheX(P(PROFILE.hub, 0.78, 0.97, 16), seg), 'castIron');
+  // ---------- Aksesuar dişli kutusu, marş motoru, yağ tankı ----------
+  const agb = M.part('dislikutusu', 'Aksesuar dişli kutusu', 'YB milinden eğik bir mille güç alır; yakıt pompasını, yağ pompasını, jeneratörü ve hidrolik pompayı döndürür. Çalıştırmada marş motoru bu kutu üzerinden YB milini çevirir.', [0, -350, 0]);
+  const yb = -lerp(PROFILE.nacOut, 0.25) * Rn - 70;
+  agb.add(new THREE.BoxGeometry(0.42 * Rn, 110, 220), 'aluDark', { pos: [X(0.27), yb, 0] });
+  const gearG = [];
+  for (let i = 0; i < 4; i++) {
+    const g = agb.sub();
+    g.position.set(X(0.2) + i * 0.1 * Rn, yb, 120);
+    agb.add(gearGeomX(4, 18 + i * 4, 16, { flank: 2 }), 'steel', { parent: g });
+    gearG.push(g);
+  }
+  anim.n2.push(...gearG.map((g, i) => ({ g, k: i % 2 ? -1 : 1 })));
+  const st = M.part('mars', 'Hava türbinli marş motoru', 'Yardımcı güç ünitesinden (APU) gelen basınçlı hava küçük bir türbini döndürür; dişli kutusu üzerinden YB milini ≈ %25 devre çıkarır.', [0, -450, 200]);
+  st.add(cylX(70, 180, n(20)), 'steel', { pos: [X(0.35), yb, -60] });
+  const oil = M.part('yagtanki', 'Yağ tankı', 'Yatakları yağlayan ve soğutan yağın deposu; yağ, ısı değiştiricide yakıtla soğutulur.', [0, -400, -250]);
+  oil.add(new THREE.CylinderGeometry(90, 90, 260, n(18)), 'aluDark', { pos: [X(0.17), yb + 40, -170], rot: [0, 0, Math.PI / 2] });
+  // ---------- Pilon (kanada bağlantı) ----------
+  const py = M.part('pilon', 'Pilon (kanat bağlantısı)', 'Motoru kanada asan taşıyıcı; yakıt, elektrik ve hidrolik hatları buradan geçer. İtki kuvveti bu bağlantılarla uçağa aktarılır.', [0, 500, 0], { ghost: 0.3 });
+  py.add(new THREE.BoxGeometry(X(0.55), 0.35 * Rn, 120), 'aluDark', { pos: [X(0.42), Rn * 1.12, 0] });
+  M.finish();
+  function update({ a1 = 0, a2 = 0, t4 = 300, burning = false } = {}) {
+    for (const g of anim.n1) g.rotation.x = a1;
+    for (const g of anim.n2) {
+      if (g.g) g.g.rotation.x = a2 * 0.5 * g.k;
+      else g.rotation.x = a2;
+    }
+    if (anim.flame) anim.flame.emissiveIntensity = burning ? Math.min(3, Math.max(0, (t4 - 700) / 350)) : 0;
+  }
+  return { root: M.root, parts: M.parts, update };
+}
+
+function fmtm(v) { return String(v).replace('.', ','); }
+
+};
+__defs["src/engine/jet.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "isa", { enumerable: true, get: () => isa });
+Object.defineProperty(__exports, "n2From", { enumerable: true, get: () => n2From });
+Object.defineProperty(__exports, "steadyT4", { enumerable: true, get: () => steadyT4 });
+Object.defineProperty(__exports, "n1Target", { enumerable: true, get: () => n1Target });
+Object.defineProperty(__exports, "jetCycle", { enumerable: true, get: () => jetCycle });
+Object.defineProperty(__exports, "entropy", { enumerable: true, get: () => entropy });
+Object.defineProperty(__exports, "JetEngine", { enumerable: true, get: () => JetEngine });
+Object.defineProperty(__exports, "CPA", { enumerable: true, get: () => CPA });
+Object.defineProperty(__exports, "GA", { enumerable: true, get: () => GA });
+Object.defineProperty(__exports, "CPG", { enumerable: true, get: () => CPG });
+Object.defineProperty(__exports, "GG", { enumerable: true, get: () => GG });
+// Turbofan jet motoru modeli (DOM'suz, Node'da test edilir): Brayton çevrimi, iki mil (N1: fan + booster + LPT, N2: HPC + HPT).
+// İstasyonlar (SAE ARP755): 0 ortam · 2 fan girişi · 13 fan çıkışı (baypas) · 25 booster çıkışı · 3 HPC çıkışı · 4 yanma odası çıkışı
+//   · 45 HPT çıkışı · 5 LPT çıkışı · 9 çekirdek nozulu çıkışı · 19 baypas nozulu çıkışı.
+// Basitleştirmeler: sabit özgül ısılar (hava cp = 1005, γ = 1,4; yanmış gaz cp = 1150, γ = 1,33), nozullar ortam basıncına tam genişler,
+// basınç oranları mil devrinin karesiyle ölçeklenir, düzeltilmiş hava debisi N1 ile orantılıdır, türbin giriş sıcaklığı yakıt programından gelir.
+
+const CPA = 1005;
+const GA = 1.4;
+const CPG = 1150;
+const GG = 1.33;
+const KA = (GA - 1) / GA;
+const KG = (GG - 1) / GG;
+const R = 287;
+
+// Uluslararası standart atmosfer (0–20 km)
+function isa(alt = 0) {
+  let T;
+  let p;
+  if (alt <= 11000) {
+    T = 288.15 - 0.0065 * alt;
+    p = 101325 * (T / 288.15) ** 5.2559;
+  } else {
+    T = 216.65;
+    p = 22632 * Math.exp(-(alt - 11000) / 6341.6);
+  }
+  return { T, p, rho: p / (R * T), a: Math.sqrt(GA * R * T) };
+}
+
+// İki milin devir ilişkisi (çalışma hattı): N2/N2max ≈ N2rölanti + (1 − N2rölanti)·(N1 − N1rölanti)/(1 − N1rölanti)
+function n2From(J, n1f) {
+  const x = (n1f - J.n1Idle) / (1 - J.n1Idle);
+  return J.n2Idle + (1 - J.n2Idle) * Math.max(0, x);
+}
+
+// Kararlı yakıt programı: türbin giriş sıcaklığı N1'e göre
+function steadyT4(J, n1f) {
+  const x = Math.max(0, Math.min(1, (n1f - J.n1Idle) / (1 - J.n1Idle)));
+  return J.t4Idle + (J.t4Max - J.t4Idle) * x ** 1.35;
+}
+
+// Gaz kolu (0 rölanti … 1 kalkış) → hedef N1
+function n1Target(J, throttle) {
+  return J.n1Idle + (1 - J.n1Idle) * Math.max(0, Math.min(1, throttle)) ** 0.75;
+}
+
+// Çevrim: n1f, n2f (tasarımın oranı), t4 [K] (null → yanma yok), mach, alt [m]
+function jetCycle(J, { n1f, n2f = n2From(J, n1f), t4 = null, mach = 0, alt = 0 } = {}) {
+  const amb = isa(alt);
+  const V0 = mach * amb.a;
+  const ram = 1 + ((GA - 1) / 2) * mach * mach;
+  const Tt2 = amb.T * ram;
+  const pt2 = amb.p * ram ** (GA / (GA - 1)) * J.inletRecovery;
+  const n1 = Math.max(0, n1f);
+  const n2 = Math.max(0, n2f);
+  const piF = 1 + (J.piFan - 1) * n1 * n1;
+  const piB = 1 + (J.piBooster - 1) * n1 * n1;
+  const piC = 1 + (J.piHpc - 1) * n2 ** 2.6;
+  // hava debisi: düzeltilmiş debi N1 ile orantılı
+  const mdot = J.massFlow * n1 * (pt2 / 101325) / Math.sqrt(Tt2 / 288.15);
+  const bpr = J.bypassRatio * (1 + 0.25 * (1 - Math.min(1, n1)));
+  const mc = mdot / (1 + bpr);
+  const mb = mdot - mc;
+  const comp = (Tin, pi, eta) => Tin * (1 + (pi ** KA - 1) / eta);
+  const T13 = comp(Tt2, piF, J.etaFan);
+  const p13 = pt2 * piF;
+  const T25 = comp(T13, piB, J.etaComp);
+  const p25 = p13 * piB;
+  const T3 = comp(T25, piC, J.etaComp);
+  const p3 = p25 * piC;
+  // yanma
+  const burning = t4 !== null && t4 > T3 + 5;
+  const T4 = burning ? t4 : T3;
+  const p4 = p3 * (1 - J.combLoss);
+  const f = burning ? Math.max(0, (CPG * T4 - CPA * T3) / (J.etaComb * J.lhv - CPG * T4)) : 0;
+  const mg = mc * (1 + f);
+  // türbinler: güç dengesi (HPT → HPC; LPT → fan + booster)
+  const wHpc = mc * CPA * (T3 - T25);
+  const wLp = mdot * CPA * (T13 - Tt2) + mc * CPA * (T25 - T13);
+  const cpgEff = burning ? CPG : CPA; // yanma yokken gaz = hava
+  const kg = burning ? KG : KA;
+  const turb = (Tin, pin, w) => {
+    const dT = mg > 0 ? w / (J.etaMech * mg * cpgEff) : 0;
+    const Tout = Math.max(Tin * 0.3, Tin - dT);
+    const Tis = Tin - (Tin - Tout) / J.etaTurb;
+    const pout = pin * Math.max(0.01, Tis / Tin) ** (1 / kg);
+    return { T: Tout, p: pout };
+  };
+  const s45 = turb(T4, p4, wHpc);
+  const s5 = turb(s45.T, s45.p, wLp);
+  // nozullar (ortam basıncına tam genişleme)
+  const noz = (T, p, cp, k) => (p > amb.p ? Math.sqrt(2 * cp * T * J.etaNoz * (1 - (amb.p / p) ** k)) : 0);
+  const v9 = noz(s5.T, s5.p, cpgEff, kg);
+  const v19 = noz(T13, p13, CPA, KA);
+  const T9 = s5.T - (v9 * v9) / (2 * cpgEff);
+  const T19 = T13 - (v19 * v19) / (2 * CPA);
+  const Fcore = mg * v9 - mc * V0;
+  const Fbyp = mb * (v19 - V0);
+  const thrust = Fcore + Fbyp;
+  const fuel = f * mc;
+  // verimler
+  const dKE = 0.5 * (mg * v9 * v9 + mb * v19 * v19 - mdot * V0 * V0);
+  const etaTh = fuel > 0 ? dKE / (fuel * J.lhv) : 0;
+  const etaP = dKE > 0 && V0 > 0 ? (thrust * V0) / dKE : 0;
+  const st = (T, p, v = 0) => ({ T, p, v });
+  return {
+    amb, V0, mdot, mc, mb, bpr, f, fuel, thrust, Fcore, Fbyp, burning,
+    tsfc: thrust > 1 ? fuel / thrust : 0, // kg/(N·s)
+    etaTh, etaP, etaO: fuel > 0 ? (thrust * V0) / (fuel * J.lhv) : 0,
+    pr: { fan: piF, booster: piB, hpc: piC, opr: p3 / pt2 },
+    power: { hpc: wHpc, lp: wLp },
+    st: {
+      0: st(amb.T, amb.p, V0), 2: st(Tt2, pt2), 13: st(T13, p13), 25: st(T25, p25), 3: st(T3, p3), 4: st(T4, p4),
+      45: st(s45.T, s45.p), 5: st(s5.T, s5.p), 9: st(T9, amb.p, v9), 19: st(T19, amb.p, v19),
+    },
+    n1: n1 * J.n1Max, n2: n2 * J.n2Max,
+  };
+}
+
+// Entropi değişimi (T-s diyagramı için) s − s_ref = cp·ln(T/Tref) − R·ln(p/pref)
+function entropy(T, p, cp = CPA, Tref = 288.15, pref = 101325) {
+  return cp * Math.log(T / Tref) - R * Math.log(p / pref);
+}
+
+// Zamanla değişen motor: çalıştırma sırası (marş → ateşleme → rölanti), mil dinamiği, gaz kolu, kapatma.
+// Gerçekte çalıştırma ≈ 40–60 s sürer; burada ≈ 3 kat hızlandırılmıştır.
+class JetEngine {
+  constructor(J) {
+    this.J = J;
+    this.state = 'off'; // off → starter → lightoff → run → off
+    this.n1 = 0;
+    this.n2 = 0;
+    this.throttle = 0;
+    this.mach = 0;
+    this.alt = 0;
+    this.t = 0;
+    this.t4 = null;
+    this.message = 'Motor kapalı.';
+    this.cyc = jetCycle(J, { n1f: 0, n2f: 0, t4: null });
+  }
+
+  get running() { return this.state === 'run' || this.state === 'lightoff'; }
+
+  start() {
+    if (this.state !== 'off') return;
+    this.state = 'starter';
+    this.t = 0;
+    this.message = 'Marş: hava türbinli marş motoru yüksek basınç milini (N2) döndürüyor…';
+  }
+
+  stop() {
+    if (this.state === 'off') return;
+    this.state = 'off';
+    this.message = 'Yakıt kesildi; miller yavaşlayarak duruyor.';
+  }
+
+  toggle() { if (this.state === 'off') this.start(); else this.stop(); }
+
+  step(dt) {
+    const J = this.J;
+    this.t += dt;
+    let t4 = null;
+    if (this.state === 'starter') {
+      // marş N2'yi ≈ %25'e çıkarır; %20'de ateşleme (yakıt + ateşleyici)
+      this.n2 += (0.27 - this.n2) * (1 - Math.exp(-dt / 2.2));
+      this.n1 += (0.06 - this.n1) * (1 - Math.exp(-dt / 3));
+      if (this.n2 > 0.2) { this.state = 'lightoff'; this.message = 'Ateşleme: yakıt püskürtüldü, ateşleyiciler yanma odasını tutuşturdu.'; }
+    } else if (this.state === 'lightoff') {
+      // kendi kendine hızlanma: rölantiye
+      this.n2 += (J.n2Idle - this.n2) * (1 - Math.exp(-dt / 1.6));
+      this.n1 += (J.n1Idle - this.n1) * (1 - Math.exp(-dt / 2.0));
+      t4 = J.t4Idle * (0.75 + 0.35 * Math.min(1, this.n2 / J.n2Idle));
+      if (this.n2 > J.n2Idle * 0.97) { this.state = 'run'; this.message = 'Rölantide kararlı çalışıyor. Gaz kolunu ileri it.'; }
+    } else if (this.state === 'run') {
+      // N1 hedefe birinci derece gecikmeyle (hızlanma ≈ 5 s, yavaşlama daha hızlı); N2 çalışma hattında
+      const target = n1Target(J, this.throttle);
+      const tau = target > this.n1 ? 1.6 : 1.0;
+      const prev = this.n1;
+      this.n1 += (target - this.n1) * (1 - Math.exp(-dt / tau));
+      this.n2 = n2From(J, this.n1);
+      // hızlanırken yakıt fazlası türbin giriş sıcaklığını biraz aşırtır
+      const accel = (this.n1 - prev) / Math.max(dt, 1e-3);
+      t4 = Math.min(J.t4Max * 1.04, steadyT4(J, this.n1) + Math.max(0, accel) * 600);
+      this.message = this.throttle < 0.02 ? 'Rölantide kararlı çalışıyor. Gaz kolunu ileri it.'
+        : Math.abs(target - this.n1) > 0.01 ? (target > this.n1 ? 'Hızlanıyor: yakıt artırıldı, miller hedef devre çıkıyor (motor gaza gecikmeli yanıt verir).' : 'Yavaşlıyor: yakıt azaltıldı, miller hedef devre iniyor.')
+        : `Kararlı çalışma: gaz kolu %${Math.round(this.throttle * 100)}.`;
+    } else {
+      this.n2 *= Math.exp(-dt / 4);
+      this.n1 *= Math.exp(-dt / 6);
+    }
+    this.t4 = t4;
+    this.cyc = jetCycle(J, { n1f: this.n1, n2f: this.n2, t4, mach: this.mach, alt: this.alt });
+    return this.cyc;
+  }
+}
+
+};
+__defs["src/ui/pages/jetPage.js"] = function (__exports, __require) {
+Object.defineProperty(__exports, "createJetPage", { enumerable: true, get: () => createJetPage });
+// 1. menü: Jet motoru (turbofan) — çalıştırma sırası, gaz kolu, irtifa ve Mach; 2D kesit + hava akışı, göstergeler,
+// istasyon sıcaklık/basınç grafiği, T-s (Brayton) diyagramı, itki–gaz eğrisi, enerji dağılımı; 3D model; jet sesi.
+const { feedSound } = __require("src/ui/soundControl.js");
+const { viewTabs, viewModePref, create3DPanel } = __require("src/ui/view3d.js");
+const { buildTurbofan3D } = __require("src/three/jet3d.js");
+const { h, setText } = __require("src/core/dom.js");
+const { createCanvas } = __require("src/core/canvas.js");
+const { fmt } = __require("src/core/format.js");
+const { rpmToRadS } = __require("src/core/math.js");
+const { rich } = __require("data/glossary.js");
+const { pageHeader, card, slider, statRow, infoBox, legend, shouldIgnoreKey } = __require("src/ui/components.js");
+const { Chart } = __require("src/render/chart.js");
+const { drawGauge } = __require("src/render/gauge.js");
+const { drawJetSection, tempColor } = __require("src/render/jetSection.js");
+const { JetEngine, jetCycle, steadyT4, n1Target, entropy, isa, CPA, CPG } = __require("src/engine/jet.js");
+
+const VIS = 1 / 40; // dönüş görseli yavaşlatma (diğer menülerle aynı)
+const CORE = ['0', '2', '13', '25', '3', '4', '45', '5', '9'];
+
+function createJetPage(J) {
+  const ui = {};
+  const charts = {};
+  let views = [];
+  let keyHandler = null;
+  const je = new JetEngine(J);
+  const S = { throttle: 0, alt: 0, mach: 0, labels: true, flow: true, a1: 0, a2: 0, parts: [], textT: 0, is3d: false };
+  for (let i = 0; i < 170; i++) S.parts.push({ x: Math.random() * 1.15 - 0.05, rf: Math.random(), byp: i % 100 < 60, sg: i % 2 ? 1 : -1 });
+  const thrustMax = jetCycle(J, { n1f: 1, t4: steadyT4(J, 1) }).thrust;
+
+  function mount(root) {
+    root.appendChild(pageHeader({ crumbs: 'Motor', title: J.fullName, desc: J.description }));
+    // ---------- Kontroller ----------
+    ui.startBtn = h('button', { type: 'button', class: 'btn primary ign-btn', title: 'Çalıştır / durdur (kısayol: K)' }, '▶ Motoru çalıştır');
+    ui.startBtn.addEventListener('click', () => je.toggle());
+    ui.thr = slider({ label: 'Gaz kolu (rölanti → kalkış)', min: 0, max: 100, step: 1, value: 0, format: v => (v === 0 ? 'rölanti' : v === 100 ? 'kalkış (TOGA)' : `%${v}`), onInput: v => { S.throttle = v / 100; } });
+    ui.alt = slider({ label: 'İrtifa ([[isa|standart atmosfer]])', min: 0, max: 12000, step: 100, value: 0, format: v => `${fmt(v, 0)} m (FL${String(Math.round(v * 3.281 / 100)).padStart(3, '0')})`, onInput: v => { S.alt = v; } });
+    ui.mach = slider({ label: 'Uçuş hızı (Mach)', min: 0, max: 0.85, step: 0.01, value: 0, format: v => `M ${fmt(v, 2)} (${fmt(v * isa(S.alt).a * 3.6, 0)} km/h)`, onInput: v => { S.mach = v; } });
+    const cb = (label, key) => {
+      const i = h('input', { type: 'checkbox' });
+      i.checked = S[key];
+      i.addEventListener('change', () => { S[key] = i.checked; });
+      return h('label', { class: 'btn', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, i, label);
+    };
+    ui.msg = h('div', { class: 'info', style: { marginTop: '8px' } });
+    root.appendChild(card({ cls: 'controls-card' },
+      h('div', { class: 'controls' },
+        h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Çalıştırma'), ui.startBtn),
+        ui.thr.el, ui.alt.el, ui.mach.el,
+        h('div', { class: 'ctrl', style: { flex: '0 0 auto' } }, h('span', { class: 'lbl' }, 'Görünüm'), h('div', { class: 'btn-row' }, cb('İstasyon etiketleri', 'labels'), cb('Hava akışı', 'flow')))),
+      h('p', { class: 'game-keys', html: rich('<kbd>K</kbd> çalıştır/durdur · <kbd>↑</kbd>/<kbd>↓</kbd> gaz kolu · Gerçekte çalıştırma ≈ 40–60 s sürer; burada hızlandırılmıştır.') }),
+      ui.msg));
+    // ---------- 2D ----------
+    const secCard = card({ title: 'Kesit görünümü', hint: 'Renk = gaz sıcaklığı · mavi: N1 mili, turuncu: N2 mili · hava akışı 160× yavaş' });
+    const secView = createCanvas(secCard, { aspect: 2.05, minHeight: 300, maxHeight: 560 });
+    secCard.appendChild(legend([['#3b8bff', '≈ −40 °C'], ['#7ee0c3', '≈ 150 °C'], ['#ffd36b', '≈ 380 °C'], ['#ff9f43', '≈ 680 °C'], ['#ff5a3c', '≈ 1000 °C'], ['#ffece0', '≈ 1400 °C']]));
+    const gCard = card({ title: 'Kokpit göstergeleri' });
+    const gView = createCanvas(gCard, { aspect: 1.25, minHeight: 260, maxHeight: 420 });
+    ui.stats = statRow([
+      { key: 'F', label: '[[itki|İtki]]', unit: 'kN' },
+      { key: 'fb', label: 'Fanın itki payı', unit: '%' },
+      { key: 'md', label: 'Hava debisi', unit: 'kg/s' },
+      { key: 'bpr', label: '[[baypas|Baypas oranı]]', unit: '' },
+      { key: 'opr', label: '[[opr|OPR]]', unit: '' },
+      { key: 't4', label: 'Türbin girişi (T4)', unit: '°C' },
+      { key: 'tsfc', label: '[[tsfc|TSFC]]', unit: 'g/(kN·s)' },
+      { key: 'eth', label: 'Isıl verim', unit: '%' },
+      { key: 'ep', label: 'İtme verimi', unit: '%' },
+    ]);
+    gCard.appendChild(ui.stats.el);
+    ui.view2d = h('div', { class: 'grid grid-main', style: { marginTop: '14px' } }, secCard, gCard);
+    ui.p3d = create3DPanel({
+      title: `3D model — ${J.name}`,
+      phaseToggle: false,
+      hint: 'Prosedürel model (model dosyası yok); fan, kompresör ve türbinler N1/N2 ile eş zamanlı döner · Kesit düzlemiyle içine bak',
+      build: q => buildTurbofan3D(J, { quality: q }),
+      getState: () => ({ a1: S.a1, a2: S.a2, t4: je.cyc.st[4].T, burning: je.cyc.burning }),
+    });
+    ui.view3d = h('div', { style: { marginTop: '14px' } }, ui.p3d.el);
+    const setView = v => {
+      ui.view2d.style.display = v === '2d' ? '' : 'none';
+      ui.view3d.style.display = v === '3d' ? '' : 'none';
+      ui.p3d.setVisible(v === '3d');
+      S.is3d = v === '3d';
+    };
+    ui.tabs = viewTabs(setView);
+    root.appendChild(h('div', { class: 'view-tab-row' }, ui.tabs.el));
+    root.appendChild(ui.view2d);
+    root.appendChild(ui.view3d);
+    setView(viewModePref());
+    // ---------- Ne oluyor ----------
+    ui.what = h('div', { class: 'info' });
+    root.appendChild(card({ title: 'Şu an ne oluyor?', cls: 'what-card' }, ui.what));
+    // ---------- Grafikler ----------
+    const stCard = card({ title: 'İstasyonlarda sıcaklık ve basınç', hint: 'Çekirdek akışı boyunca (0 ortam → 9 nozul çıkışı)' });
+    const stView = createCanvas(stCard, { aspect: 1.9, minHeight: 220, maxHeight: 340 });
+    stCard.appendChild(legend([['#ff9f43', 'Toplam sıcaklık [°C]'], ['#4fb3ff', 'Toplam basınç [bar]']]));
+    const tsCard = card({ title: 'T-s diyagramı ([[brayton|Brayton çevrimi]])', hint: 'Pistonlu motordaki P-V döngüsünün gaz türbinindeki karşılığı' });
+    const tsView = createCanvas(tsCard, { aspect: 1.9, minHeight: 220, maxHeight: 340 });
+    tsCard.appendChild(legend([['#ffd36b', 'Çevrim'], ['rgba(139,152,165,0.8)', 'Sabit basınç eğrileri (ortam ve kompresör çıkışı)']]));
+    const thCard = card({ title: '[[itki|İtki]] ve yakıt – gaz kolu', hint: 'Seçilen irtifa ve hızda kararlı çalışma' });
+    const thView = createCanvas(thCard, { aspect: 1.9, minHeight: 220, maxHeight: 340 });
+    thCard.appendChild(legend([['#3fcf6e', 'İtki [kN]'], ['#ff9f43', 'Yakıt [kg/sa]']]));
+    const enCard = card({ title: 'Enerji nereye gidiyor?', hint: 'Yakıtın kimyasal gücü = jetin kinetik gücü + egzozdaki ısı' });
+    const enView = createCanvas(enCard, { aspect: 1.9, minHeight: 220, maxHeight: 340 });
+    root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } }, stCard, tsCard, thCard, enCard));
+    // ---------- Bilgi ----------
+    root.appendChild(h('div', { class: 'grid grid-2', style: { marginTop: '14px' } },
+      card({ title: 'Teknik özellikler' }, specTable()),
+      card({ title: 'Jet motoru nasıl çalışır?' }, infoBox(
+        '<b>1. Emme ve fan:</b> Dev fan havayı emer. Havanın ≈ ' + Math.round((J.bypassRatio / (1 + J.bypassRatio)) * 100) + '\'i [[baypas]] kanalından arkaya itilir ' +
+        '(yavaş ama çok hava → verimli itki), kalanı çekirdeğe girer.<br>' +
+        '<b>2. Sıkıştırma:</b> Booster ve 9 kademeli [[kompresor|kompresör]] havayı ≈ 30 kat sıkıştırır; hava ≈ 550 °C ısınır.<br>' +
+        '<b>3. Yanma:</b> [[yanmaodasi|Yanma odasında]] yakıt sürekli yanar; basınç neredeyse sabit, sıcaklık ≈ 1350 °C.<br>' +
+        '<b>4. Genişleme:</b> Sıcak gaz önce YB türbinini (kompresörü döndürür), sonra AB türbinini (fanı döndürür) çevirir, ' +
+        'kalan basınç [[nozul|nozulda]] hıza dönüşür.<br>' +
+        '<b>İtki:</b> F = ṁ<sub>çekirdek</sub>·(v_9 − v_0) + ṁ<sub>baypas</sub>·(v_{19} − v_0). Uçuş hızı arttıkça itki azalır; yükseldikçe hava seyrekleşir, debi ve itki düşer ' +
+        'ama soğuk hava sayesinde verim artar.'))));
+    root.appendChild(h('div', { class: 'grid', style: { marginTop: '14px' } },
+      card({ title: 'Pistonlu motorla karşılaştırma' }, infoBox(
+        'Pistonlu motorda emme, sıkıştırma, yanma ve egzoz <b>aynı silindirde, sırayla</b> olur (4 zaman, 720°). Jet motorunda bu dört iş ' +
+        '<b>aynı anda ve sürekli</b>, motorun farklı bölümlerinde yapılır: fan/kompresör = sıkıştırma, yanma odası = yanma, türbin + nozul = genişleme ve egzoz. ' +
+        'Bu yüzden jet motoru çok büyük güç yoğunluğuna sahiptir: kalkışta bu motorun fanı ≈ ' + fmt(J.fanDiameter, 2) + ' m çapında, ' +
+        'toplam ≈ 20 MW güç taşır; ' + fmt(J.dryMass, 0) + ' kg kütlesine göre bir otomobil motorundan kat kat güçlüdür. ' +
+        'Pilot devir yerine [[n1n2|N1]] yüzdesini ve [[egt|EGT]] sıcaklığını izler; türbin kanatları erime sıcaklıklarının üzerinde çalışır ve içten havayla soğutulur.'))));
+    // grafik nesneleri
+    charts.st = new Chart(stView, { xLabel: 'İstasyon', yLabel: 'Sıcaklık [°C]', y2Label: 'Basınç [bar]', xMin: 0, xMax: CORE.length - 1, xTicks: CORE.map((_, i) => i), xTickFormat: i => CORE[i] || '', yMin: -60, yMax: 1500, y2Min: 0, y2Max: 40 });
+    charts.ts = new Chart(tsView, { xLabel: 'Özgül entropi farkı s − s₀ [J/(kg·K)]', yLabel: 'Sıcaklık [K]', xMin: -100, xMax: 1300, yMin: 150, yMax: 1800 });
+    charts.th = new Chart(thView, { xLabel: 'Gaz kolu [%]', yLabel: 'İtki [kN]', y2Label: 'Yakıt [kg/sa]', xMin: 0, xMax: 100, yMin: 0, yMax: 140, y2Min: 0, y2Max: 6000 });
+    ui.views = { secView, gView, stView, tsView, thView, enView };
+    views = [secView, gView, stView, tsView, thView, enView, { destroy: () => ui.p3d.destroy() }];
+    keyHandler = e => {
+      if (shouldIgnoreKey(e)) return;
+      if (e.key.toLowerCase() === 'k') je.toggle();
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        S.throttle = Math.max(0, Math.min(1, S.throttle + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
+        ui.thr.set(Math.round(S.throttle * 100));
+      }
+    };
+    window.addEventListener('keydown', keyHandler);
+  }
+
+  function specTable() {
+    const c = jetCycle(J, { n1f: 1, t4: steadyT4(J, 1) });
+    const rows = [
+      ['Tür', 'İki milli, yüksek [[baypas|baypaslı]] [[turbofan]]'],
+      ['Fan çapı / kanat', `${fmt(J.fanDiameter, 2)} m · ${J.fanBlades} geniş kirişli kanat`],
+      ['Kademeler', `Fan + ${J.boosterStages} booster + ${J.hpcStages} YB kompresörü · ${J.hptStages} YB türbini + ${J.lptStages} AB türbini`],
+      ['Baypas oranı', fmt(J.bypassRatio, 1)],
+      ['Toplam basınç oranı (kalkış)', fmt(c.pr.opr, 1)],
+      ['Hava debisi (kalkış)', `${fmt(J.massFlow, 0)} kg/s`],
+      ['Kalkış itkisi (deniz seviyesi)', `${fmt(c.thrust / 1000, 1)} kN (≈ ${fmt(c.thrust / 9.81 / 1000, 1)} ton)`],
+      ['Türbin giriş sıcaklığı (en çok)', `${fmt(J.t4Max - 273.15, 0)} °C`],
+      ['Mil devirleri (%100)', `N1 ${fmt(J.n1Max, 0)} d/dk · N2 ${fmt(J.n2Max, 0)} d/dk`],
+      ['Kuru kütle', `${fmt(J.dryMass, 0)} kg`],
+      ['Yakıt', 'Jet A-1 (kerosen), alt ısıl değer 43,2 MJ/kg'],
+    ];
+    return h('table', { class: 'spec' }, rows.map(([k, v]) => h('tr', null, h('th', { html: rich(k) }), h('td', { html: rich(v) }))));
+  }
+
+  function update(dt) {
+    je.throttle = S.throttle;
+    je.alt = S.alt;
+    je.mach = S.mach;
+    je.step(Math.min(dt, 0.05));
+    S.a1 += rpmToRadS(je.n1 * J.n1Max) * dt * VIS;
+    S.a2 += rpmToRadS(je.n2 * J.n2Max) * dt * VIS;
+    const c = je.cyc;
+    feedSound(J, {
+      rpm: je.n1 * J.n1Max, boost: je.n2, load: Math.max(0, c.thrust) / thrustMax, throttle: c.burning ? 1 : 0,
+      state: je.state === 'starter' ? 'crank' : je.n1 > 0.015 || je.state !== 'off' ? 'run' : 'off',
+    });
+  }
+
+  function draw(dt = 1 / 60) {
+    const c = je.cyc;
+    // düğme
+    const label = je.state === 'off' ? '▶ Motoru çalıştır' : je.state === 'starter' ? '⏳ Marş…' : je.state === 'lightoff' ? '🔥 Ateşleme…' : '■ Motoru durdur';
+    if (ui.startBtn.textContent !== label) ui.startBtn.textContent = label;
+    if (S.is3d) ui.p3d.draw(dt);
+    else {
+      drawJetSection(ui.views.secView, { cyc: c, J, a1: S.a1, a2: S.a2, parts: S.parts, dt, labels: S.labels, flow: S.flow, burning: c.burning });
+      drawGaugesPanel(c);
+    }
+    drawStations(c);
+    drawTS(c);
+    drawThrust(c);
+    drawEnergy(c);
+    S.textT -= dt;
+    if (S.textT <= 0) { S.textT = 0.2; updateTexts(c); }
+  }
+
+  function drawGaugesPanel(c) {
+    const v = ui.views.gView;
+    const ctx = v.begin('#151b23');
+    const r = Math.min(v.width / 4 - 8, v.height / 4 - 8);
+    const g = (x, y, o) => drawGauge(ctx, x, y, r, o);
+    const pct = t => fmt(t, 0);
+    g(v.width * 0.27, v.height * 0.27, { min: 0, max: 110, value: je.n1 * 100, redFrom: 104, majorStep: 20, minorStep: 5, label: 'N1 (fan)', unit: '%', valueText: fmt(je.n1 * 100, 1), tickFormat: pct, color: '#4fb3ff' });
+    g(v.width * 0.73, v.height * 0.27, { min: 0, max: 110, value: je.n2 * 100, redFrom: 104, majorStep: 20, minorStep: 5, label: 'N2 (çekirdek)', unit: '%', valueText: fmt(je.n2 * 100, 1), tickFormat: pct, color: '#ff9f43' });
+    g(v.width * 0.27, v.height * 0.75, { min: 0, max: 1100, value: c.st[5].T - 273.15, redFrom: 950, majorStep: 200, minorStep: 50, label: 'EGT', unit: '°C', valueText: fmt(c.st[5].T - 273.15, 0), tickFormat: pct, color: '#ff5a3c' });
+    g(v.width * 0.73, v.height * 0.75, { min: 0, max: 6, value: (c.fuel * 3600) / 1000, majorStep: 1, minorStep: 0.25, label: 'Yakıt akışı', unit: 't/sa', valueText: fmt(c.fuel * 3600, 0) + ' kg/sa', tickFormat: pct, color: '#7ee0c3' });
+  }
+
+  function drawStations(c) {
+    const ch = charts.st;
+    ch.render('st', () => {}, ctx => {
+      const xs = CORE.map((_, i) => i);
+      ch.line(ctx, xs, CORE.map(k => c.st[k].T - 273.15), { color: '#ff9f43', width: 2.4 });
+      ch.line(ctx, xs, CORE.map(k => c.st[k].p / 1e5), { color: '#4fb3ff', width: 2.4, axis2: true });
+      CORE.forEach((k, i) => ch.marker(ctx, i, c.st[k].T - 273.15, { color: tempColor(c.st[k].T), r: 4 }));
+      ch.text(ctx, `baypas çıkışı (19): ${fmt(c.st[19].T - 273.15, 0)} °C, ${fmt(c.st[19].v, 0)} m/s`, ch.plot.x + 6, ch.plot.y + 4, { color: '#9fb0c2' });
+      ch.text(ctx, `çekirdek çıkışı (9): ${fmt(c.st[9].v, 0)} m/s`, ch.plot.x + 6, ch.plot.y + 18, { color: '#9fb0c2' });
+    });
+  }
+
+  function drawTS(c) {
+    const ch = charts.ts;
+    const pts = CORE.map(k => {
+      const sd = c.st[k];
+      const hot = ['4', '45', '5', '9'].includes(k) && c.burning;
+      return [entropy(sd.T, sd.p, hot ? CPG : CPA), sd.T, k];
+    });
+    const key = `${Math.round(c.amb.p)}|${Math.round(c.st[3].p / 1e4)}`;
+    ch.render(key, ctx => {
+      // sabit basınç eğrileri: T(s) = Tref·exp((s + R ln(p/pref))/cp)
+      for (const p of [c.amb.p, c.st[3].p]) {
+        const xs = [];
+        const ys = [];
+        for (let s = -100; s <= 1300; s += 20) { xs.push(s); ys.push(288.15 * Math.exp((s + 287 * Math.log(p / 101325)) / CPA)); }
+        ch.line(ctx, xs, ys, { color: 'rgba(139,152,165,0.55)', width: 1, dash: [4, 4] });
+      }
+    }, ctx => {
+      ch.line(ctx, pts.map(p => p[0]), pts.map(p => p[1]), { color: '#ffd36b', width: 2.4 });
+      for (const [x, y, k] of pts) ch.marker(ctx, x, y, { color: tempColor(y), r: 4, label: k });
+    });
+  }
+
+  function drawThrust(c) {
+    const ch = charts.th;
+    const key = `${S.alt}|${S.mach}`;
+    if (key !== ui.thKey) {
+      ui.thKey = key;
+      ui.thCurve = [];
+      for (let t = 0; t <= 100; t += 5) {
+        const n1 = n1Target(J, t / 100);
+        const cc = jetCycle(J, { n1f: n1, t4: steadyT4(J, n1), mach: S.mach, alt: S.alt });
+        ui.thCurve.push([t, cc.thrust / 1000, cc.fuel * 3600]);
+      }
+    }
+    ch.render(key, ctx => {
+      ch.line(ctx, ui.thCurve.map(p => p[0]), ui.thCurve.map(p => p[1]), { color: '#3fcf6e', width: 2.4 });
+      ch.line(ctx, ui.thCurve.map(p => p[0]), ui.thCurve.map(p => p[2]), { color: '#ff9f43', width: 2.4, axis2: true });
+    }, ctx => {
+      if (je.state === 'off') return;
+      ch.vline(ctx, S.throttle * 100, { color: 'rgba(255,255,255,0.35)' });
+      ch.marker(ctx, S.throttle * 100, Math.max(0, c.thrust / 1000), { color: '#3fcf6e', label: `${fmt(c.thrust / 1000, 1)} kN` });
+      ch.marker(ctx, S.throttle * 100, c.fuel * 3600, { color: '#ff9f43', axis2: true, label: `${fmt(c.fuel * 3600, 0)} kg/sa` });
+    });
+  }
+
+  function drawEnergy(c) {
+    const v = ui.views.enView;
+    const ctx = v.begin('#151b23');
+    const fuelP = c.fuel * J.lhv;
+    const mg = c.mc * (1 + c.f);
+    const dKE = Math.max(0, 0.5 * (mg * c.st[9].v ** 2 + c.mb * c.st[19].v ** 2 - c.mdot * c.V0 ** 2));
+    const thrP = Math.max(0, c.thrust * c.V0);
+    const heat = Math.max(0, fuelP - dKE);
+    const items = [
+      ['Yakıtın kimyasal gücü', fuelP, '#ff9f43'],
+      ['Jetin kinetik gücü (artış)', dKE, '#4fb3ff'],
+      ['Uçağa itki gücü (F·v)', thrP, '#3fcf6e'],
+      ['Egzozla atılan ısı', heat, '#ff5a3c'],
+    ];
+    const max = Math.max(1, fuelP);
+    const x0 = Math.min(220, v.width * 0.42);
+    const bw = v.width - x0 - 80;
+    const bh = Math.min(26, (v.height - 40) / items.length - 10);
+    ctx.font = '12px system-ui, sans-serif';
+    items.forEach(([t, val, col], i) => {
+      const y = 20 + i * (bh + 14);
+      ctx.fillStyle = '#c9d4df'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(t, x0 - 8, y + bh / 2);
+      ctx.fillStyle = 'rgba(139,152,165,0.18)'; ctx.fillRect(x0, y, bw, bh);
+      ctx.fillStyle = col; ctx.fillRect(x0, y, (bw * val) / max, bh);
+      ctx.fillStyle = '#e6edf3'; ctx.textAlign = 'left';
+      ctx.fillText(`${fmt(val / 1e6, 1)} MW`, x0 + Math.max(4, (bw * val) / max + 6), y + bh / 2);
+    });
+    ctx.fillStyle = '#8b98a5'; ctx.textAlign = 'left';
+    ctx.fillText(c.V0 > 1 ? `Toplam verim %${fmt(c.etaO * 100, 1)} (ısıl %${fmt(c.etaTh * 100, 0)} × itme %${fmt(c.etaP * 100, 0)})` : 'Uçak dururken itki gücü sıfırdır (Mach kaydırıcısını artır).', 10, v.height - 12);
+  }
+
+  function updateTexts(c) {
+    const st = ui.stats;
+    st.set('F', fmt(Math.max(0, c.thrust) / 1000, 1));
+    st.set('fb', c.thrust > 100 ? fmt((100 * c.Fbyp) / c.thrust, 0) : '—');
+    st.set('md', fmt(c.mdot, 0));
+    st.set('bpr', fmt(c.bpr, 1));
+    st.set('opr', fmt(c.pr.opr, 1));
+    st.set('t4', fmt(c.st[4].T - 273.15, 0));
+    st.set('tsfc', c.tsfc > 0 ? fmt(c.tsfc * 1e6, 1) : '—');
+    st.set('eth', c.fuel > 0 ? fmt(c.etaTh * 100, 0) : '—');
+    st.set('ep', c.V0 > 1 && c.fuel > 0 ? fmt(c.etaP * 100, 0) : '—');
+    ui.msg.innerHTML = rich(je.message);
+    const amb = c.amb;
+    let t;
+    if (je.state === 'off' && je.n1 < 0.01) t = 'Motor kapalı. <b>Motoru çalıştır</b> düğmesine bas (veya <kbd>K</kbd>): önce marş motoru [[n1n2|N2]] milini döndürür, %20 civarında yakıt ve ateşleyiciler açılır.';
+    else if (je.state === 'starter') t = `Marş: hava türbinli marş motoru YB milini döndürüyor (N2 %${fmt(je.n2 * 100, 0)}). Kompresör havayı sıkıştırmaya başladı ama henüz yanma yok; fan (N1 %${fmt(je.n1 * 100, 0)}) hava akışıyla yavaşça dönüyor.`;
+    else if (je.state === 'lightoff') t = `Ateşleme: yanma odasına yakıt püskürtüldü ve tutuştu (T4 ≈ ${fmt(c.st[4].T - 273.15, 0)} °C). Türbin artık kendi gücüyle kompresörü döndürüyor; marş motoru devreden çıkıyor, motor rölantiye çıkıyor.`;
+    else if (je.state === 'off') t = `Yakıt kesildi: yanma bitti, miller sürtünme ve hava direnciyle yavaşlıyor (N1 %${fmt(je.n1 * 100, 0)}, N2 %${fmt(je.n2 * 100, 0)}).`;
+    else {
+      t = `Fan ${fmt(je.n1 * J.n1Max, 0)} d/dk ile dönüyor (N1 %${fmt(je.n1 * 100, 0)}) ve saniyede <b>${fmt(c.mdot, 0)} kg</b> hava çekiyor; bunun ${fmt(c.bpr, 1)} katı baypas kanalından geçip ` +
+        `<b>itkinin %${fmt(c.thrust > 100 ? (100 * c.Fbyp) / c.thrust : 0, 0)}'ini</b> üretiyor. Çekirdekte hava ${fmt(c.pr.opr, 1)} kat sıkışıp ${fmt(c.st[3].T - 273.15, 0)} °C'ye ısınıyor, ` +
+        `yanma odasında ${fmt(c.st[4].T - 273.15, 0)} °C'ye çıkıyor; türbinlerden sonra egzoz ${fmt(c.st[5].T - 273.15, 0)} °C ([[egt|EGT]]). ` +
+        `Toplam [[itki]] <b>${fmt(Math.max(0, c.thrust) / 1000, 1)} kN</b> (≈ ${fmt(Math.max(0, c.thrust) / 9810, 1)} ton), yakıt ${fmt(c.fuel * 3600, 0)} kg/sa.`;
+      if (S.alt > 500) t += ` ${fmt(S.alt, 0)} m'de hava ${fmt(amb.T - 273.15, 0)} °C ve yoğunluk deniz seviyesinin %${fmt((amb.rho / 1.225) * 100, 0)}'i: aynı devirde daha az hava → daha az itki, ama soğuk hava verimi artırır.`;
+      if (S.mach > 0.05) t += ` Uçuş hızı ${fmt(c.V0 * 3.6, 0)} km/h: giren hava zaten hızlı olduğu için net itki azalır, ama itme verimi %${fmt(c.etaP * 100, 0)}'e çıkar.`;
+    }
+    ui.what.innerHTML = rich(t);
+  }
+
+  function unmount() {
+    views.forEach(v => v.destroy());
+    window.removeEventListener('keydown', keyHandler);
+  }
+
+  return { title: J.name, mount, update, draw, unmount, get engine() { return je; } };
+}
+
+};
 __defs["src/main.js"] = function (__exports, __require) {
 
 // Uygulama girişi: menüyü kurar, yönlendirmeye göre sayfaları açar, animasyon döngüsünü başlatır.
@@ -18212,6 +19663,8 @@ const { createFormulasPage } = __require("src/ui/pages/formulas.js");
 const { createDrivingGamePage } = __require("src/ui/pages/drivingGame.js");
 const { createParkingGamePage } = __require("src/ui/pages/parkingGame.js");
 const { getEngine } = __require("data/engines.js");
+const { getJet } = __require("data/jets.js");
+const { createJetPage } = __require("src/ui/pages/jetPage.js");
 
 const sidebar = document.getElementById('sidebar');
 const pageRoot = document.getElementById('page');
@@ -18220,6 +19673,7 @@ let current = null;
 function pageFor(route) {
   switch (route.section) {
     case 'motor': {
+      if (route.sub === 'turbofan') return createJetPage(getJet('turbofan'));
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
       if (engine.type === 'electric') return createElectricPage(engine);
       return createEnginePage(engine);

@@ -33,6 +33,8 @@ export function buildSidebar(root) {
   const engineLinks = ENGINES.map(e =>
     h('li', null, h('a', { href: `#/motor/${e.id}`, 'data-route': `motor/${e.id}` },
       h('span', null, e.name), h('span', { class: 'tag' }, engineTag(e)))));
+  engineLinks.push(h('li', null, h('a', { href: '#/motor/turbofan', 'data-route': 'motor/turbofan' },
+    h('span', null, 'Jet motoru (turbofan)'), h('span', { class: 'tag' }, 'jet'))));
 
   const body = h('div', { class: 'nav-body' },
     h('nav', { class: 'nav-section' },

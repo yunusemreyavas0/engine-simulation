@@ -17,6 +17,8 @@ import { createFormulasPage } from './ui/pages/formulas.js';
 import { createDrivingGamePage } from './ui/pages/drivingGame.js';
 import { createParkingGamePage } from './ui/pages/parkingGame.js';
 import { getEngine } from '../data/engines.js';
+import { getJet } from '../data/jets.js';
+import { createJetPage } from './ui/pages/jetPage.js';
 
 const sidebar = document.getElementById('sidebar');
 const pageRoot = document.getElementById('page');
@@ -25,6 +27,7 @@ let current = null;
 function pageFor(route) {
   switch (route.section) {
     case 'motor': {
+      if (route.sub === 'turbofan') return createJetPage(getJet('turbofan'));
       const engine = getEngine(route.sub || '14tsi') || getEngine('14tsi');
       if (engine.type === 'electric') return createElectricPage(engine);
       return createEnginePage(engine);

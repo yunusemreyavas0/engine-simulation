@@ -7,6 +7,8 @@ import { buildMotor3D } from '../src/three/motors3d.js';
 import { reducerRatio } from '../src/three/electric3d.js';
 import { EV_REDUCTION } from '../data/gearboxes.js';
 import { beltPath, pathSampler } from '../src/three/shapes.js';
+import { getJet } from '../data/jets.js';
+import { buildTurbofan3D } from '../src/three/jet3d.js';
 
 function checkFinite(root) {
   let meshes = 0;
@@ -146,5 +148,19 @@ test('BİRLİKTE 3D güç aktarma: her araç yerleşimi kurulur, simülasyonla g
     m.root.traverse(o => { if (o.geometry) for (const x of o.geometry.attributes.position.array) if (!Number.isFinite(x)) bad++; });
     assert.equal(bad, 0);
     assert.ok(pt.v > 0.5 && Math.max(...spins.map(w => Math.abs(w.rotation.z))) > 0, `${vid}: tekerlek dönüyor`);
+  }
+});
+
+test('jet motoru 3D: turbofan kurulur, tüm ana bölümler var, miller döner', () => {
+  for (const quality of ['low', 'high']) {
+    const m = buildTurbofan3D(getJet('turbofan'), { quality });
+    const names = new Set(m.parts.map(p => p.name));
+    for (const k of ['Nasel', 'Fan', 'Booster', 'Yüksek basınç kompresörü', 'Halka yanma odası', 'Yüksek basınç türbini', 'Alçak basınç türbini',
+      'Alçak basınç mili', 'Yüksek basınç mili', 'Egzoz konisi', 'Pilon']) assert.ok([...names].some(n => n.startsWith(k)), k);
+    m.update({ a1: 1.3, a2: 4.1, t4: 1500, burning: true });
+    checkFinite(m.root);
+    let rotated = 0;
+    m.root.traverse(o => { if (Math.abs(o.rotation.x) > 0.5) rotated++; });
+    assert.ok(rotated >= 2, 'N1 ve N2 grupları dönmeli');
   }
 });

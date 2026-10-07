@@ -1,6 +1,6 @@
 // Silindir dizilimi görünümü: her silindir sırası (bank) yandan görünüş olarak çizilir.
 // Pistonların yüksekliği gerçek kinematikten, renkler o silindirin bulunduğu zamandan gelir.
-// Sağ üstte önden görünüşte sıra açıları (sıra / V / W) gösterilir.
+// Sağ üstte önden görünüşte sıra açıları (sıra / V / W / X) gösterilir.
 import { degToRad, wrap } from '../core/math.js';
 import { pistonPosition } from '../engine/kinematics.js';
 import { cylinderOffsets, cycleAngle, strokeIndex, STROKES } from '../engine/firing.js';
@@ -121,8 +121,8 @@ export function drawEngineLayout(view, engine, geo, { globalDeg, selected }) {
     ctx.fillStyle = '#e6edf3';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : `${engine.bankAngle}° V`;
-    ctx.fillText(txt, cx, cy + 14);
+    const txt = engine.layout === 'W' ? `2 × 15° + ${engine.bankAngle}°` : engine.layout === 'boxer' ? '180° boxer' : engine.layout === 'X' ? `X: 4 × ${engine.bankAngle}°` : `${engine.bankAngle}° V`;
+    ctx.fillText(txt, cx, engine.layout === 'X' ? cy + 50 : cy + 14); // X'te alt sıralar simgenin altında
   }
   ctx.restore();
   return boxes;

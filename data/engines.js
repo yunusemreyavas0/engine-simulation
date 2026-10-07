@@ -438,6 +438,38 @@ export const ENGINES = [
       'Krank miline bağlı MGU-K elektrik motoru 120 kW destek verir ve frenlerken enerjiyi bataryaya geri kazanır (toplam ≈ 680 kW).',
   },
   {
+    id: 'x16',
+    name: 'X16 tank motoru (dizel)',
+    fullName: 'X16 — dört sıralı X dizilim, çift turbolu dizel tank motoru (≈ 37 L, temsili)',
+    type: 'diesel',
+    layout: 'X',
+    cylinders: 16,
+    bankAngle: 90,
+    // Dört sıra tek krank miline bağlanır: yukarıda iki, aşağıda iki sıra (90° aralıklı "X")
+    rows: [
+      { angle: -45, cyl: [1, 2, 3, 4], label: 'Sol üst sıra (A)' },
+      { angle: -135, cyl: [5, 6, 7, 8], label: 'Sol alt sıra (B)' },
+      { angle: 135, cyl: [9, 10, 11, 12], label: 'Sağ alt sıra (C)' },
+      { angle: 45, cyl: [13, 14, 15, 16], label: 'Sağ üst sıra (D)' },
+    ],
+    firingOrder: [1, 13, 5, 9, 3, 15, 7, 11, 4, 16, 8, 12, 2, 14, 6, 10],
+    bore: 140.0, stroke: 150.0, conrod: 290,
+    compressionRatio: 15.0,
+    aspiration: 'turbo', turboCount: 2, boostBar: 2.4,
+    injection: 'Common-rail dizel direkt enjeksiyon (≈ 1800 bar), sıvı soğutmalı, kuru karter yağlama',
+    valvesPerCyl: 4,
+    idleRpm: 700, redline: 2700, maxRpm: 2800,
+    torqueCurve: [[500, 1900], [700, 2600], [1000, 3600], [1400, 4500], [1800, 4700], [2200, 4500], [2600, 4040], [2800, 3500]],
+    ratedPower: { kw: 1100, rpm: '2600' }, ratedTorque: { nm: 4700, rpm: '1800' },
+    inertia: 3.2,
+    combustion: DIESEL_COMBUSTION, valves: DIESEL_VALVES,
+    // Tank uygulaması (ana muharebe tankı sınıfı, temsili): sayfadaki tank kartı ve yokuş simülasyonu kullanır
+    tank: { massT: 62, fuelL: 1600, trackCrr: 0.045, cdA: 6.5, driveEff: 0.72, topSpeedKmh: 68, bsfc: 215 },
+    description: 'X dizilimde dört silindir sırası tek bir krank milini döndürür: 16 silindir çok kısa ve alçak bir blokta toplanır. ' +
+      'Tanklarda motor bölmesi küçük olmalıdır; bu yüzden yüksek güç yoğunluklu X veya V dizilimli büyük dizeller kullanılır. ' +
+      'Çok düşük devirde çok yüksek tork verir; 60 tonu aşan aracı arazide ve yokuşta hareket ettirir.',
+  },
+  {
     id: 'ev',
     name: 'Elektrik motoru',
     fullName: 'Elektrik motoru — kalıcı mıknatıslı senkron motor (PMSM)',
