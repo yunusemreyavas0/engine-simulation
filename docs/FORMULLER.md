@@ -179,4 +179,4 @@ Tüm hesaplar içeride SI birimleriyle (m, kg, s, Pa, rad/s) yapılır. Motor/ar
 - **Çarpışma sesi**: 45–70 Hz gövde darbesi (τ = 0,18 s) + gürültü patlaması (τ = 30 ms) + 6 uyumsuz sac modu (0,3–0,9 s) + 3–9 kHz cam çınlamaları + alçak geçiren sürtünme
 - **Yüksek devir tizliği**: tonal bileşenler A(f) = 1 / (1 + (f/f_c)²) ile kısılır (f_c ≈ 1,6–1,8 kHz); turbo ıslığı 1,8–5,2 kHz dar bant gürültü; son 6–7 kHz alçak geçiren
 - **Sonsuz yol**: kayan orijin (2 km'de bir sahne z'si kaydırılır) + örnekli süslerde görünüm dışı ayıklama kapalı
-- **BİRLİKTE 3D**: tüm dönüşler θ += ω·Δt/40 (1. ve 2. menüyle aynı yavaşlatma); tekerlek ω = v/r (tahrik tekerleği: simülasyondaki tekerlek devri)
+- **BİRLİKTE 3D**: motor + şanzıman boyuna; diferansiyel aks hizasında (aks milleri yanal ve düz); tüm dönüşler θ += ω·Δt/40 (1. ve 2. menüyle aynı yavaşlatma); tekerlek ω = v/r (tahrik tekerleği: simülasyondaki tekerlek devri)

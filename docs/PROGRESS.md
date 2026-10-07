@@ -8,7 +8,8 @@
 3. **Yüksek devir sesi**: tiz bileşenler giderildi (turbo ıslığı 8 kHz sinüs → 1,8–5,2 kHz dar bant; EV 6–12 kHz tonları kısıldı; son alçak geçiren). Testli.
 4. **Sonsuz yol**: uzun mesafede şerit/ağaç kaybolması düzeltildi (örnekli parçaların sınır küresi + kayan orijin); 50 km'de e2e kontrolü.
 5. **Araç kalitesi**: gövde baştan (gerçek tekerlek yuvası, çamurluk, düz paneller, kemer hattından cam evi, panel aralıkları, far/stop grupları, iç mekân, çanak jantlar).
-6. **BİRLİKTE 3D**: 2D sahnenin altında aynı simülasyona bağlı 3D güç aktarma (1./2. menü modelleri araçtaki yerinde + kardan, diferansiyel, aks, tekerlek, saydam gövde).
+6. **BİRLİKTE 3D**: 2D sahnenin altında aynı simülasyona bağlı 3D güç aktarma: boyuna motor + şanzıman (1./2. menü modelleri), kardan, diferansiyel, aks;
+   radyatör + fan, egzoz hattı, yakıt deposu/batarya, akü, süspansiyon, direksiyon, vites kolu, saydam gövde.
 7. **Çarpışma**: "Çarptın!" anında motor stop eder, ses kesilir; çarpışma sesi (gövde darbesi + sac + cam), savrulma, parça/kıvılcım/parlama animasyonu.
 8. **Emniyet şeridi**: en sağda trafiğe kapalı, çapraz taramalı boş şerit; yalnızca oyuncu sürebilir (testli).
 9. **Park oyunu**: WASD + yön tuşları, ekranda ▲ ▼ ◀ ▶ ve D/R düğmeleri (masaüstünde de), "↓ ile geri git" kolay kontrol; otomatik debriyaj frende stop ettirmez.
@@ -24,8 +25,10 @@
 - Varsayım: Park oyununda WASD'nin D'si sağa direksiyon olduğu için otomatikte ileri vites 1 tuşu (veya ekrandaki D düğmesi / kolay kontrolde ↑).
 - Varsayım: "R vitesinin aşağı yön tuşuna karşılık gelen versiyonu" = araç dururken ↓ basılı tutunca kendiliğinden R'ye geçip geri gitme ("↓ ile geri git", varsayılan açık) + ekrandaki R düğmesi.
 - Varsayım: Gündüz/gece ayrı seçenek; "Temaya göre" eski davranışı korur (koyu tema = gece).
-- Varsayım: BİRLİKTE 3D'de yerleşim araca göre seçilir (önden çekiş → enine; arkadan itiş → boyuna; süper/hiper/F1 → orta motor; elektrikli → tahrik aksında);
-  boyuna/orta yerleşimde şanzıman modelinin önden çekiş tipi diferansiyeli gizlenip ayrı konik diferansiyel çizilir.
+- Varsayım: BİRLİKTE 3D'de motor + şanzıman her araçta **boyuna** (araç boyunca) durur (kullanıcı geri bildirimi): önden çekişte boyuna transaks
+  (motor ön aksın önünde, diferansiyel tam aks hizasında), arkadan itişte kardan + arka diferansiyel, süper/hiper/F1'de orta motor;
+  şanzıman modelinin enine tip diferansiyeli gizlenip aks hizasında ayrı konik diferansiyel çizilir, aks milleri düz ve yanaldır.
+  Elektrikli araçta motor + redüktör tahrik aksında, aks milleriyle eş eksenlidir (redüktör diferansiyeli aks hizasında).
 - Varsayım: Direksiyon hassasiyeti hem tepki hızını hem yüksek hızdaki direksiyon sınırını ölçekler (düşük hızdaki en büyük açı değişmez).
 
 ---
