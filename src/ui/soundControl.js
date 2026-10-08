@@ -58,13 +58,14 @@ export function silenceSound() {
 
 function refresh() {
   if (!S.ui) return;
-  S.ui.btn.textContent = S.enabled ? '🔊 Ses açık' : '🔇 Ses kapalı';
+  S.ui.btn.textContent = S.enabled ? '🔊' : '🔇';
+  S.ui.btn.setAttribute('aria-label', S.enabled ? 'Ses açık (kapatmak için tıkla)' : 'Ses kapalı (açmak için tıkla)');
   S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
   S.ui.vol.value = String(Math.round(S.volume * 100));
 }
 
 export function soundControls() {
-  const btn = h('button', { type: 'button', class: 'btn', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
+  const btn = h('button', { type: 'button', class: 'sound-icon', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
   const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
   btn.addEventListener('click', () => {
     S.enabled = !S.enabled;
@@ -80,7 +81,8 @@ export function soundControls() {
   });
   S.ui = { btn, vol };
   refresh();
-  return h('span', { class: 'sound-ctl' }, btn, h('label', { class: 'vol' }, 'Düzey', vol));
+  // ikon + düzey kaydırıcısı tek blokta (yazısız)
+  return h('span', { class: 'sound-ctl' }, btn, vol);
 }
 
 // Güç aktarımı simülasyonu olan sayfalar için kısayol

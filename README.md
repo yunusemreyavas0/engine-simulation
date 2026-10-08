@@ -2,7 +2,7 @@
 
 Araç motoru ve şanzımanı için tarayıcıda çalışan, **fiziğe dayalı ve eğitici** bir simülasyon.
 Arayüz Türkçedir; altı çizili terimlerin üzerine gelince (veya Tab ile odaklanınca / dokununca) Wikipedia önizlemesi gibi kısa bir açıklama kartı çıkar.
-Sağ üstte **motor sesi** (aç/kapat, düzey) ve **Koyu/Açık tema** düğmeleri vardır.
+Sağ üstte **motor sesi** (🔊 ikonu aç/kapat + düzey kaydırıcısı, tek blok) ve **tema** (☀️/🌙) ikonları, sol üstte **ana menü** (ev ikonu) düğmesi vardır.
 Motor ve şanzıman sayfalarında **2D Kesit | 3D Model** sekmesi vardır; ayrıca **Sürüş Oyunu** ve **Park Oyunu** menüleri bulunur.
 3D için yerel Three.js r160 kopyası kullanılır (CDN yok, model dosyası yok: tüm parçalar parametrik üretilir).
 
