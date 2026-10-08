@@ -1,6 +1,16 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (8. tur: Geri bildirim düğmesi yeni sekmede Gmail'de hazır e-posta açıyor; sürüşte yüksek hız rüzgâr sesi kaldırıldı.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (9. tur: üst çubukta yalnızca ikonlar — ses + düzey tek blok, tema ikonu, ana menü ev ikonu.)
+
+## 9. tur özeti
+1. **Ses**: "Ses açık/kapalı" yazısı kaldırıldı, yalnızca 🔊/🔇 ikonu; "Düzey" yazısı silindi. İkon ve düzey kaydırıcısı tek blokta;
+   ikon düğme çerçevesi olmadan (görünmez düğme) tıklanır, kaydırıcı düğmeye dahil değil.
+2. **Tema**: "Açık/Koyu tema" yazısı kaldırıldı, yalnızca ☀️/🌙 ikonu (açıklama fareyle üzerine gelince).
+3. **Ana menü**: sol üstte, menü düğmesinin yanında yalnızca ikonlu (SVG ev, emoji değil) düğme → başlangıç sayfası (#/).
+
+## 9. tur varsayımları
+- Varsayım: "Ana menü" başlangıç sayfası olarak yorumlandı; sol menüyü aç/kapa düğmesi (☰ Menü) olduğu gibi kaldı.
+- Varsayım: Ses ve tema ikonları mevcut ikonlar olarak korundu (yalnızca yazılar kaldırıldı).
 
 ## 8. tur özeti
 1. **Geri bildirim / İletişim**: varsayılan e-posta uygulaması (mailto) yerine yeni sekmede Gmail yazma penceresi açılır;

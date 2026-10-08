@@ -289,9 +289,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 /* ---------- Üst araç çubuğu (tema, ses) ---------- */
 .topbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 6px; }
 .topbar .btn { padding: 5px 10px; font-size: 13px; }
-.topbar .vol { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.topbar .vol input { width: 90px; }
-.topbar .nav-show { margin-right: auto; }
+/* ses: ikon + düzey kaydırıcısı tek blok; ikon görünmez düğme */
+.topbar .sound-ctl { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.topbar .sound-icon { background: none; border: 0; padding: 2px 4px; margin: 0; font-size: 15px; line-height: 1; cursor: pointer; color: inherit; }
+.topbar .sound-icon:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.topbar .sound-ctl input { width: 90px; }
+.topbar .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; font-size: 15px; line-height: 1; padding: 5px 8px; text-decoration: none; color: inherit; }
+.topbar .home-btn { margin-right: auto; }
 .topbar .owner { font-size: 10.5px; color: var(--muted); opacity: .8; letter-spacing: .02em; white-space: nowrap; }
 
 /* ---------- 3D panel ---------- */

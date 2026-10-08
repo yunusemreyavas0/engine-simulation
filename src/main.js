@@ -64,12 +64,13 @@ function show(route) {
   window.__sim = { page: current }; // test ve hata ayıklama için
 }
 
-// Üst araç çubuğu: ses + tema (sağ üst)
+// Üst araç çubuğu: menü + ana menü (sol), ses + tema (sağ üst)
 function buildTopbar() {
-  const themeBtn = h('button', { type: 'button', class: 'btn', id: 'theme-btn' });
+  const themeBtn = h('button', { type: 'button', class: 'btn icon-btn', id: 'theme-btn' });
   const label = () => {
-    themeBtn.textContent = TH.name === 'dark' ? '☀️ Açık tema' : '🌙 Koyu tema';
+    themeBtn.textContent = TH.name === 'dark' ? '☀️' : '🌙';
     themeBtn.title = `Şu an: ${TH.name === 'dark' ? 'Koyu' : 'Açık'} tema. Değiştirmek için tıkla.`;
+    themeBtn.setAttribute('aria-label', themeBtn.title);
   };
   themeBtn.addEventListener('click', () => toggleTheme());
   onThemeChange(label);
@@ -77,8 +78,11 @@ function buildTopbar() {
   // sol: menüyü göster/gizle (masaüstü); sağ: ses, tema ve küçük imza
   const navBtn = h('button', { type: 'button', class: 'btn nav-show', id: 'nav-show', title: 'Menüyü göster/gizle', 'aria-label': 'Menüyü göster/gizle' }, '☰ Menü');
   navBtn.addEventListener('click', () => setNavCollapsed(!document.body.classList.contains('nav-collapsed')));
+  // ana menü (başlangıç sayfası): yalnızca ikon (SVG ev)
+  const homeBtn = h('a', { class: 'btn icon-btn home-btn', href: '#/', title: 'Ana menü (başlangıç)', 'aria-label': 'Ana menü',
+    html: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>' });
   const owner = h('span', { class: 'owner', title: 'Hazırlayan' }, 'Yunus Emre Yavaş');
-  const bar = h('div', { class: 'topbar' }, navBtn, soundControls(), themeBtn, owner);
+  const bar = h('div', { class: 'topbar' }, navBtn, homeBtn, soundControls(), themeBtn, owner);
   pageRoot.parentNode.insertBefore(bar, pageRoot);
 }
 
