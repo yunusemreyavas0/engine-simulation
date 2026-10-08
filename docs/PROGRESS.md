@@ -1,12 +1,15 @@
 # İlerleme
 
-> **TÜM İŞ BİTTİ, merge edilebilir.** (9. tur: üst çubukta yalnızca ikonlar — ses + düzey tek blok, tema ikonu, ana menü ev ikonu.)
+> **TÜM İŞ BİTTİ, merge edilebilir.** (9. tur: üst çubukta yalnızca ikonlar — ses + düzey tek blok, tema ikonu, ana menü ev ikonu; dişli simgesi; sessize alınca düzey 0.)
 
 ## 9. tur özeti
 1. **Ses**: "Ses açık/kapalı" yazısı kaldırıldı, yalnızca 🔊/🔇 ikonu; "Düzey" yazısı silindi. İkon ve düzey kaydırıcısı tek blokta;
    ikon düğme çerçevesi olmadan (görünmez düğme) tıklanır, kaydırıcı düğmeye dahil değil.
 2. **Tema**: "Açık/Koyu tema" yazısı kaldırıldı, yalnızca ☀️/🌙 ikonu (açıklama fareyle üzerine gelince).
 3. **Ana menü**: sol üstte, menü düğmesinin yanında yalnızca ikonlu (SVG ev, emoji değil) düğme → başlangıç sayfası (#/).
+4. **Dişli simgesi**: sekme simgesi (favicon, `index.html`) ve menüdeki logo, kesik çizgili halka + nokta yerine mavi dişli.
+5. **Ses düzeyi**: ses ikonuyla kapatınca kaydırıcı 0'a iner, açınca eski düzeye döner; kaydırıcı elle 0'a çekilince ses kapanır,
+   0'dan yukarı çekilince ses açılır.
 
 ## 9. tur varsayımları
 - Varsayım: "Ana menü" başlangıç sayfası olarak yorumlandı; sol menüyü aç/kapa düğmesi (☰ Menü) olduğu gibi kaldı.
