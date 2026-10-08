@@ -61,23 +61,36 @@ function refresh() {
   S.ui.btn.textContent = S.enabled ? '🔊' : '🔇';
   S.ui.btn.setAttribute('aria-label', S.enabled ? 'Ses açık (kapatmak için tıkla)' : 'Ses kapalı (açmak için tıkla)');
   S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
-  S.ui.vol.value = String(Math.round(S.volume * 100));
+  // ses kapalıyken kaydırıcı 0'da görünür; açılınca eski düzeye döner
+  S.ui.vol.value = String(S.enabled ? Math.round(S.volume * 100) : 0);
+}
+
+function setEnabled(on) {
+  S.enabled = on;
+  const s = on ? ensure() : S.sound;
+  if (s) { s.setEnabled(on); if (on) s.resume(); }
 }
 
 export function soundControls() {
   const btn = h('button', { type: 'button', class: 'sound-icon', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
   const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
   btn.addEventListener('click', () => {
-    S.enabled = !S.enabled;
-    const s = S.enabled ? ensure() : S.sound;
-    if (s) s.setEnabled(S.enabled);
+    if (!S.enabled && S.volume <= 0) S.volume = 0.6; // kayıtlı düzey yoksa varsayılan
+    if (S.sound) S.sound.setVolume(S.volume);
+    setEnabled(!S.enabled);
     save();
     refresh();
   });
+  // kaydırıcı elle çekilince: 0 → ses kapanır (son düzey saklanır), 0'dan büyük → ses açılır
   vol.addEventListener('input', () => {
-    S.volume = Number(vol.value) / 100;
-    if (S.sound) S.sound.setVolume(S.volume);
+    const v = Number(vol.value) / 100;
+    if (v > 0) {
+      S.volume = v;
+      if (S.sound) S.sound.setVolume(v);
+      if (!S.enabled) setEnabled(true);
+    } else if (S.enabled) setEnabled(false);
     save();
+    refresh();
   });
   S.ui = { btn, vol };
   refresh();

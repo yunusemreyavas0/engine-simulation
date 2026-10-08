@@ -22,7 +22,7 @@ export function buildSidebar(root) {
   clear(root);
   const logo = h('span', {
     class: 'brand-logo',
-    html: '<svg viewBox="0 0 64 64" width="34" height="34"><circle cx="32" cy="32" r="25" fill="none" stroke="#4fb3ff" stroke-width="7" stroke-dasharray="9 5.4"/><circle cx="32" cy="32" r="9" fill="#4fb3ff"/></svg>',
+    html: '<svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><path fill="#4fb3ff" fill-rule="evenodd" d="M54.2 28.5 L60.9 29.6 L60.9 34.4 L54.2 35.5 L52.0 42.2 L56.8 47.1 L54.0 50.9 L47.9 47.9 L42.2 52.0 L43.2 58.8 L38.7 60.2 L35.5 54.2 L28.5 54.2 L25.3 60.2 L20.8 58.8 L21.8 52.0 L16.1 47.9 L10.0 50.9 L7.2 47.1 L12.0 42.2 L9.8 35.5 L3.1 34.4 L3.1 29.6 L9.8 28.5 L12.0 21.8 L7.2 16.9 L10.0 13.1 L16.1 16.1 L21.8 12.0 L20.8 5.2 L25.3 3.8 L28.5 9.8 L35.5 9.8 L38.7 3.8 L43.2 5.2 L42.2 12.0 L47.9 16.1 L54.0 13.1 L56.8 16.9 L52.0 21.8 Z M32 23 A9 9 0 1 0 32 41 A9 9 0 1 0 32 23 Z"/></svg>',
   });
   const toggle = h('button', { class: 'btn menu-toggle', 'aria-label': 'Menüyü aç/kapat' }, '☰ Menü');
   toggle.addEventListener('click', () => root.classList.toggle('open'));

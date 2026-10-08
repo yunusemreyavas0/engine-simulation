@@ -920,23 +920,36 @@ function refresh() {
   S.ui.btn.textContent = S.enabled ? '🔊' : '🔇';
   S.ui.btn.setAttribute('aria-label', S.enabled ? 'Ses açık (kapatmak için tıkla)' : 'Ses kapalı (açmak için tıkla)');
   S.ui.btn.setAttribute('aria-pressed', String(S.enabled));
-  S.ui.vol.value = String(Math.round(S.volume * 100));
+  // ses kapalıyken kaydırıcı 0'da görünür; açılınca eski düzeye döner
+  S.ui.vol.value = String(S.enabled ? Math.round(S.volume * 100) : 0);
+}
+
+function setEnabled(on) {
+  S.enabled = on;
+  const s = on ? ensure() : S.sound;
+  if (s) { s.setEnabled(on); if (on) s.resume(); }
 }
 
 function soundControls() {
   const btn = h('button', { type: 'button', class: 'sound-icon', title: 'Motor sesini aç/kapat (Web Audio ile üretilir, ses dosyası yok)' });
   const vol = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Ses düzeyi' });
   btn.addEventListener('click', () => {
-    S.enabled = !S.enabled;
-    const s = S.enabled ? ensure() : S.sound;
-    if (s) s.setEnabled(S.enabled);
+    if (!S.enabled && S.volume <= 0) S.volume = 0.6; // kayıtlı düzey yoksa varsayılan
+    if (S.sound) S.sound.setVolume(S.volume);
+    setEnabled(!S.enabled);
     save();
     refresh();
   });
+  // kaydırıcı elle çekilince: 0 → ses kapanır (son düzey saklanır), 0'dan büyük → ses açılır
   vol.addEventListener('input', () => {
-    S.volume = Number(vol.value) / 100;
-    if (S.sound) S.sound.setVolume(S.volume);
+    const v = Number(vol.value) / 100;
+    if (v > 0) {
+      S.volume = v;
+      if (S.sound) S.sound.setVolume(v);
+      if (!S.enabled) setEnabled(true);
+    } else if (S.enabled) setEnabled(false);
     save();
+    refresh();
   });
   S.ui = { btn, vol };
   refresh();
@@ -1583,7 +1596,7 @@ function buildSidebar(root) {
   clear(root);
   const logo = h('span', {
     class: 'brand-logo',
-    html: '<svg viewBox="0 0 64 64" width="34" height="34"><circle cx="32" cy="32" r="25" fill="none" stroke="#4fb3ff" stroke-width="7" stroke-dasharray="9 5.4"/><circle cx="32" cy="32" r="9" fill="#4fb3ff"/></svg>',
+    html: '<svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><path fill="#4fb3ff" fill-rule="evenodd" d="M54.2 28.5 L60.9 29.6 L60.9 34.4 L54.2 35.5 L52.0 42.2 L56.8 47.1 L54.0 50.9 L47.9 47.9 L42.2 52.0 L43.2 58.8 L38.7 60.2 L35.5 54.2 L28.5 54.2 L25.3 60.2 L20.8 58.8 L21.8 52.0 L16.1 47.9 L10.0 50.9 L7.2 47.1 L12.0 42.2 L9.8 35.5 L3.1 34.4 L3.1 29.6 L9.8 28.5 L12.0 21.8 L7.2 16.9 L10.0 13.1 L16.1 16.1 L21.8 12.0 L20.8 5.2 L25.3 3.8 L28.5 9.8 L35.5 9.8 L38.7 3.8 L43.2 5.2 L42.2 12.0 L47.9 16.1 L54.0 13.1 L56.8 16.9 L52.0 21.8 Z M32 23 A9 9 0 1 0 32 41 A9 9 0 1 0 32 23 Z"/></svg>',
   });
   const toggle = h('button', { class: 'btn menu-toggle', 'aria-label': 'Menüyü aç/kapat' }, '☰ Menü');
   toggle.addEventListener('click', () => root.classList.toggle('open'));
